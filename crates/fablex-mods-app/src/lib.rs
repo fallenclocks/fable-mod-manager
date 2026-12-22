@@ -30,6 +30,8 @@ pub mod diff_view;
 #[cfg(windows)]
 pub mod f10_bridge;
 #[cfg(windows)]
+pub mod fableext_setup;
+#[cfg(windows)]
 pub mod global_config;
 #[cfg(windows)]
 pub mod history;

@@ -301,7 +301,7 @@ pub fn evaluate_launch_readiness(input: &ReadinessInput<'_>) -> Vec<ReadinessChe
         checks.push(ReadinessCheck {
             id: "proxy",
             title: "version.dll proxy".to_owned(),
-            detail: "Missing next to Fable.exe — place FableExt's version.dll there.".to_owned(),
+            detail: "Missing next to Fable.exe — install FableExt to add it.".to_owned(),
             state: CheckState::Fail,
         });
     } else {

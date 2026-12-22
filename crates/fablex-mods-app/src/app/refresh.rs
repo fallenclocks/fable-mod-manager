@@ -9,6 +9,7 @@ impl ModsApp {
     pub fn refresh_all(&mut self) {
         self.last_refresh = Instant::now();
         self.install_status = inspect_game_root(self.game_dir.as_deref());
+        self.refresh_fableext_status();
 
         let Some(mods_dir) = self.mods_dir.clone() else {
             self.report = None;

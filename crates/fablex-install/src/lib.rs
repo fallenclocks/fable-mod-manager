@@ -33,7 +33,8 @@ use fablex_sdk::validate_mod_id;
 use serde::{Deserialize, Serialize};
 
 pub use archive::{
-    extract_zip_prefix, peek_zip_manifest_json, write_zip_entries, ArchiveLimits, DEFAULT_MAX_COMPRESSION_RATIO, DEFAULT_MAX_ENTRIES, DEFAULT_MAX_UNPACKED_BYTES,
+    extract_zip_prefix, list_zip_files, peek_zip_manifest_json, unpack_zip, write_zip_entries,
+    ArchiveLimits, DEFAULT_MAX_COMPRESSION_RATIO, DEFAULT_MAX_ENTRIES, DEFAULT_MAX_UNPACKED_BYTES,
     DEFAULT_RATIO_MIN_BYTES,
 };
 pub use error::{InstallError, UnrestoredMod};
