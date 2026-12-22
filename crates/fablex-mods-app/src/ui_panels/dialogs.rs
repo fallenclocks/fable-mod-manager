@@ -52,7 +52,8 @@ impl ModsApp {
                         ui.label("Mods are on for the next start.");
                     }
 
-                    ui.add_space(8.0);
+                });
+                theme::dialog_footer(ui, |ui| {
                     if ui.button("Done").clicked() {
                         close = true;
                     }
@@ -114,7 +115,8 @@ impl ModsApp {
                         )
                         .color(p.text_secondary),
                     );
-                    ui.add_space(12.0);
+                });
+                theme::dialog_footer(ui, |ui| {
                     ui.horizontal(|ui| {
                         if ui
                             .add(
@@ -182,7 +184,8 @@ impl ModsApp {
                         .size(12.0)
                         .color(p.text_secondary),
                     );
-                    ui.add_space(12.0);
+                });
+                theme::dialog_footer(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         if ui
                             .add(

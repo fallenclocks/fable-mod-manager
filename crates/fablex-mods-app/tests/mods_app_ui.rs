@@ -2845,3 +2845,80 @@ fn importing_a_code_with_a_name_in_use_keeps_both_loadouts_and_says_the_new_name
     assert_eq!(saved.len(), 2);
     assert!(saved.contains(&mine));
 }
+
+/// Checks that each control can be seen without scrolling, and that nothing covers it.
+fn assert_in_view(h: &Harness<'_, ModsApp>, labels: &[&str]) {
+    let screen = h.ctx.content_rect().shrink(12.0);
+    for label in labels {
+        let rect = h.get_by_label(label).rect();
+        assert!(screen.contains_rect(rect), "'{label}' at {rect:?}");
+    }
+}
+
+#[test]
+fn install_buttons_and_dll_warning_stay_in_view_while_details_scroll() {
+    let tmp = TempDir::new().unwrap();
+    let game_dir = tmp.path().join("Fable");
+    fs::create_dir_all(game_dir.join("FableExtMods")).unwrap();
+    let archive = tmp.path().join("pack.zip");
+    let mut zip = ZipWriter::new(File::create(&archive).unwrap());
+    let opts = SimpleFileOptions::default();
+    for n in 1..=8 {
+        let id = format!("pack_mod_{n}");
+        zip.start_file(format!("{id}/manifest.json"), opts).unwrap();
+        zip.write_all(sample_manifest(&id, &format!("Pack mod {n}"), "1.0.0").as_bytes())
+            .unwrap();
+    }
+    // Only the last mod has a DLL, far below what fits on screen.
+    zip.start_file("pack_mod_8/plugins/plugin.dll", opts).unwrap();
+    zip.write_all(b"MZ").unwrap();
+    zip.finish().unwrap();
+
+    let platform = MockPlatform::default();
+    let mut app = ModsApp::new(Some(game_dir.clone()), Vec::new(), Box::new(platform));
+    app.set_auto_refresh(false);
+    app.queue_install_path(archive);
+    let mut h = harness_of(app, [640.0, 400.0]);
+    h.run();
+    let warning = "DLL files are in 1 of these 8 mods. They can do anything on your PC that the game can. Install them only if you trust the authors.";
+    assert_in_view(&h, &["Install", "Cancel", warning]);
+    let before = h.get_by_label("Install").rect();
+
+    let last = h.get_by_label("Pack mod 8 (pack_mod_8)");
+    assert!(last.rect().top() > before.top(), "the details are longer than the window");
+    last.scroll_to_me();
+    h.run();
+    assert!(h.get_by_label("Pack mod 8 (pack_mod_8)").rect().bottom() < before.top());
+    assert_in_view(&h, &["Install", "Cancel", warning]);
+    assert_eq!(h.get_by_label("Install").rect(), before);
+
+    h.get_by_label("Install").click();
+    h.run();
+    assert!(game_dir.join("FableExtMods/pack_mod_8/manifest.json").is_file());
+}
+
+#[test]
+fn confirmation_buttons_stay_in_view_when_many_mods_are_listed() {
+    let tmp = TempDir::new().unwrap();
+    let game_dir = tmp.path().join("Fable");
+    let mods_dir = game_dir.join("FableExtMods");
+    let write = |id: &str, needs: &str| {
+        fs::create_dir_all(mods_dir.join(id)).unwrap();
+        let manifest = sample_manifest(id, id, "1.0.0");
+        let manifest = manifest.replacen('{', &format!("{{{needs}"), 1);
+        fs::write(mods_dir.join(id).join("manifest.json"), manifest).unwrap();
+    };
+    write("core_lib", "");
+    for n in 0..60 {
+        write(
+            &format!("needs_core_with_a_long_name_{n:02}"),
+            r#""dependencies": { "core_lib": "*" },"#,
+        );
+    }
+    let mut h = make_harness(game_dir, MockPlatform::default());
+    h.set_size(egui::Vec2::new(640.0, 400.0));
+    h.run();
+    click(&mut h, "core_lib (core_lib)");
+    h.get_by_label("Other mods need this one");
+    assert_in_view(&h, &["Switch off all of them", "Switch off only core_lib", "Cancel"]);
+}
