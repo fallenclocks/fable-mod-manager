@@ -225,7 +225,7 @@ impl ModsApp {
                         "Started Crash Bisector session. Test the staged mod subset and record whether it worked or crashed.".to_owned(),
                         None,
                     );
-                    self.refresh_all();
+                    self.refresh_switches();
                 }
                 Err(err) => {
                     self.push_toast(true, err, None);
@@ -238,7 +238,7 @@ impl ModsApp {
         if let Some(v) = verdict_click {
             if let Some(ref mut session) = self.bisect_session {
                 match bisector::record_verdict(&mods_dir, session, v) {
-                    Ok(_) => self.refresh_all(),
+                    Ok(_) => self.refresh_switches(),
                     Err(err) => self.push_toast(true, err, None),
                 }
             }
@@ -254,7 +254,7 @@ impl ModsApp {
                             None => "Bisector cancelled: restored your original loadout.".to_owned(),
                         };
                         self.push_toast(false, msg, None);
-                        self.refresh_all();
+                        self.refresh_switches();
                     }
                     Err(err) => {
                         self.bisect_session = Some(session);

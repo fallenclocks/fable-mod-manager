@@ -451,7 +451,7 @@ impl ModsApp {
                             format!("Hidden '{rel_path}' in {mod_id} (.fmm-hidden)."),
                             None,
                         );
-                        self.refresh_all();
+                        self.refresh_mod_files(&mod_id);
                     }
                     Err(err) => {
                         self.push_toast(true, format!("Could not hide file: {err}"), None);

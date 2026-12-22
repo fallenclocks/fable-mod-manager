@@ -367,7 +367,7 @@ impl ModsApp {
                             format!("Time Machine restored setup from {}.", entry.timestamp),
                             None,
                         );
-                        self.refresh_all();
+                        self.refresh_switches();
                     }
                     Err(err) => self.push_toast(true, format!("Rollback failed: {err}"), None),
                 }

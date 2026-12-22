@@ -827,7 +827,7 @@ impl ModsApp {
                             ),
                             None,
                         );
-                        self.refresh_all();
+                        self.refresh_switches();
                     }
                     Err(err) => {
                         self.push_toast(true, err.to_string(), None);
@@ -1095,8 +1095,9 @@ impl ModsApp {
                             "Saved settings to _config/{}.toml (applies on next game start).",
                             doc.mod_id
                         );
+                        let saved_id = doc.mod_id.clone();
                         self.push_toast(false, msg, None);
-                        self.refresh_all();
+                        self.refresh_mod_settings(&saved_id);
                     }
                     Err(err) => {
                         self.push_toast(true, format!("Could not save settings: {err}"), None);
@@ -1293,7 +1294,7 @@ impl ModsApp {
                         format!("Hidden '{rel}' in {} (.fmm-hidden).", entry.mod_id),
                         None,
                     );
-                    self.refresh_all();
+                    self.refresh_mod_files(&entry.mod_id);
                 }
                 Err(err) => {
                     self.push_toast(true, format!("Could not hide file: {err}"), None);
@@ -1308,7 +1309,7 @@ impl ModsApp {
                         format!("Restored '{rel}' in {}.", entry.mod_id),
                         None,
                     );
-                    self.refresh_all();
+                    self.refresh_mod_files(&entry.mod_id);
                 }
                 Err(err) => {
                     self.push_toast(true, format!("Could not restore file: {err}"), None);

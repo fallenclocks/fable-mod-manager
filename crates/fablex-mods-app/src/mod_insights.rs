@@ -492,8 +492,8 @@ fn dir_size_bytes(path: &Path) -> u64 {
             continue;
         };
         for entry in entries.flatten() {
-            let p = entry.path();
-            let Ok(m) = fs::symlink_metadata(&p) else {
+            // On Windows this comes with the listing, without opening each file.
+            let Ok(m) = entry.metadata() else {
                 continue;
             };
             if is_reparse_meta(&m) {
@@ -502,7 +502,7 @@ fn dir_size_bytes(path: &Path) -> u64 {
             if m.is_file() {
                 total = total.saturating_add(m.len());
             } else if m.is_dir() {
-                stack.push(p);
+                stack.push(entry.path());
             }
         }
     }

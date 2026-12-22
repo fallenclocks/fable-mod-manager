@@ -330,7 +330,7 @@ impl ModsApp {
                                 "Restored version.dll from Vanilla bypass mode.".to_owned(),
                                 None,
                             );
-                            self.refresh_all();
+                            self.refresh_switches();
                         }
                     }
                 }

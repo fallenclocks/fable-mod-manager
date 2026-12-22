@@ -7,6 +7,7 @@ use std::sync::Mutex;
 use tempfile::TempDir;
 
 use super::*;
+use crate::conflicts;
 use crate::hash_cache::HashMode;
 use crate::scan::{scan_library, ScanFn};
 
@@ -140,6 +141,52 @@ fn result_read_before_an_edit_is_dropped_and_read_again() {
     assert_eq!(app.ordered_mod_entries()[1].mod_id, "mod_a");
     assert_eq!(app.tools.security_audits.len(), 2);
     assert!(!app.is_scanning());
+}
+
+#[test]
+fn quick_refresh_after_an_edit_matches_a_full_read() {
+    let tmp = TempDir::new().unwrap();
+    make_library(tmp.path(), &["mod_a", "mod_b", "mod_c"]);
+    let mods_dir = tmp.path().join("FableExtMods");
+    for id in ["mod_a", "mod_b", "mod_c"] {
+        fs::create_dir_all(mods_dir.join(id).join("assets")).unwrap();
+        fs::write(mods_dir.join(id).join("assets/shared.dds"), id).unwrap();
+    }
+    fs::write(
+        mods_dir.join("mod_a/manifest.json"),
+        r#"{"schema_version": 1, "mod_id": "mod_a", "name": "mod_a", "version": "1.0.0", "dependencies": {"mod_b": "*"}}"#,
+    )
+    .unwrap();
+    let mut app = open_app(tmp.path());
+
+    let check = |app: &ModsApp, what: &str| {
+        let full = scan::read_library_state(&mods_dir).unwrap();
+        let shown = app.report.as_ref().unwrap();
+        assert_eq!(shown.mods, full.report.mods, "{what}");
+        assert_eq!(app.explicit_load_order, full.explicit_load_order, "{what}");
+        assert_eq!(app.conflict_report, full.conflict_report, "{what}");
+        assert_eq!(app.mod_disabled_deps, full.disabled_deps, "{what}");
+        assert_eq!(app.out_of_order_mods, full.out_of_order_mods, "{what}");
+        assert_eq!(app.global_config_index, full.global_config_index, "{what}");
+        assert_eq!(app.history_entries, full.history_entries, "{what}");
+    };
+    app.commit_single_mod_toggle("mod_c".to_owned(), false);
+    check(&app, "switched off");
+    app.commit_single_mod_toggle("mod_c".to_owned(), true);
+    check(&app, "switched on");
+    app.move_mod_by("mod_a", 2);
+    check(&app, "moved");
+    app.execute_undo();
+    check(&app, "undone");
+    conflicts::hide_mod_file(&mods_dir.join("mod_b"), "assets/shared.dds").unwrap();
+    app.refresh_mod_files("mod_b");
+    check(&app, "file hidden");
+    app.select_mod("mod_b".to_owned(), None);
+    let doc = app.selected_mod_config.as_mut().unwrap();
+    doc.fields[0].current_value = crate::config_editor::ConfigValue::Int(9);
+    crate::config_editor::save_mod_config(doc).unwrap();
+    app.refresh_mod_settings("mod_b");
+    check(&app, "settings saved");
 }
 
 #[test]

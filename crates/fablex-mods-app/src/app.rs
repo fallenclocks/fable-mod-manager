@@ -933,7 +933,7 @@ impl ModsApp {
         match entry.apply(&mods_dir, self.game_dir.as_deref()) {
             Ok(msg) => {
                 self.push_toast(false, msg, None);
-                self.refresh_all();
+                self.refresh_switches();
             }
             Err(err) => {
                 self.push_toast(true, format!("Could not undo: {err}"), None);
@@ -1047,7 +1047,7 @@ impl ModsApp {
                     format!("Switched '{mod_id}' {verb} (applies on next start)."),
                     Some(undo),
                 );
-                self.refresh_all();
+                self.refresh_switches();
             }
             Err(err) => {
                 self.push_toast(true, err.to_string(), None);
@@ -1080,7 +1080,7 @@ impl ModsApp {
                 label: label.to_owned(),
             }),
         );
-        self.refresh_all();
+        self.refresh_switches();
     }
 
     pub(crate) fn auto_sort_load_order(&mut self) {
@@ -1281,7 +1281,7 @@ impl ModsApp {
                         label: undo_label.to_owned(),
                     }),
                 );
-                self.refresh_all();
+                self.refresh_switches();
             }
             Err(err) => {
                 self.push_toast(true, format!("Could not save load order: {err}"), None);
@@ -1459,7 +1459,7 @@ impl ModsApp {
                     history::record_event(mods_dir, HistoryKind::Launch, note.clone());
                 }
                 self.push_toast(false, note, None);
-                self.refresh_all();
+                self.refresh_switches();
             }
             Err(err) => {
                 self.push_toast(true, err, None);
@@ -1534,7 +1534,7 @@ impl ModsApp {
                 format!("Enabled required dependencies: {}.", total_enabled.join(", ")),
                 None,
             );
-            self.refresh_all();
+            self.refresh_switches();
         }
     }
 

@@ -170,6 +170,8 @@ impl ModsApp {
             });
 
         if do_cancel {
+            // Dropping the plan deletes its unpacked files.
+            self.release_library_files();
             self.active_install_plan = None;
             self.active_install_diffs.clear();
             self.advance_install_queue();

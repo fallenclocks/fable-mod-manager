@@ -7,9 +7,12 @@
 //! What is read comes in two parts:
 //!
 //! * [`LibraryState`] is what a player edit can change (switches, order, conflicts, sizes, ...).
-//!   It is quick enough to read again on the UI thread right after an edit.
+//!   After installing, removing or opening something it is read again on the UI thread.
 //! * [`LibraryDetails`] is slow (hashing the game and every DLL, the doctor, the log file, save
 //!   snapshots) and is only read by the worker, unless automatic refresh is switched off.
+//!
+//! Switches and order are the edits players repeat quickly, so those do not even read the library
+//! again: see `ModsApp::refresh_switches`.
 //!
 //! To add a scanned value: put the field in one of the two structs, fill it in
 //! [`read_library_state`] or [`read_library_details`], and move it into the app in
@@ -141,12 +144,17 @@ fn read_fableext_status(inputs: &ScanInputs, hashes: &mut HashSession<'_>) -> Fa
 }
 
 /// Reads everything an edit can change. No file is hashed.
+///
+/// Nearly all of the time goes into opening many small files, so independent parts run side by
+/// side.
 pub(crate) fn read_library_state(mods_dir: &Path) -> Result<LibraryState, String> {
-    let report = list_mods(mods_dir).map_err(|err| err.to_string())?;
+    let (report, dependency_graph) = std::thread::scope(|scope| {
+        let graph = scope.spawn(|| compute_dependency_graph(mods_dir));
+        (list_mods(mods_dir), join(graph))
+    });
+    let report = report.map_err(|err| err.to_string())?;
     let explicit_load_order = read_load_order_ids(mods_dir);
     let ordered = order_entries(&report, explicit_load_order.as_deref());
-    let ordered_ids: Vec<String> = ordered.iter().map(|m| m.mod_id.clone()).collect();
-    let dependency_graph = compute_dependency_graph(mods_dir);
 
     let folders: Vec<(String, PathBuf)> = ordered
         .iter()
@@ -160,21 +168,23 @@ pub(crate) fn read_library_state(mods_dir: &Path) -> Result<LibraryState, String
             enabled: !m.player_off,
         })
         .collect();
-    let mod_formats = ordered
-        .iter()
-        .map(|m| {
-            let native = m.trust_level == ModTrustLevel::Native;
-            let tags = mod_formats::detect_mod_formats(&m.path, native);
-            (m.mod_id.clone(), tags)
-        })
-        .collect();
+    let (global_config_index, storage_summary, conflict_report, mod_formats) =
+        std::thread::scope(|scope| {
+            let config =
+                scope.spawn(|| global_config::build_global_config_index(mods_dir, &ordered));
+            let storage =
+                scope.spawn(|| mod_insights::compute_storage_summary(mods_dir, &folders));
+            let conflicts = scope.spawn(|| conflicts::analyze_conflicts(&conflict_mods));
+            let formats = detect_formats(&ordered);
+            (join(config), join(storage), join(conflicts), formats)
+        });
 
     Ok(LibraryState {
-        out_of_order_mods: dependency_graph.out_of_order_mods(&ordered_ids),
+        out_of_order_mods: out_of_order_mods(&ordered, &dependency_graph),
         disabled_deps: disabled_dependencies(&report, &dependency_graph),
-        global_config_index: global_config::build_global_config_index(mods_dir, &ordered),
-        storage_summary: mod_insights::compute_storage_summary(mods_dir, &folders),
-        conflict_report: conflicts::analyze_conflicts(&conflict_mods),
+        global_config_index,
+        storage_summary,
+        conflict_report,
         mod_formats,
         mod_layout: load_layout(mods_dir),
         loadouts: list_loadouts(mods_dir),
@@ -185,6 +195,33 @@ pub(crate) fn read_library_state(mods_dir: &Path) -> Result<LibraryState, String
         explicit_load_order,
         report,
     })
+}
+
+/// Result of a scoped helper thread; its panic continues here.
+fn join<T>(handle: std::thread::ScopedJoinHandle<'_, T>) -> T {
+    handle
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
+fn detect_formats(ordered: &[ModListEntry]) -> BTreeMap<String, Vec<ModFormatTag>> {
+    ordered
+        .iter()
+        .map(|m| {
+            let native = m.trust_level == ModTrustLevel::Native;
+            let tags = mod_formats::detect_mod_formats(&m.path, native);
+            (m.mod_id.clone(), tags)
+        })
+        .collect()
+}
+
+/// Mods placed before something they need.
+pub(crate) fn out_of_order_mods(
+    ordered: &[ModListEntry],
+    graph: &DependencyGraph,
+) -> BTreeMap<String, Vec<String>> {
+    let ids: Vec<String> = ordered.iter().map(|m| m.mod_id.clone()).collect();
+    graph.out_of_order_mods(&ids)
 }
 
 fn read_library_details(
@@ -281,7 +318,7 @@ fn walk_dependencies(
 }
 
 /// Switched-off dependencies of every enabled mod that has any.
-fn disabled_dependencies(
+pub(crate) fn disabled_dependencies(
     report: &ModListReport,
     graph: &DependencyGraph,
 ) -> BTreeMap<String, Vec<String>> {

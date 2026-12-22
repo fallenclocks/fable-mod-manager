@@ -4,9 +4,12 @@
 //! calls [`ModsApp::refresh_all`], which reads what the edit can have changed at once and leaves
 //! the slow rest to the worker. Anything a worker read before the edit is dropped.
 
-use fablex_install::DependencyResolution;
+use fablex_install::{load_layout, read_load_order_ids, DependencyResolution};
 
 use super::*;
+use crate::bisector;
+use crate::conflicts;
+use crate::global_config;
 use crate::hash_cache::HashMode;
 use crate::scan::{
     self, LibraryDetails, LibraryScan, LibraryState, ScanInputs, ScanOutcome, ScanResult,
@@ -30,6 +33,101 @@ impl ModsApp {
         self.refresh(HashMode::Cached);
     }
 
+    /// Like [`ModsApp::refresh_all`], but only for edits to switches, load order, layout or
+    /// settings: the installed mods themselves must be unchanged. What was read about them stays,
+    /// so this takes a few small files instead of the whole library. The background scan that
+    /// follows checks everything again.
+    pub(crate) fn refresh_switches(&mut self) {
+        let library = self
+            .mods_dir
+            .clone()
+            .filter(|dir| self.auto_refresh_enabled && self.report.is_some() && dir.is_dir());
+        let (Some(mods_dir), Some(mut report)) = (library, self.report.clone()) else {
+            self.refresh_all();
+            return;
+        };
+        self.library_edited();
+        self.refresh_game_status();
+
+        let off = load_mods_state(&mods_dir).0.off;
+        for entry in &mut report.mods {
+            let now_off = off.contains(&entry.mod_id);
+            if entry.player_off != now_off {
+                entry.player_off = now_off;
+                entry.state = if now_off {
+                    ModLoadState::OffByPlayer
+                } else {
+                    ModLoadState::On
+                };
+            }
+        }
+        self.explicit_load_order = read_load_order_ids(&mods_dir);
+        self.mod_disabled_deps = scan::disabled_dependencies(&report, &self.dependency_graph);
+        self.report = Some(report);
+        let ordered = self.ordered_mod_entries();
+        self.out_of_order_mods = scan::out_of_order_mods(&ordered, &self.dependency_graph);
+        self.rebuild_conflicts(&ordered);
+        self.global_config_index
+            .sort_by_cached_key(|hit| ordered.iter().position(|m| m.mod_id == hit.mod_id));
+
+        self.mod_layout = load_layout(&mods_dir);
+        self.bisect_session = bisector::load_session(&mods_dir);
+        self.vanilla_unmounted = vanilla_restore::is_unmounted(&mods_dir);
+        self.history_entries = history::load_history(&mods_dir);
+        self.scanner.request(HashMode::Cached);
+    }
+
+    /// Call after a file of `mod_id` was hidden or restored.
+    pub(crate) fn refresh_mod_files(&mut self, mod_id: &str) {
+        let entry = self
+            .report
+            .as_ref()
+            .and_then(|rep| rep.mods.iter().find(|m| m.mod_id == mod_id));
+        if let (Some(entry), Some(summary)) = (entry, self.conflict_report.per_mod.get_mut(mod_id))
+        {
+            summary.files = conflicts::collect_mod_files(&entry.path);
+        }
+        self.refresh_switches();
+    }
+
+    /// Call after saving the settings of `mod_id`.
+    pub(crate) fn refresh_mod_settings(&mut self, mod_id: &str) {
+        self.refresh_switches();
+        let entry = self
+            .report
+            .as_ref()
+            .and_then(|rep| rep.mods.iter().find(|m| m.mod_id == mod_id));
+        if let (Some(mods_dir), Some(entry)) = (&self.mods_dir, entry) {
+            let hits =
+                global_config::build_global_config_index(mods_dir, std::slice::from_ref(entry));
+            let index = &mut self.global_config_index;
+            let at = index
+                .iter()
+                .position(|hit| hit.mod_id == mod_id)
+                .unwrap_or(index.len());
+            index.retain(|hit| hit.mod_id != mod_id);
+            index.splice(at..at, hits);
+        }
+    }
+
+    /// Works out winners again for the current switches and order from the files already listed.
+    fn rebuild_conflicts(&mut self, ordered: &[ModListEntry]) {
+        let mut known = std::mem::take(&mut self.conflict_report.per_mod);
+        self.conflict_report = conflicts::analyze_file_lists(ordered.iter().map(|m| {
+            let files = known.remove(&m.mod_id).map(|s| s.files).unwrap_or_default();
+            (m.mod_id.clone(), !m.player_off, files)
+        }));
+    }
+
+    /// Re-checks which game and FableExt files are in place.
+    fn refresh_game_status(&mut self) {
+        self.install_status = inspect_game_root(self.game_dir.as_deref());
+        let status = self
+            .scanner
+            .read_fableext_status(&self.scan_inputs(HashMode::Cached));
+        self.apply_fableext_status(status);
+    }
+
     /// The player's own **Refresh**: like [`ModsApp::refresh_all`], but no remembered file hash is
     /// trusted.
     pub(crate) fn refresh_and_rehash(&mut self) {
@@ -43,9 +141,7 @@ impl ModsApp {
             self.apply_scan(result);
             return;
         }
-        self.install_status = inspect_game_root(self.game_dir.as_deref());
-        let fableext = self.scanner.read_fableext_status(&self.scan_inputs(HashMode::Cached));
-        self.apply_fableext_status(fableext);
+        self.refresh_game_status();
         match self.mods_dir.as_deref().filter(|dir| dir.is_dir()) {
             None => self.clear_library(),
             Some(dir) => match scan::read_library_state(dir) {

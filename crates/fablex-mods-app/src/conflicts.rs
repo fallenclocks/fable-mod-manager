@@ -78,13 +78,22 @@ pub struct ConflictScanMod {
 /// Scans `mods` (ordered in ascending priority: later wins) and computes per-file collisions.
 #[must_use]
 pub fn analyze_conflicts(mods: &[ConflictScanMod]) -> ConflictReport {
+    analyze_file_lists(
+        mods.iter()
+            .map(|item| (item.mod_id.clone(), item.enabled, collect_mod_files(&item.path))),
+    )
+}
+
+/// Like [`analyze_conflicts`], for `(mod_id, enabled, files)` lists that were already collected.
+pub(crate) fn analyze_file_lists(
+    mods: impl IntoIterator<Item = (String, bool, Vec<ModFileEntry>)>,
+) -> ConflictReport {
     let mut report = ConflictReport::default();
     // Map: normalized lowercase rel_path -> (display_rel_path, Vec<mod_id in ascending priority>)
     let mut active_owners: BTreeMap<String, (String, Vec<String>)> = BTreeMap::new();
 
-    for item in mods {
-        let files = collect_mod_files(&item.path);
-        if item.enabled {
+    for (mod_id, enabled, files) in mods {
+        if enabled {
             for entry in &files {
                 if entry.hidden || is_mod_private_path(&entry.rel_path) {
                     continue;
@@ -93,13 +102,13 @@ pub fn analyze_conflicts(mods: &[ConflictScanMod]) -> ConflictReport {
                 let slot = active_owners
                     .entry(key)
                     .or_insert_with(|| (entry.rel_path.clone(), Vec::new()));
-                if !slot.1.iter().any(|m| m == &item.mod_id) {
-                    slot.1.push(item.mod_id.clone());
+                if !slot.1.iter().any(|m| m == &mod_id) {
+                    slot.1.push(mod_id.clone());
                 }
             }
         }
         report.per_mod.insert(
-            item.mod_id.clone(),
+            mod_id,
             ModConflictSummary {
                 files,
                 ..ModConflictSummary::default()
@@ -243,7 +252,8 @@ fn walk_dir(root: &Path, dir: &Path, out: &mut Vec<ModFileEntry>) {
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        let Ok(meta) = fs::symlink_metadata(&path) else {
+        // On Windows this comes with the listing, without opening each file.
+        let Ok(meta) = entry.metadata() else {
             continue;
         };
         #[cfg(windows)]

@@ -665,7 +665,7 @@ impl ModsApp {
                             ),
                             None,
                         );
-                        self.refresh_all();
+                        self.refresh_switches();
                         self.reload_selected_mod_config();
                     }
                     Err(err) => {
@@ -686,7 +686,7 @@ impl ModsApp {
                             format!("Undid loadout '{last_name}' and restored previous setup."),
                             None,
                         );
-                        self.refresh_all();
+                        self.refresh_switches();
                         self.reload_selected_mod_config();
                     }
                     Err(err) => {

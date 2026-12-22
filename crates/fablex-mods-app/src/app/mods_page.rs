@@ -624,7 +624,7 @@ impl ModsApp {
                             label: "resetting load order".to_owned(),
                         }),
                     );
-                    self.refresh_all();
+                    self.refresh_switches();
                 }
             }
         }
@@ -1087,7 +1087,7 @@ impl ModsApp {
                             format!("Enabled required dependencies: {}.", enabled.join(", ")),
                             None,
                         );
-                        self.refresh_all();
+                        self.refresh_switches();
                     }
                     Err(err) => self.push_toast(true, err.to_string(), None),
                 }

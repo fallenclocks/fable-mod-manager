@@ -528,7 +528,7 @@ impl ModsApp {
                             "Restored version.dll from Vanilla bypass mode.".to_owned(),
                             None,
                         );
-                        self.refresh_all();
+                        self.refresh_switches();
                     }
                     Err(err) => {
                         self.push_toast(true, format!("Could not restore version.dll: {err}"), None);
