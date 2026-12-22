@@ -44,11 +44,12 @@ fn main() -> eframe::Result {
         }
     };
 
-    let game_dir = if let Some(explicit) = explicit_game_dir.as_deref() {
-        resolve_game_dir(Some(explicit))
-            .or_else(|| discovery::is_valid_game_or_vanilla(explicit).then(|| explicit.to_path_buf()))
-    } else {
-        resolve_game_dir(None).or_else(discovery::discover_best)
+    // Runs on a worker thread, as the drive may be slow. Without a folder the stores are searched.
+    let known_folder = move || match explicit_game_dir.as_deref() {
+        Some(explicit) => resolve_game_dir(Some(explicit)).or_else(|| {
+            discovery::is_valid_game_or_vanilla(explicit).then(|| explicit.to_path_buf())
+        }),
+        None => resolve_game_dir(None),
     };
 
     let mut wgpu_options = eframe::egui_wgpu::WgpuConfiguration::default();
@@ -72,8 +73,8 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| {
             install_windows_fonts(&cc.egui_ctx);
-            Ok(Box::new(ModsApp::new(
-                game_dir,
+            Ok(Box::new(ModsApp::start(
+                known_folder,
                 initial_paths,
                 Box::new(WinShellPlatform),
             )))

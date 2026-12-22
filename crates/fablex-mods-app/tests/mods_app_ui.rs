@@ -18,7 +18,7 @@ use fablex_mods_app::discovery::{DiscoveredInstall, InstallState, Store};
 use fablex_mods_app::ipc::{try_send_paths, IpcServer};
 use fablex_mods_app::launcher::{is_vanilla_bypassed, prepare_launch_mode, LaunchMode};
 use fablex_mods_app::{
-    install_windows_fonts, vanilla_restore, AccentColor, AppPlatform, ModsApp, ThemeMode, UiScale,
+    install_windows_fonts, vanilla_restore, AccentColor, AppPlatform, GameFinder, ModsApp, ThemeMode, UiScale,
     ViewDensity,
 };
 use tempfile::TempDir;
@@ -74,8 +74,9 @@ impl AppPlatform for MockPlatform {
         Ok(())
     }
 
-    fn discover_installs(&mut self) -> Vec<DiscoveredInstall> {
-        self.discovered.clone()
+    fn game_finder(&self) -> GameFinder {
+        let found = self.discovered.clone();
+        Arc::new(move || found.clone())
     }
 }
 

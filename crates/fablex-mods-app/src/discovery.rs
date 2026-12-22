@@ -102,8 +102,9 @@ type StoreSearch = fn() -> Vec<PathBuf>;
 /// Discover all *Fable* installations across supported Windows storefronts.
 ///
 /// Deduplicates canonical paths and sorts modded installs before vanilla installs. A sleeping or
-/// disconnected drive can hold this up for many seconds. Stores are searched side by side, so such a
-/// drive is only waited for once.
+/// disconnected drive can hold this up for many seconds, so never call it on the window's thread:
+/// `ModsApp::start` runs it on a worker. Stores are searched side by side, so such a drive is only
+/// waited for once.
 #[must_use]
 pub fn discover_all() -> Vec<DiscoveredInstall> {
     let searches: [(Store, StoreSearch); 4] = [
@@ -143,12 +144,6 @@ pub fn discover_all() -> Vec<DiscoveredInstall> {
         (state_rank, item.store, item.path.clone())
     });
     found
-}
-
-/// Convenience helper returning the best discovered installation, if any.
-#[must_use]
-pub fn discover_best() -> Option<PathBuf> {
-    discover_all().into_iter().next().map(|d| d.path)
 }
 
 /// Runs `work` for every item on a thread of its own and returns the results in order.

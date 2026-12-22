@@ -10,6 +10,14 @@ pub(super) struct SetupStep {
     pub(super) done: bool,
 }
 
+/// Says that a search for the game is under way.
+pub(super) fn looking_for_game(ui: &mut Ui, p: &Palette) {
+    ui.horizontal(|ui| {
+        ui.add(egui::Spinner::new().size(16.0).color(p.accent_highlight));
+        ui.label(RichText::new("Looking for Fable…").color(p.text_primary));
+    });
+}
+
 impl ModsApp {
     /// The four setup steps in order, with what is already done.
     pub(super) fn setup_steps(&self) -> [SetupStep; 4] {
@@ -206,23 +214,21 @@ impl ModsApp {
                 );
             });
         }
+        let searching = self.is_searching_for_game();
+        if searching {
+            looking_for_game(ui, p);
+        }
         ui.horizontal_wrapped(|ui| {
             if theme::primary_button(ui, p, None, "Choose game folder…", true, "").clicked() {
                 self.pick_and_open_game_folder();
             }
             if ui
-                .button("Scan again")
+                .add_enabled(!searching, egui::Button::new("Scan again"))
                 .on_hover_text("Look for the game in Steam, Xbox and other stores")
+                .on_disabled_hover_text("Already looking for the game.")
                 .clicked()
             {
-                self.discovered_installs = self.platform.discover_installs();
-                if self.discovered_installs.is_empty() {
-                    self.push_toast(
-                        true,
-                        "No copy of the game was found. Choose its folder yourself.".to_owned(),
-                        None,
-                    );
-                }
+                self.scan_for_game();
             }
         });
         if let Some(dir) = open {

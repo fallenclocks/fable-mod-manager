@@ -35,7 +35,16 @@ impl ModsApp {
                                         .color(p.text_secondary),
                                 );
                                 ui.add_space(12.0);
-                                self.render_setup_checklist(ui, p);
+                                if self.is_starting() {
+                                    // Which steps are left is only known once the search ends.
+                                    setup::looking_for_game(ui, p);
+                                    ui.add_space(8.0);
+                                    if ui.button("Choose game folder…").clicked() {
+                                        self.pick_and_open_game_folder();
+                                    }
+                                } else {
+                                    self.render_setup_checklist(ui, p);
+                                }
                                 if self.sample_library_opener.is_some() {
                                     ui.add_space(12.0);
                                     ui.horizontal_wrapped(|ui| {

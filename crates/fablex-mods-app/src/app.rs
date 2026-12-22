@@ -49,7 +49,7 @@ use crate::mod_insights::{
 };
 use crate::hash_cache::HashMode;
 use crate::power_tools;
-use crate::scan::{self, Scanner};
+use crate::scan::{self, GameFiles, Scanner};
 use crate::source_links_ui::SourceLinksState;
 use crate::theme::{
     self, AccentColor, Icon, Palette, ThemeMode, ToastAction, ToastItem, UiScale, ViewDensity,
@@ -64,6 +64,9 @@ use crate::win_shell;
 
 mod attention;
 mod fableext_dialog;
+mod game_search;
+#[cfg(test)]
+mod game_search_tests;
 mod header;
 mod install_modals;
 mod mods_page;
@@ -78,8 +81,9 @@ mod welcome;
 mod workspace;
 
 pub(crate) use self::attention::{AttentionAction, AttentionItem};
+pub use self::game_search::{GameFinder, KnownFolder};
+use self::game_search::{GameSearch, SearchGoal};
 pub(crate) use self::navigation::Section;
-use self::refresh::GameFiles;
 pub(crate) use self::shell::FrameFacts;
 
 /// History entry written when the game is started with mods.
@@ -185,9 +189,10 @@ pub trait AppPlatform: std::fmt::Debug {
     ) -> Result<(), String> {
         Err("Launching the game is not available in this platform backend.".to_owned())
     }
-    /// Discovers *Fable* installations across supported storefronts.
-    fn discover_installs(&mut self) -> Vec<DiscoveredInstall> {
-        Vec::new()
+    /// How to find *Fable* installations across supported storefronts. The app calls the result
+    /// on a worker thread, because it can take long.
+    fn game_finder(&self) -> GameFinder {
+        Arc::new(Vec::new)
     }
 }
 
@@ -236,8 +241,8 @@ impl AppPlatform for WinShellPlatform {
             .map_err(|err| format!("Could not start the game: {err}"))
     }
 
-    fn discover_installs(&mut self) -> Vec<DiscoveredInstall> {
-        discovery::discover_all()
+    fn game_finder(&self) -> GameFinder {
+        Arc::new(discovery::discover_all)
     }
 }
 
@@ -248,6 +253,7 @@ pub struct ModsApp {
     pub(crate) install_status: InstallStatus,
     pub(crate) in_sample_mode: bool,
     discovered_installs: Vec<DiscoveredInstall>,
+    game_search: GameSearch,
     pub(crate) report: Option<ModListReport>,
     pub(crate) id_table_status: String,
     pending_sources: VecDeque<PathBuf>,
@@ -387,17 +393,16 @@ impl fmt::Debug for ModsApp {
 impl ModsApp {
     /// Builds a new [`ModsApp`] using the resolved `game_dir`, optional queued initial install
     /// paths (e.g. dropped onto the executable), and platform backend.
+    ///
+    /// `game_dir` is read before this returns. Without one, copies of the game are looked for in
+    /// the background and offered. [`ModsApp::start`] opens the game without waiting for a drive.
     #[must_use]
     pub fn new(
         game_dir: Option<PathBuf>,
         initial_install_paths: Vec<PathBuf>,
-        mut platform: Box<dyn AppPlatform>,
+        platform: Box<dyn AppPlatform>,
     ) -> Self {
-        let discovered_installs = if game_dir.is_none() {
-            platform.discover_installs()
-        } else {
-            Vec::new()
-        };
+        let game_search = GameSearch::offer_unless(game_dir.is_some());
         let mods_dir = derive_mods_dir(game_dir.as_deref());
         let install_status = inspect_game_root(game_dir.as_deref());
 
@@ -406,7 +411,8 @@ impl ModsApp {
             mods_dir,
             install_status,
             in_sample_mode: false,
-            discovered_installs,
+            discovered_installs: Vec::new(),
+            game_search,
             report: None,
             id_table_status: "Checking...".to_owned(),
             pending_sources: VecDeque::from(initial_install_paths),
@@ -615,7 +621,11 @@ impl ModsApp {
     /// thread, by the time it returns. A scan still under way is finished here the same way.
     pub fn set_auto_refresh(&mut self, enabled: bool) {
         self.auto_refresh_enabled = enabled;
-        if !enabled && self.scanner.is_busy() {
+        if enabled {
+            return;
+        }
+        self.finish_game_search();
+        if self.scanner.is_busy() {
             self.scanner.stop();
             self.refresh_all();
         }
@@ -1213,6 +1223,7 @@ impl ModsApp {
 
     /// Switches the active game directory (real installation or sample practice library).
     pub fn open_game_dir(&mut self, dir: PathBuf, is_sample: bool) {
+        self.drop_game_search();
         self.mods_dir = derive_mods_dir(Some(&dir));
         self.game_dir = Some(dir.clone());
         self.in_sample_mode = is_sample;
@@ -1271,7 +1282,7 @@ impl ModsApp {
         self.selected_mod_id = None;
         self.selected_mod_config = None;
         self.refresh_all();
-        self.discovered_installs = self.platform.discover_installs();
+        self.request_game_search(SearchGoal::Offer);
     }
 
     /// Polls the attached [`IpcServer`] (if any) and queues forwarded archive/folder paths.
@@ -1283,6 +1294,11 @@ impl ModsApp {
         let count = incoming.len();
         if count == 0 {
             return 0;
+        }
+        if self.is_starting() {
+            // The library opens in a moment and takes these then.
+            self.pending_sources.extend(incoming);
+            return count;
         }
         if self.is_game_running() {
             self.push_toast(
@@ -1634,7 +1650,7 @@ fn derive_mods_dir(game_dir: Option<&Path>) -> Option<PathBuf> {
     })
 }
 
-fn inspect_game_root(game_dir: Option<&Path>) -> InstallStatus {
+pub(crate) fn inspect_game_root(game_dir: Option<&Path>) -> InstallStatus {
     let Some(dir) = game_dir else {
         return InstallStatus::NotFable;
     };

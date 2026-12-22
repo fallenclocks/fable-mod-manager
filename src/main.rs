@@ -96,27 +96,19 @@ fn main() -> eframe::Result {
     };
 
     let prefs = settings::Preferences::local();
-    let game_dir = if let Some(explicit) = explicit_game_dir.as_deref() {
-        let resolved = resolve_game_dir(Some(explicit));
-        resolved.or_else(|| {
-            let abs = if explicit.is_absolute() {
-                explicit.to_path_buf()
-            } else {
-                std::env::current_dir()
-                    .map(|cwd| cwd.join(explicit))
-                    .unwrap_or_else(|_| explicit.to_path_buf())
-            };
+    let saved = prefs.clone();
+    // Runs on a worker thread, as the drive may be slow. Without a folder the stores are searched.
+    let known_folder = move || match explicit_game_dir.as_deref() {
+        Some(explicit) => resolve_game_dir(Some(explicit)).or_else(|| {
+            let abs = std::path::absolute(explicit).unwrap_or_else(|_| explicit.to_path_buf());
             discovery::is_valid_game_or_vanilla(&abs).then_some(abs)
-        })
-    } else {
-        resolve_game_dir(None)
-            .or_else(|| {
-                prefs
-                    .as_ref()
-                    .and_then(settings::Preferences::load)
-                    .filter(|game| !sample::is_sample(game))
-            })
-            .or_else(discovery::discover_best)
+        }),
+        None => resolve_game_dir(None).or_else(|| {
+            saved
+                .as_ref()
+                .and_then(settings::Preferences::load)
+                .filter(|game| !sample::is_sample(game))
+        }),
     };
 
     let mut wgpu_options = eframe::egui_wgpu::WgpuConfiguration::default();
@@ -141,7 +133,7 @@ fn main() -> eframe::Result {
         native_options,
         Box::new(move |cc| {
             install_windows_fonts(&cc.egui_ctx);
-            let mut app = ModsApp::new(game_dir, initial_paths, Box::new(WinShellPlatform));
+            let mut app = ModsApp::start(known_folder, initial_paths, Box::new(WinShellPlatform));
             app.set_sample_library(sample::open);
             app.set_update_backend(std::sync::Arc::new(
                 auto_update::GitHubUpdateBackend::from_env_or_default(),

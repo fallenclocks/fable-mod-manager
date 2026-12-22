@@ -44,6 +44,7 @@ impl ModsApp {
         self.poll_save_jobs(&ctx);
         self.poll_fableext_job(&ctx);
 
+        self.collect_game_search();
         self.collect_background_scan();
 
         // Escape closes the dialog on top, or the mod details that fill a small window.
@@ -298,6 +299,7 @@ impl ModsApp {
         theme::paint_focus_ring(&ctx, &p);
 
         // Last, so a scan asked for by an edit in this frame starts right away.
+        self.start_game_search(&ctx);
         self.start_background_scan(&ctx);
     }
 }

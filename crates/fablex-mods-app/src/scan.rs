@@ -32,12 +32,15 @@ use fablex_install::{
 };
 use fablex_scene::{BisectSessionState, ModTrustLevel};
 
+use crate::app::inspect_game_root;
 use crate::bisector;
+use crate::bootstrap::{self, InstallStatus};
 use crate::conflicts::{self, ConflictReport, ConflictScanMod};
 use crate::global_config::{self, GlobalConfigHit};
 use crate::fableext_setup::{self, CancelFlag, FableExtStatus};
 use crate::hash_cache::{HashCache, HashMode, HashSession};
 use crate::history::{self, HistoryEntry};
+use crate::launcher;
 use crate::log_viewer::{self, LogEntry};
 use crate::mod_formats::{self, ModFormatTag};
 use crate::mod_insights::{self, StorageSummary};
@@ -83,10 +86,40 @@ pub(crate) struct LibraryDetails {
     pub(crate) id_table_status: String,
 }
 
+/// What is on disk in the game folder. Read with every scan, so that drawing a frame or showing a
+/// scan's result waits for no drive.
+#[derive(Debug, Default)]
+pub(crate) struct GameFiles {
+    /// The mods folder exists.
+    pub(crate) mods_dir_ready: bool,
+    /// `Fable.exe` is in the game folder.
+    pub(crate) has_exe: bool,
+    /// The loader is parked because the game was last started without mods.
+    pub(crate) bypassed: bool,
+    /// There is a game here that FableExt can be installed for.
+    pub(crate) can_install: bool,
+}
+
+/// Which game and FableExt files are in place.
+#[derive(Debug)]
+pub(crate) struct GameRead {
+    pub(crate) install_status: InstallStatus,
+    pub(crate) files: GameFiles,
+    pub(crate) fableext: FableExtStatus,
+}
+
+/// Everything about a folder except the slow [`LibraryDetails`].
+#[derive(Debug)]
+pub(crate) struct FolderRead {
+    pub(crate) game: GameRead,
+    /// `None` when there is no mods folder.
+    pub(crate) library: Option<Result<Box<LibraryState>, String>>,
+}
+
 /// What a complete scan found.
 #[derive(Debug)]
 pub(crate) struct ScanResult {
-    pub(crate) fableext: FableExtStatus,
+    pub(crate) game: GameRead,
     pub(crate) library: LibraryScan,
 }
 
@@ -108,7 +141,7 @@ pub(crate) fn scan_library(
     cancel: &CancelFlag,
 ) -> Option<ScanResult> {
     let mut session = hashes.session(inputs.hash_mode, cancel);
-    let fableext = read_fableext_status(inputs, &mut session);
+    let game = read_game_with(inputs, &mut session);
     let library = match inputs.mods_dir.as_deref().filter(|dir| dir.is_dir()) {
         None => LibraryScan::Missing,
         Some(mods_dir) => match read_library_state(mods_dir) {
@@ -127,20 +160,42 @@ pub(crate) fn scan_library(
     if !matches!(library, LibraryScan::Unreadable(_)) {
         session.finish();
     }
-    Some(ScanResult { fableext, library })
+    Some(ScanResult { game, library })
 }
 
-/// Which FableExt is installed next to the game.
-fn read_fableext_status(inputs: &ScanInputs, hashes: &mut HashSession<'_>) -> FableExtStatus {
-    inputs
-        .game_dir
-        .as_deref()
+/// Reads a folder on the calling thread. At most FableExt's core DLL is hashed, and only when it
+/// changed.
+pub(crate) fn read_folder(inputs: &ScanInputs, hashes: &HashCache) -> FolderRead {
+    let library = inputs.mods_dir.as_deref().filter(|dir| dir.is_dir());
+    FolderRead {
+        game: read_game(inputs, hashes),
+        library: library.map(|dir| read_library_state(dir).map(Box::new)),
+    }
+}
+
+/// The part of [`read_folder`] that does not depend on the mods.
+pub(crate) fn read_game(inputs: &ScanInputs, hashes: &HashCache) -> GameRead {
+    let cancel = CancelFlag::default();
+    read_game_with(inputs, &mut hashes.session(inputs.hash_mode, &cancel))
+}
+
+fn read_game_with(inputs: &ScanInputs, hashes: &mut HashSession<'_>) -> GameRead {
+    let game_dir = inputs.game_dir.as_deref();
+    let root = game_dir
         .filter(|_| !inputs.in_sample_mode)
-        .and_then(fableext_setup::game_root)
-        .map(|root| {
+        .and_then(fableext_setup::game_root);
+    GameRead {
+        install_status: inspect_game_root(game_dir),
+        files: GameFiles {
+            mods_dir_ready: inputs.mods_dir.as_deref().is_some_and(Path::is_dir),
+            has_exe: game_dir.is_some_and(bootstrap::has_game_executable),
+            bypassed: game_dir.is_some_and(launcher::is_vanilla_bypassed),
+            can_install: root.is_some(),
+        },
+        fableext: root.map_or_else(FableExtStatus::default, |root| {
             fableext_setup::read_status_with(&root, &mut |path| hashes.sha256_hex(path))
-        })
-        .unwrap_or_default()
+        }),
+    }
 }
 
 /// Reads everything an edit can change. No file is hashed.
@@ -452,17 +507,15 @@ impl Scanner {
 
     /// Scans on the calling thread, sharing the remembered hashes.
     pub(crate) fn scan_now(&self, inputs: &ScanInputs) -> ScanResult {
-        scan_library(inputs, &self.hashes, &CancelFlag::default()).unwrap_or(ScanResult {
-            fableext: FableExtStatus::default(),
+        scan_library(inputs, &self.hashes, &CancelFlag::default()).unwrap_or_else(|| ScanResult {
+            game: read_game(inputs, &self.hashes),
             library: LibraryScan::Missing,
         })
     }
 
-    /// Reads the FableExt status on the calling thread. At most the core DLL is hashed, and only
-    /// when it changed.
-    pub(crate) fn read_fableext_status(&self, inputs: &ScanInputs) -> FableExtStatus {
-        let cancel = CancelFlag::default();
-        read_fableext_status(inputs, &mut self.hashes.session(inputs.hash_mode, &cancel))
+    /// The remembered file hashes, for reading a folder outside a scan.
+    pub(crate) fn hashes(&self) -> Arc<HashCache> {
+        Arc::clone(&self.hashes)
     }
 
     /// Starts the requested scan if none is running. `wake` is called when it ends, however it
@@ -557,7 +610,7 @@ impl Drop for Scanner {
     }
 }
 
-fn panic_text(panic: &(dyn std::any::Any + Send)) -> String {
+pub(crate) fn panic_text(panic: &(dyn std::any::Any + Send)) -> String {
     panic
         .downcast_ref::<&str>()
         .map(|s| (*s).to_owned())

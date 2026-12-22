@@ -12,7 +12,8 @@ use crate::conflicts;
 use crate::global_config;
 use crate::hash_cache::HashMode;
 use crate::scan::{
-    self, LibraryDetails, LibraryScan, LibraryState, ScanInputs, ScanOutcome, ScanResult,
+    self, FolderRead, GameRead, LibraryDetails, LibraryScan, LibraryState, ScanInputs,
+    ScanOutcome, ScanResult,
 };
 
 /// Pause between the end of one automatic scan and the start of the next.
@@ -20,20 +21,6 @@ const REFRESH_INTERVAL: Duration = Duration::from_secs(2);
 
 /// Longest wait for a cancelled scan to let go of its files before a mod folder is moved.
 const SCAN_RELEASE_TIMEOUT: Duration = Duration::from_secs(3);
-
-/// What is on disk in the game folder, checked on every refresh so that drawing a frame reads no
-/// files.
-#[derive(Debug, Default)]
-pub(crate) struct GameFiles {
-    /// The mods folder exists.
-    pub(crate) mods_dir_ready: bool,
-    /// `Fable.exe` is in the game folder.
-    pub(crate) has_exe: bool,
-    /// The loader is parked because the game was last started without mods.
-    pub(crate) bypassed: bool,
-    /// There is a game here that FableExt can be installed for.
-    pub(crate) can_install: bool,
-}
 
 impl ModsApp {
     /// Brings the window up to date after an edit or a change of folder.
@@ -145,23 +132,27 @@ impl ModsApp {
 
     /// Re-checks which game and FableExt files are in place.
     fn refresh_game_status(&mut self) {
-        self.check_game_files();
-        let status = self
-            .scanner
-            .read_fableext_status(&self.scan_inputs(HashMode::Cached));
-        self.apply_fableext_status(status);
+        let game = scan::read_game(
+            &self.scan_inputs(HashMode::Cached),
+            &self.scanner.hashes(),
+        );
+        self.apply_game(game);
     }
 
-    /// Looks for a handful of files; nothing is read or hashed.
-    fn check_game_files(&mut self) {
-        let game_dir = self.game_dir.as_deref();
-        self.install_status = inspect_game_root(game_dir);
-        self.game_files = GameFiles {
-            mods_dir_ready: self.mods_dir.as_deref().is_some_and(Path::is_dir),
-            has_exe: game_dir.is_some_and(bootstrap::has_game_executable),
-            bypassed: game_dir.is_some_and(launcher::is_vanilla_bypassed),
-            can_install: self.fableext_root().is_some(),
-        };
+    fn apply_game(&mut self, game: GameRead) {
+        self.install_status = game.install_status;
+        self.game_files = game.files;
+        self.apply_fableext_status(game.fableext);
+    }
+
+    /// Shows a folder that was just read.
+    pub(super) fn apply_folder(&mut self, read: FolderRead) {
+        self.apply_game(read.game);
+        match read.library {
+            None => self.clear_library(),
+            Some(Ok(state)) => self.apply_library_state(*state),
+            Some(Err(err)) => self.report_scan_problem(format!("Could not read mods: {err}")),
+        }
     }
 
     /// Call after saving the link of `mod_id`.
@@ -189,14 +180,11 @@ impl ModsApp {
             self.apply_scan(result);
             return;
         }
-        self.refresh_game_status();
-        match self.mods_dir.as_deref().filter(|dir| dir.is_dir()) {
-            None => self.clear_library(),
-            Some(dir) => match scan::read_library_state(dir) {
-                Ok(state) => self.apply_library_state(state),
-                Err(err) => self.report_scan_problem(format!("Could not read mods: {err}")),
-            },
-        }
+        let read = scan::read_folder(
+            &self.scan_inputs(HashMode::Cached),
+            &self.scanner.hashes(),
+        );
+        self.apply_folder(read);
         self.scanner.request(mode);
     }
 
@@ -314,8 +302,7 @@ impl ModsApp {
     }
 
     fn apply_scan(&mut self, result: ScanResult) {
-        self.check_game_files();
-        self.apply_fableext_status(result.fableext);
+        self.apply_game(result.game);
         match result.library {
             LibraryScan::Missing => self.clear_library(),
             LibraryScan::Unreadable(err) => {
