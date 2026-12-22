@@ -13,6 +13,7 @@ mod kept_copies;
 pub mod load_order;
 pub mod loadouts;
 pub mod marker;
+mod program_files;
 pub mod recycle;
 pub mod save_backups;
 pub mod source_link;
@@ -56,6 +57,7 @@ pub use loadouts::{
     LoadoutDiff, LoadoutPreview, LoadoutUndoSnapshot, LOADOUTS_REL_DIR, LOADOUT_SCHEMA_VERSION,
     SHARE_CODE_PREFIX,
 };
+pub use program_files::{find_program_files, is_program_file, ProgramFiles};
 pub use marker::{
     read_install_marker, write_install_marker, InstallMarker, INSTALL_MARKER_FILE,
     INSTALL_MARKER_SCHEMA_VERSION,
@@ -129,11 +131,12 @@ pub struct PlannedModInstall {
     pub archive_name: String,
     /// Lowercase SHA-256 of the source archive, or `"folder"`.
     pub sha256: String,
-    /// Trust classification from `#281` (elevated to [`ModTrustLevel::Native`] if any file exists
-    /// under `plugins/`).
+    /// Trust classification from `#281`.
     pub trust_level: ModTrustLevel,
-    /// `true` if the mod declares `tiers.plugins` or ships any file under `plugins/`.
+    /// `true` if FableExt loads a DLL of this mod (`tiers.plugins`).
     pub has_native_files: bool,
+    /// Every `.dll`, `.exe` and `.asi` in the mod, loaded or not.
+    pub program_files: ProgramFiles,
     /// If `target_dir` already exists on disk, its existing version (when readable).
     pub existing_version: Option<String>,
     /// `true` if `target_dir` already exists on disk.
@@ -353,13 +356,9 @@ pub fn prepare_install(
                 fs::rename(&src_mod_dir, &ready_dir)
                     .map_err(|e| InstallError::io(&ready_dir, e))?;
 
-                let has_native_files = manifest.has_native_plugins()
-                    || archive::has_files_under_plugins_dir(&ready_dir);
-                let trust_level = if has_native_files {
-                    ModTrustLevel::Native
-                } else {
-                    manifest.trust_level()
-                };
+                let has_native_files = manifest.has_native_plugins();
+                let trust_level = manifest.trust_level();
+                let program_files = find_program_files(&ready_dir, Some(&manifest));
 
                 let target_dir = mods_dir.join(&manifest.mod_id);
                 let already_installed = target_dir.exists();
@@ -385,6 +384,7 @@ pub fn prepare_install(
                     sha256: staged_source.sha256.clone(),
                     trust_level,
                     has_native_files,
+                    program_files,
                     existing_version,
                     already_installed,
                     existing_has_marker,
@@ -629,8 +629,11 @@ pub struct ModListEntry {
     pub path: PathBuf,
     /// Trust badge (`sandboxed`, `game_memory_access`, `native`) (`#281`).
     pub trust_level: ModTrustLevel,
-    /// `true` if the mod declares `tiers.plugins` or ships any file under `plugins/`.
+    /// `true` if FableExt loads a DLL of this mod (`tiers.plugins`).
     pub has_native_files: bool,
+    /// Every `.dll`, `.exe` and `.asi` in the mod, loaded or not.
+    #[serde(default)]
+    pub program_files: ProgramFiles,
     /// `true` if `.fablex-install.json` is present inside the mod folder.
     pub managed_by_installer: bool,
     /// Parsed install marker when present.
@@ -732,13 +735,9 @@ pub fn list_mods(mods_dir: &Path) -> Result<ModListReport, InstallError> {
             .unwrap_or_else(|| mods_dir.join(&mod_id));
         let install_marker = read_install_marker(&mod_dir);
         let managed_by_installer = install_marker.is_some();
-        let has_native_files =
-            cand.manifest.has_native_plugins() || archive::has_files_under_plugins_dir(&mod_dir);
-        let trust_level = if has_native_files {
-            ModTrustLevel::Native
-        } else {
-            cand.manifest.trust_level()
-        };
+        let has_native_files = cand.manifest.has_native_plugins();
+        let trust_level = cand.manifest.trust_level();
+        let program_files = find_program_files(&mod_dir, Some(&cand.manifest));
         let player_off = mods_state.off.contains(&mod_id);
         let mod_diags = diags_by_mod.remove(&mod_id).unwrap_or_default();
 
@@ -761,6 +760,7 @@ pub fn list_mods(mods_dir: &Path) -> Result<ModListReport, InstallError> {
                 path: mod_dir,
                 trust_level,
                 has_native_files,
+                program_files,
                 managed_by_installer,
                 install_marker,
                 player_off,
@@ -783,7 +783,7 @@ pub fn list_mods(mods_dir: &Path) -> Result<ModListReport, InstallError> {
         }
         let install_marker = read_install_marker(&mod_dir);
         let managed_by_installer = install_marker.is_some();
-        let has_native_files = archive::has_files_under_plugins_dir(&mod_dir);
+        let program_files = find_program_files(&mod_dir, None);
         let player_off = mods_state.off.contains(&mod_id);
         let state = classify_mod_state(&mod_id, player_off, false, load_order.as_ref(), &mod_diags);
         entries_by_id.insert(
@@ -795,12 +795,9 @@ pub fn list_mods(mods_dir: &Path) -> Result<ModListReport, InstallError> {
                 author: None,
                 description: None,
                 path: mod_dir,
-                trust_level: if has_native_files {
-                    ModTrustLevel::Native
-                } else {
-                    ModTrustLevel::Sandboxed
-                },
-                has_native_files,
+                trust_level: ModTrustLevel::Sandboxed,
+                has_native_files: false,
+                program_files,
                 managed_by_installer,
                 install_marker,
                 player_off,

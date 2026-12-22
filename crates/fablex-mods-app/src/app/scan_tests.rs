@@ -40,7 +40,7 @@ pub(crate) fn make_library(game_dir: &Path, ids: &[&str]) {
         fs::write(
             dir.join("manifest.json"),
             format!(
-                r#"{{"schema_version": 1, "mod_id": "{id}", "name": "{id}", "version": "1.0.0"}}"#
+                r#"{{"schema_version": 1, "mod_id": "{id}", "name": "{id}", "version": "1.0.0", "abi_version": "0.3", "tiers": {{"plugins": ["plugins/native.dll"]}}}}"#
             ),
         )
         .unwrap();

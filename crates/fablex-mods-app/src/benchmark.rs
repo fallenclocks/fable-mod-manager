@@ -63,7 +63,7 @@ pub struct ModLoadFacts {
     pub hot_tick_hooks: usize,
     /// Number of `.patch.json`, quest, or spatial JSON files.
     pub patch_file_count: usize,
-    /// `true` if this mod ships a native DLL plugin (`ModTrustLevel::Native`).
+    /// `true` if FableExt loads a DLL of this mod (`ModTrustLevel::Native`).
     pub has_native_dll: bool,
     /// `true` if this mod uses `GameMemoryAccess` (`requires_ids`).
     pub has_game_memory: bool,
@@ -350,7 +350,7 @@ fn collect_mod_facts(
         notes.push(format!("{} data file(s)", scan.patch_file_count));
     }
     if has_native_dll {
-        notes.push("Contains a DLL".to_owned());
+        notes.push("Runs a DLL".to_owned());
     }
     if has_game_memory {
         notes.push("Reads or changes game memory".to_owned());
@@ -458,6 +458,7 @@ mod tests {
             path: dir.to_path_buf(),
             trust_level: trust,
             has_native_files: trust == ModTrustLevel::Native,
+            program_files: Default::default(),
             managed_by_installer: true,
             install_marker: None,
             player_off: off,

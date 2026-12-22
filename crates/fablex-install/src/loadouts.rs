@@ -797,7 +797,8 @@ pub fn export_portable_modpack_zip(
         }
         if include_sandboxed_mods && !cand.manifest.has_native_plugins() {
             if let Some(dir) = cand.mod_dir {
-                if !crate::archive::has_files_under_plugins_dir(&dir) {
+                let programs = crate::find_program_files(&dir, Some(&cand.manifest));
+                if programs.is_empty() && !crate::archive::has_files_under_plugins_dir(&dir) {
                     mod_dirs_to_pack.push((mod_id, dir));
                 }
             }

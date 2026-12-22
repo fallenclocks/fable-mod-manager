@@ -23,7 +23,7 @@ use fablex_install::{
     save_layout, save_load_order, set_mod_enabled, ArchiveLimits, CategorySeparator, CommitOptions,
     DependencyGraph, InstallOutcome, InstallPlan, LoadOrderPin, Loadout, LoadoutPreview,
     LoadoutUndoSnapshot, ModLayout, ModListEntry, ModListReport, ModLoadState, PlannedPayload,
-    SourceUrl,
+    ProgramFiles, SourceUrl,
 };
 use fablex_scene::{BisectSessionState, ModTrustLevel, Severity};
 
@@ -1745,6 +1745,33 @@ pub(crate) fn render_trust_badge(ui: &mut Ui, p: &Palette, trust: ModTrustLevel)
         ModTrustLevel::Sandboxed => ("Limited access", p.accent_highlight, p.accent_soft),
     };
     theme::badge_pill(ui, text, fg, bg);
+}
+
+/// Names the program files of a mod and says whether FableExt loads them.
+pub(crate) fn render_program_files(ui: &mut Ui, p: &Palette, files: &ProgramFiles) {
+    let names = |files: &[String]| {
+        const SHOWN: usize = 4;
+        let more = files.len().saturating_sub(SHOWN);
+        let shown = files[..files.len() - more].join(", ");
+        if more > 0 {
+            format!("{shown} and {more} more")
+        } else {
+            shown
+        }
+    };
+    if !files.loaded.is_empty() {
+        let text = format!("Runs its own program code: {}", names(&files.loaded));
+        ui.colored_label(p.gold, text);
+    }
+    if !files.others.is_empty() {
+        let others = names(&files.others);
+        let text = if files.loaded.is_empty() {
+            format!("Has program files that FableExt does not normally load: {others}")
+        } else {
+            format!("Also has: {others}. FableExt does not load these itself, but the mod's own code can.")
+        };
+        ui.colored_label(p.gold, text);
+    }
 }
 
 pub(crate) fn render_state_line(ui: &mut Ui, p: &Palette, entry: &ModListEntry) {

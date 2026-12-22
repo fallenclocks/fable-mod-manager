@@ -14,7 +14,7 @@ pub enum ModFormatTag {
     Patch,
     /// Tier 1 virtual asset, character, or world overrides (`assets/`, `character/`, `world/`).
     Assets,
-    /// Tier 3 native C-ABI plugin DLL (`plugins/` or `tiers.plugins`).
+    /// Tier 3 native C-ABI plugin DLL that FableExt loads (`tiers.plugins`).
     NativeDll,
     /// Ships a `config.defaults.toml` editable in the visual Settings tab.
     Configurable,
@@ -76,7 +76,7 @@ pub fn detect_mod_formats(mod_dir: &Path, has_native_files: bool) -> Vec<ModForm
         tags.push(ModFormatTag::Assets);
     }
 
-    if has_native_files || dir_has_files(&mod_dir.join("plugins")) {
+    if has_native_files {
         tags.push(ModFormatTag::NativeDll);
     }
 

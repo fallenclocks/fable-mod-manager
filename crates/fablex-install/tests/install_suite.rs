@@ -792,7 +792,7 @@ fn mods_state_unknown_keys_and_truncated_file_handled_gracefully() {
 }
 
 #[test]
-fn native_plugins_dir_elevates_trust_and_flags_native() {
+fn only_plugins_in_the_manifest_count_as_loaded_code() {
     let tmp = TempDir::new().unwrap();
     let mods_dir = tmp.path().join("FableExtMods");
     fs::create_dir_all(&mods_dir).unwrap();
@@ -803,20 +803,46 @@ fn native_plugins_dir_elevates_trust_and_flags_native() {
         &[
             (
                 "native_mod/manifest.json",
-                sample_manifest("native_mod", "Native", "1.0.0").as_bytes(),
+                br#"{"schema_version":1,"mod_id":"native_mod","name":"Native","version":"1.0.0","tiers":{"plugins":["plugins/main.dll"]}}"#,
                 None,
             ),
+            ("native_mod/plugins/main.dll", b"MZ-stub", None),
             ("native_mod/plugins/helper.dll", b"MZ-stub", None),
+            (
+                "quiet_mod/manifest.json",
+                sample_manifest("quiet_mod", "Quiet", "1.0.0").as_bytes(),
+                None,
+            ),
+            ("quiet_mod/plugins/lone.dll", b"MZ-stub", None),
+            ("quiet_mod/plugins/readme.txt", b"text", None),
+            ("quiet_mod/tools/deep/Setup.EXE", b"MZ-stub", None),
+            ("quiet_mod/hook.asi", b"MZ-stub", None),
         ],
     );
 
     let plan = prepare_install(&mods_dir, &zip_path, &ArchiveLimits::default()).unwrap();
-    if let PlannedPayload::Mods { mods, .. } = &plan.payload {
-        assert!(mods[0].has_native_files);
-        assert_eq!(mods[0].trust_level, ModTrustLevel::Native);
-    } else {
+    let PlannedPayload::Mods { mods, .. } = &plan.payload else {
         panic!("expected Mods");
-    }
+    };
+    let find = |id: &str| mods.iter().find(|m| m.manifest.mod_id == id).unwrap();
+    let native = find("native_mod");
+    assert!(native.has_native_files);
+    assert_eq!(native.trust_level, ModTrustLevel::Native);
+    assert_eq!(native.program_files.loaded, ["plugins/main.dll"]);
+    assert_eq!(native.program_files.others, ["plugins/helper.dll"]);
+    let quiet = find("quiet_mod");
+    assert!(!quiet.has_native_files);
+    assert_eq!(quiet.trust_level, ModTrustLevel::Sandboxed);
+    assert!(quiet.program_files.loaded.is_empty());
+    let others = ["hook.asi", "plugins/lone.dll", "tools/deep/Setup.EXE"];
+    assert_eq!(quiet.program_files.others, others);
+
+    // The installed mods say the same.
+    commit_install(plan, CommitOptions::default()).unwrap();
+    let report = list_mods(&mods_dir).unwrap();
+    let quiet = report.mods.iter().find(|m| m.mod_id == "quiet_mod").unwrap();
+    assert_eq!(quiet.trust_level, ModTrustLevel::Sandboxed);
+    assert_eq!(quiet.program_files.others, others);
 }
 
 #[cfg(windows)]

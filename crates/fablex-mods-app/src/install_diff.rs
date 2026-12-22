@@ -19,7 +19,7 @@ pub struct ModUpdateDiff {
     pub removed_files: Vec<String>,
     /// Files whose contents changed in the update.
     pub modified_files: Vec<String>,
-    /// Added or changed native binaries (`plugins/` or `.dll` files).
+    /// Added or changed native binaries (`plugins/`, or `.dll`, `.exe` and `.asi` files).
     pub changed_native_files: Vec<String>,
     /// Newly added configuration keys in `config.defaults.toml`.
     pub new_config_keys: Vec<String>,
@@ -124,7 +124,7 @@ pub fn compute_update_diff(item: &PlannedModInstall) -> Option<ModUpdateDiff> {
 
 fn is_native_path(rel: &str) -> bool {
     let lower = rel.to_ascii_lowercase();
-    lower.starts_with("plugins/") || lower.ends_with(".dll")
+    lower.starts_with("plugins/") || fablex_install::is_program_file(Path::new(rel))
 }
 
 fn collect_files(root: &Path) -> BTreeMap<String, Vec<u8>> {
@@ -212,6 +212,7 @@ mod tests {
             sha256: "abc".to_owned(),
             trust_level: ModTrustLevel::Native,
             has_native_files: true,
+            program_files: Default::default(),
             existing_version: Some("1.0.0".to_owned()),
             already_installed: true,
             existing_has_marker: true,

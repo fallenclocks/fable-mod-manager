@@ -73,9 +73,7 @@ impl ModsApp {
                                     ui.label("Access:");
                                     render_trust_badge(ui, p, item.trust_level);
                                 });
-                                if item.has_native_files {
-                                    ui.colored_label(p.gold, "Contains a DLL");
-                                }
+                                render_program_files(ui, p, &item.program_files);
                                 if item.already_installed && !item.existing_has_marker {
                                     blocked_unmanaged = true;
                                     ui.colored_label(
@@ -106,7 +104,7 @@ impl ModsApp {
                                                     ui.colored_label(
                                                         p.coral,
                                                         format!(
-                                                            "Changed DLLs: {}",
+                                                            "Changed program files: {}",
                                                             diff.changed_native_files.join(", ")
                                                         ),
                                                     );
@@ -379,8 +377,21 @@ fn render_install_warnings(ui: &mut Ui, p: &Palette, payload: &PlannedPayload) {
         ui.colored_label(
             p.gold,
             match (native, mods.len()) {
-                (1, 1) => "This mod contains a DLL. It can do anything on your PC that the game can. Install it only if you trust the author.".to_owned(),
-                (_, all) => format!("DLL files are in {native} of these {all} mods. They can do anything on your PC that the game can. Install them only if you trust the authors."),
+                (1, 1) => "This mod contains a DLL that FableExt loads. It can do anything on your PC that the game can. Install it only if you trust the author.".to_owned(),
+                (_, all) => format!("{native} of these {all} mods contain DLLs that FableExt loads. They can do anything on your PC that the game can. Install them only if you trust the authors."),
+            },
+        );
+    }
+    let idle = mods
+        .iter()
+        .filter(|m| !m.has_native_files && !m.program_files.is_empty())
+        .count();
+    if idle > 0 {
+        ui.colored_label(
+            p.gold,
+            match (idle, mods.len()) {
+                (1, 1) => "This mod contains program files that FableExt does not normally load. They can still do harm if something starts them. Install it only if you trust the author.".to_owned(),
+                (_, all) => format!("{idle} of these {all} mods contain program files that FableExt does not normally load. They can still do harm if something starts them. Install them only if you trust the authors."),
             },
         );
     }

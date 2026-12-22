@@ -8,7 +8,7 @@ use fablex_install::{
     ModListEntry,
 };
 
-use crate::app::{primary_format_tag, render_state_line, render_trust_badge, ModsApp};
+use crate::app::{primary_format_tag, render_program_files, render_state_line, render_trust_badge, ModsApp};
 use crate::config_editor::{self, ConfigValue};
 use crate::conflicts;
 use crate::diff_view;
@@ -398,6 +398,7 @@ impl ModsApp {
                                 );
                             });
                         }
+                        render_program_files(ui, p, &entry.program_files);
                         if let Some(bytes) = disk_bytes {
                             ui.horizontal(|ui| {
                                 ui.label(RichText::new("Size").size(12.0).color(p.text_muted));

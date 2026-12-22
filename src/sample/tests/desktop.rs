@@ -228,7 +228,7 @@ mod gallery {
         std::fs::write(native.join("plugins/better_camera.dll"), b"MZ").unwrap();
         std::fs::write(
             native.join("manifest.json"),
-            r#"{"schema_version":1,"mod_id":"better_camera","name":"Better Camera","version":"2.0.0"}"#,
+            r#"{"schema_version":1,"mod_id":"better_camera","name":"Better Camera","version":"2.0.0","tiers":{"plugins":["plugins/better_camera.dll"]}}"#,
         )
         .unwrap();
         g.h.state_mut().queue_install_path(native);

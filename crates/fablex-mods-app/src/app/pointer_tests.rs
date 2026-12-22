@@ -638,6 +638,50 @@ fn the_install_window_folds_problems_the_library_already_has() {
 }
 
 #[test]
+fn program_files_are_named_before_installing_and_in_the_details() {
+    let mut w = window(&["alpha"], ViewDensity::Compact, [1280.0, 900.0]);
+    let write = |id: &str, plugins: &str| {
+        let dir = w._game.path().join("downloads").join(id);
+        std::fs::create_dir_all(dir.join("tools")).unwrap();
+        std::fs::write(dir.join("tools/setup.exe"), b"MZ").unwrap();
+        std::fs::write(dir.join("main.dll"), b"MZ").unwrap();
+        let manifest = format!(
+            r#"{{"schema_version": 1, "mod_id": "{id}", "name": "{id}", "version": "1.0.0", "tiers": {{"plugins": [{plugins}]}}}}"#
+        );
+        std::fs::write(dir.join("manifest.json"), manifest).unwrap();
+        dir
+    };
+    let quiet = write("quiet", "");
+    let native = write("native", r#""main.dll""#);
+    let there = "Has program files that FableExt does not normally load: main.dll, tools/setup.exe";
+    let runs = "Runs its own program code: main.dll";
+    let warning = "This mod contains program files that FableExt does not normally load.";
+    // The mod that is already there has a DLL that FableExt loads.
+    let full_access = |w: &Window| w.h.query_all_by_label("Full access").count();
+    assert_eq!(full_access(&w), 2, "its row and its details");
+
+    w.h.state_mut().queue_install_path(quiet);
+    w.h.run();
+    assert!(w.h.query_by_label(there).is_some());
+    assert!(w.h.query_by_label_contains(warning).is_some());
+    assert_eq!(full_access(&w), 2, "not the new mod");
+    w.click(w.rect("Install").center(), LEFT);
+    assert_eq!(w.selected(), "quiet");
+    assert!(w.h.query_by_label(there).is_some(), "in the details");
+    assert_eq!(full_access(&w), 1);
+
+    w.h.state_mut().queue_install_path(native);
+    w.h.run();
+    assert!(w.h.query_by_label(runs).is_some());
+    assert!(w.h.query_by_label_contains(warning).is_none());
+    assert!(w.h.query_by_label_contains("a DLL that FableExt loads").is_some());
+    w.click(w.rect("Install").center(), LEFT);
+    assert!(w.h.query_by_label(runs).is_some(), "in the details");
+    assert!(w.h.query_by_label_contains("Also has: tools/setup.exe.").is_some());
+    assert_eq!(full_access(&w), 3, "two rows and the details");
+}
+
+#[test]
 fn a_menu_shows_all_its_entries_when_the_window_has_room() {
     let mut w = window(&["alpha", "bravo"], ViewDensity::Compact, [1280.0, 800.0]);
     w.click(w.rect("View").center(), LEFT);

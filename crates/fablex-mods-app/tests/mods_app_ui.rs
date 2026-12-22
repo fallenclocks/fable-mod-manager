@@ -2999,12 +2999,18 @@ fn install_buttons_and_dll_warning_stay_in_view_while_details_scroll() {
     for n in 1..=8 {
         let id = format!("pack_mod_{n}");
         zip.start_file(format!("{id}/manifest.json"), opts).unwrap();
-        zip.write_all(sample_manifest(&id, &format!("Pack mod {n}"), "1.0.0").as_bytes())
-            .unwrap();
+        let mut manifest = sample_manifest(&id, &format!("Pack mod {n}"), "1.0.0");
+        if n == 7 {
+            let plugin = r#""tiers": { "plugins": ["plugins/plugin.dll"] }, "mod_id""#;
+            manifest = manifest.replacen(r#""mod_id""#, plugin, 1);
+        }
+        zip.write_all(manifest.as_bytes()).unwrap();
     }
-    // Only the last mod has a DLL, far below what fits on screen.
-    zip.start_file("pack_mod_8/plugins/plugin.dll", opts).unwrap();
-    zip.write_all(b"MZ").unwrap();
+    // Only the last mods have program files, far below what fits on screen.
+    for file in ["pack_mod_7/plugins/plugin.dll", "pack_mod_8/tools/setup.exe"] {
+        zip.start_file(file, opts).unwrap();
+        zip.write_all(b"MZ").unwrap();
+    }
     zip.finish().unwrap();
 
     let platform = MockPlatform::default();
@@ -3013,8 +3019,9 @@ fn install_buttons_and_dll_warning_stay_in_view_while_details_scroll() {
     app.queue_install_path(archive);
     let mut h = harness_of(app, [640.0, 400.0]);
     h.run();
-    let warning = "DLL files are in 1 of these 8 mods. They can do anything on your PC that the game can. Install them only if you trust the authors.";
-    assert_in_view(&h, &["Install", "Cancel", warning]);
+    let dll = "1 of these 8 mods contain DLLs that FableExt loads. They can do anything on your PC that the game can. Install them only if you trust the authors.";
+    let exe = "1 of these 8 mods contain program files that FableExt does not normally load. They can still do harm if something starts them. Install them only if you trust the authors.";
+    assert_in_view(&h, &["Install", "Cancel", dll, exe]);
     let before = h.get_by_label("Install").rect();
 
     let last = h.get_by_label("Pack mod 8 (pack_mod_8)");
@@ -3022,7 +3029,7 @@ fn install_buttons_and_dll_warning_stay_in_view_while_details_scroll() {
     last.scroll_to_me();
     h.run();
     assert!(h.get_by_label("Pack mod 8 (pack_mod_8)").rect().bottom() < before.top());
-    assert_in_view(&h, &["Install", "Cancel", warning]);
+    assert_in_view(&h, &["Install", "Cancel", dll, exe]);
     assert_eq!(h.get_by_label("Install").rect(), before);
 
     h.get_by_label("Install").click();
