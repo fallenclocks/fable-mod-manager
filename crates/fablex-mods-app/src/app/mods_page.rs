@@ -1,6 +1,6 @@
 //! The Mods page: filters and the mod list.
 
-use super::header::menu;
+use super::header::{menu, menu_items};
 use super::*;
 
 impl ModsApp {
@@ -416,6 +416,11 @@ impl ModsApp {
                             let (cat_fg, cat_bg) =
                                 theme::category_colors(p, sep.color.as_deref());
                             let arrow = if sep.collapsed { "▶" } else { "▼" };
+                            // Folds and unfolds wherever it is clicked, except on its buttons.
+                            let header = egui::UiBuilder::new()
+                                .id_salt(("category", &sep.id))
+                                .sense(Sense::CLICK);
+                            let header = ui.scope_builder(header, |ui| {
                             egui::Frame::new()
                                 .fill(cat_bg)
                                 .stroke(Stroke::new(1.0, cat_fg.linear_multiply(0.45)))
@@ -491,6 +496,13 @@ impl ModsApp {
                                         );
                                     });
                                 });
+                            });
+                            if header.response.hovered() {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            if header.response.clicked() {
+                                toggle_separator_idx = Some(sep_idx);
+                            }
                             ui.add_space(4.0);
                             for (_, m) in &group {
                                 rendered_ids.insert(m.mod_id.clone());
@@ -1296,7 +1308,10 @@ impl ModsApp {
         }
         // The same actions sit behind the row's "…" button and a right-click anywhere on it.
         row.container_context_menu(|ui| {
-            menu_action = row_menu(ui, p, entry, &row_facts).or(menu_action);
+            let room = ui.ctx().content_rect().height() - 30.0;
+            menu_items(ui, room, |ui| {
+                menu_action = row_menu(ui, p, entry, &row_facts).or(menu_action);
+            });
         });
         let id = || entry.mod_id.clone();
         match menu_action {

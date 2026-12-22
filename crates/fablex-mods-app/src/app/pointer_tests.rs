@@ -63,6 +63,18 @@ impl Window {
         self.button(to, LEFT, false);
     }
 
+    fn wheel(&mut self, at: Pos2, dy: f32) {
+        self.move_to(at);
+        self.h.event(Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, dy),
+            phase: egui::TouchPhase::Move,
+            modifiers: Modifiers::NONE,
+            source: egui::MouseWheelSource::Wheel,
+        });
+        self.h.run();
+    }
+
     fn rect(&self, label: &str) -> Rect {
         self.h.get_by_label(label).rect()
     }
@@ -255,15 +267,7 @@ fn each_mod_opens_at_the_top_of_its_details() {
     let mut w = window(&["alpha", "bravo"], ViewDensity::Compact, [1280.0, 500.0]);
     w.click(w.card("alpha").center(), LEFT);
     let top = w.rect("Mod notes").top();
-    w.move_to(pos2(1100.0, 420.0));
-    w.h.event(Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: vec2(0.0, -60.0),
-        phase: egui::TouchPhase::Move,
-        modifiers: Modifiers::NONE,
-        source: egui::MouseWheelSource::Wheel,
-    });
-    w.h.run();
+    w.wheel(pos2(1100.0, 420.0), -60.0);
     assert!(w.rect("Mod notes").top() < top - 20.0);
     w.click(w.card("bravo").center(), LEFT);
     assert_eq!(w.rect("Mod notes").top(), top);
@@ -344,4 +348,49 @@ fn a_deleted_or_overwritten_loadout_comes_back_with_undo() {
     assert_ne!(w.app().loadouts, first);
     w.click(w.rect("Undo").center(), LEFT);
     assert_eq!(w.app().loadouts, first);
+}
+
+#[test]
+fn a_menu_shows_all_its_entries_when_the_window_has_room() {
+    let mut w = window(&["alpha", "bravo"], ViewDensity::Compact, [1280.0, 800.0]);
+    w.click(w.rect("View").center(), LEFT);
+    let last = w.rect("Select several mods");
+    // Only an entry that is really drawn there takes the click.
+    w.click(last.center(), LEFT);
+    assert!(w.app().bulk_select_mode);
+}
+
+#[test]
+fn a_right_click_menu_stays_inside_a_small_window() {
+    let mut w = window(&["alpha", "bravo"], ViewDensity::Compact, [640.0, 400.0]);
+    w.click(w.card("bravo").center(), RIGHT);
+    let window = Rect::from_min_size(Pos2::ZERO, vec2(640.0, 400.0));
+    assert!(window.contains_rect(w.rect("Show details")));
+    // The last entries are a turn of the wheel away.
+    w.wheel(w.rect("Move up").center(), -200.0);
+    w.click(w.rect("Copy mod ID").center(), LEFT);
+    assert_eq!(w.app().toasts.len(), 1);
+}
+
+#[test]
+fn a_category_folds_wherever_its_bar_is_clicked() {
+    let mut w = window(&["alpha"], ViewDensity::Compact, [1280.0, 800.0]);
+    w.click(w.rect("View").center(), LEFT);
+    w.click(w.rect("Edit categories").center(), LEFT);
+    w.click(w.rect("Add default categories").center(), LEFT);
+    let folded = |w: &Window| w.app().mod_layout.separators[1].collapsed;
+    let color = |w: &Window| w.app().mod_layout.separators[1].color.clone();
+    let title = w.rect("▼  Gameplay (0)");
+    w.click(pos2(600.0, title.center().y), LEFT);
+    assert!(folded(&w));
+    w.click(w.rect("▶  Gameplay (0)").center(), LEFT);
+    assert!(!folded(&w));
+    // The color button at its right end keeps its own click.
+    let button = w.h.get_all_by_label("●").map(|n| n.rect()).find(|r| {
+        r.y_range().contains(title.center().y) && r.left() > 600.0
+    });
+    let before = color(&w);
+    w.click(button.unwrap().center(), LEFT);
+    assert_ne!(color(&w), before);
+    assert!(!folded(&w));
 }

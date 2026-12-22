@@ -238,6 +238,13 @@ impl ModsApp {
     }
 }
 
+/// The entries of a menu, which scroll when there are more than fit in `room`.
+pub(super) fn menu_items(ui: &mut Ui, room: f32, content: impl FnOnce(&mut Ui)) {
+    // egui would otherwise stop a menu at 400 points, however tall the window is.
+    ui.set_max_height(room);
+    egui::ScrollArea::vertical().max_height(room).show(ui, content);
+}
+
 /// A button that opens a menu. Screen readers hear `name` rather than the arrow in `text`.
 pub(super) fn menu(
     ui: &mut Ui,
@@ -256,16 +263,17 @@ pub(super) fn menu(
         button = button.fill(p.accent);
     }
     // A long menu scrolls in a small window instead of running off its edge.
-    let below = ui.ctx().content_rect().bottom() - ui.next_widget_position().y - 50.0;
+    let window = ui.ctx().content_rect();
+    let y = ui.next_widget_position().y;
+    // It opens to the side with more room.
+    let room = (window.bottom() - y).max(y - window.top()) - 50.0;
     // egui remembers an open menu by its button's id. An id of its own keeps the menu open when a
     // background scan adds or removes something above the button.
     let scope = egui::UiBuilder::new().scope_id(egui::Id::unique(("menu", name)));
     let (response, _) = ui
         .scope_builder(scope, |ui| {
             MenuButton::from_button(button).ui(ui, |ui| {
-                egui::ScrollArea::vertical()
-                    .max_height(below.max(200.0))
-                    .show(ui, content);
+                menu_items(ui, room.max(200.0), content);
             })
         })
         .inner;

@@ -379,6 +379,7 @@ impl ModsApp {
                                 .add(
                                     egui::TextEdit::singleline(&mut self.command_palette_query)
                                         .frame(egui::Frame::NONE)
+                                        .vertical_align(egui::Align::Center)
                                         .desired_width(410.0)
                                         .hint_text("Search mods, pages, themes, or actions…"),
                                 )
