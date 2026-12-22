@@ -14,6 +14,8 @@ use zip::{CompressionMethod, ZipWriter};
 
 use crate::error::InstallError;
 use crate::load_order::{clear_load_order, read_load_order_ids, save_load_order, utc_rfc3339_now};
+use crate::marker::{read_install_marker, INSTALL_MARKER_FILE};
+use crate::source_link::{check_links, lenient_links, DroppedLink, SourceUrl};
 use crate::state::{atomic_write, load_mods_state, save_mods_state, ModsState};
 
 /// Subdirectory under `FableExtMods/` storing saved loadout snapshots.
@@ -50,6 +52,14 @@ pub struct Loadout {
     /// Optional per-mod player config snapshots (`mod_id -> _config/<mod_id>.toml`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub configs: BTreeMap<String, String>,
+    /// Optional web addresses the mods came from (`mod_id -> address`). Older versions ignore this
+    /// field. In an imported loadout they were chosen by the code's author.
+    #[serde(
+        default,
+        deserialize_with = "lenient_links",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub source_links: BTreeMap<String, SourceUrl>,
 }
 
 impl Default for Loadout {
@@ -61,6 +71,7 @@ impl Default for Loadout {
             load_order: Vec::new(),
             pinned_versions: BTreeMap::new(),
             configs: BTreeMap::new(),
+            source_links: BTreeMap::new(),
         }
     }
 }
@@ -101,6 +112,8 @@ pub struct LoadoutPreview {
     pub missing_mods: Vec<String>,
     /// Pinned versions from the loadout.
     pub pinned_versions: BTreeMap<String, String>,
+    /// Web addresses from the loadout, also for mods that are installed.
+    pub source_links: BTreeMap<String, SourceUrl>,
 }
 
 impl LoadoutPreview {
@@ -166,6 +179,7 @@ pub fn save_loadout(mods_dir: &Path, name: &str) -> Result<Loadout, InstallError
 
     let mut pinned_versions = BTreeMap::new();
     let mut configs = BTreeMap::new();
+    let mut source_links = BTreeMap::new();
     if mods_dir.is_dir() {
         let discovered =
             discover_mods_dir_with_options(mods_dir, &ManifestParseOptions::runtime())
@@ -173,6 +187,9 @@ pub fn save_loadout(mods_dir: &Path, name: &str) -> Result<Loadout, InstallError
         for cand in discovered.candidates {
             let mod_id = cand.manifest.mod_id;
             pinned_versions.insert(mod_id.clone(), cand.manifest.version);
+            if let Some(url) = source_url_of(cand.mod_dir.as_deref()) {
+                source_links.insert(mod_id.clone(), url);
+            }
             let cfg_path = mods_dir.join("_config").join(format!("{mod_id}.toml"));
             if let Ok(text) = fs::read_to_string(&cfg_path) {
                 configs.insert(mod_id, text);
@@ -187,10 +204,16 @@ pub fn save_loadout(mods_dir: &Path, name: &str) -> Result<Loadout, InstallError
         load_order,
         pinned_versions,
         configs,
+        source_links,
     };
 
     write_loadout_file(mods_dir, &loadout)?;
     Ok(loadout)
+}
+
+/// Link in the install record of the mod in `mod_dir`.
+fn source_url_of(mod_dir: Option<&Path>) -> Option<SourceUrl> {
+    read_install_marker(mod_dir?)?.source_url
 }
 
 /// Persists an already-constructed [`Loadout`] (for example after importing a share code).
@@ -301,6 +324,7 @@ pub fn preview_loadout(
         version_mismatches,
         missing_mods,
         pinned_versions: loadout.pinned_versions.clone(),
+        source_links: loadout.source_links.clone(),
     }
 }
 
@@ -430,8 +454,31 @@ pub fn encode_loadout_code(loadout: &Loadout) -> Result<String, InstallError> {
     Ok(format!("{SHARE_CODE_PREFIX}{}", base64url_encode(&json)))
 }
 
+/// A decoded share code and what had to be left out of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DecodedShareCode {
+    /// The loadout, holding only links that passed [`SourceUrl::parse`].
+    pub loadout: Loadout,
+    /// Links that were refused. The rest of the code is still usable.
+    pub dropped_links: Vec<DroppedLink>,
+}
+
 /// Decodes and validates a shareable loadout code (`FMM1:<base64url>`).
+///
+/// Refused links are left out silently; [`decode_share_code`] also reports them.
 pub fn decode_loadout_code(code: &str) -> Result<Loadout, InstallError> {
+    decode_share_code(code).map(|decoded| decoded.loadout)
+}
+
+/// Decodes and validates a shareable loadout code, reporting links that were left out.
+pub fn decode_share_code(code: &str) -> Result<DecodedShareCode, InstallError> {
+    /// Second look at the links alone, because [`Loadout`] drops refused ones without a word.
+    #[derive(Deserialize)]
+    struct RawLinks {
+        #[serde(default)]
+        source_links: serde_json::Value,
+    }
+
     let trimmed = code.trim();
     let payload = trimmed.strip_prefix(SHARE_CODE_PREFIX).ok_or_else(|| {
         InstallError::InvalidLoadoutName(
@@ -469,14 +516,18 @@ pub fn decode_loadout_code(code: &str) -> Result<Loadout, InstallError> {
             )));
         }
     }
-    Ok(loadout)
+    let raw: RawLinks = serde_json::from_slice(&bytes)?;
+    Ok(DecodedShareCode {
+        loadout,
+        dropped_links: check_links(&raw.source_links).1,
+    })
 }
 
 /// Decodes a share code and saves it into `FableExtMods/_loadouts/`.
-pub fn import_loadout_code(mods_dir: &Path, code: &str) -> Result<Loadout, InstallError> {
-    let loadout = decode_loadout_code(code)?;
-    write_loadout_file(mods_dir, &loadout)?;
-    Ok(loadout)
+pub fn import_loadout_code(mods_dir: &Path, code: &str) -> Result<DecodedShareCode, InstallError> {
+    let decoded = decode_share_code(code)?;
+    write_loadout_file(mods_dir, &decoded.loadout)?;
+    Ok(decoded)
 }
 
 /// Exports a timestamped backup `.zip` of `FableExtMods/_config/`, `_loadouts/`, and
@@ -652,10 +703,14 @@ pub fn find_matching_loadout<'a>(
 /// Exports a portable `.fmmpack.zip` bundle into `FableExtMods/_backups/` capturing the full
 /// active loadout manifest, `FMM1:` share code, `_config/`, `_loadouts/`, `fablex_load_order.json`,
 /// and (when `include_sandboxed_mods` is `true`) non-native mod folders for moving setups between PCs.
+///
+/// Without `include_source_links` the pack holds no mod links anywhere, including in the copied
+/// loadout files and install records.
 pub fn export_portable_modpack_zip(
     mods_dir: &Path,
     pack_name: &str,
     include_sandboxed_mods: bool,
+    include_source_links: bool,
 ) -> Result<PathBuf, InstallError> {
     const MAX_ENTRY_BYTES: u64 = 24 * 1024 * 1024;
     let clean_name = validate_loadout_name(pack_name)?;
@@ -670,10 +725,16 @@ pub fn export_portable_modpack_zip(
 
     let mut pinned_versions = BTreeMap::new();
     let mut configs = BTreeMap::new();
+    let mut source_links = BTreeMap::new();
     let mut mod_dirs_to_pack: Vec<(String, PathBuf)> = Vec::new();
     for cand in discovered.candidates {
         let mod_id = cand.manifest.mod_id.clone();
         pinned_versions.insert(mod_id.clone(), cand.manifest.version.clone());
+        if include_source_links {
+            if let Some(url) = source_url_of(cand.mod_dir.as_deref()) {
+                source_links.insert(mod_id.clone(), url);
+            }
+        }
         let cfg_path = mods_dir.join("_config").join(format!("{mod_id}.toml"));
         if let Ok(text) = fs::read_to_string(&cfg_path) {
             configs.insert(mod_id.clone(), text);
@@ -694,6 +755,7 @@ pub fn export_portable_modpack_zip(
         load_order,
         pinned_versions,
         configs,
+        source_links,
     };
     let share_code = encode_loadout_code(&loadout)?;
 
@@ -743,7 +805,14 @@ pub fn export_portable_modpack_zip(
     for folder in ["_config", LOADOUTS_REL_DIR] {
         let dir = mods_dir.join(folder);
         if dir.is_dir() {
-            append_dir_to_zip(&mut writer, &dir, folder, opts, MAX_ENTRY_BYTES);
+            append_dir_to_zip(
+                &mut writer,
+                &dir,
+                folder,
+                opts,
+                MAX_ENTRY_BYTES,
+                include_source_links,
+            );
         }
     }
 
@@ -755,6 +824,7 @@ pub fn export_portable_modpack_zip(
                 &format!("mods/{mod_id}"),
                 opts,
                 MAX_ENTRY_BYTES,
+                include_source_links,
             );
         }
     }
@@ -771,6 +841,7 @@ fn append_dir_to_zip(
     prefix: &str,
     opts: SimpleFileOptions,
     max_bytes: u64,
+    keep_links: bool,
 ) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
@@ -789,15 +860,31 @@ fn append_dir_to_zip(
         };
         let entry_name = format!("{prefix}/{name}");
         if meta.is_dir() {
-            append_dir_to_zip(writer, &path, &entry_name, opts, max_bytes);
+            append_dir_to_zip(writer, &path, &entry_name, opts, max_bytes, keep_links);
         } else if meta.is_file() && meta.len() <= max_bytes {
-            if let Ok(bytes) = fs::read(&path) {
+            if let Ok(mut bytes) = fs::read(&path) {
+                let may_hold_links = prefix == LOADOUTS_REL_DIR || name == INSTALL_MARKER_FILE;
+                if may_hold_links && !keep_links {
+                    let Some(stripped) = without_links(&bytes) else {
+                        continue;
+                    };
+                    bytes = stripped;
+                }
                 if writer.start_file(entry_name, opts).is_ok() {
                     let _ = writer.write_all(&bytes);
                 }
             }
         }
     }
+}
+
+/// A loadout file or install record without its links, or `None` if it is not a JSON object.
+fn without_links(json: &[u8]) -> Option<Vec<u8>> {
+    let mut value: serde_json::Value = serde_json::from_slice(json).ok()?;
+    let fields = value.as_object_mut()?;
+    fields.remove("source_links");
+    fields.remove("source_url");
+    serde_json::to_vec_pretty(&value).ok()
 }
 
 fn validate_loadout_name(raw: &str) -> Result<String, InstallError> {
@@ -871,7 +958,7 @@ fn loadout_filename(name: &str) -> String {
 const B64_ALPHABET: &[u8; 64] =
     b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
-fn base64url_encode(input: &[u8]) -> String {
+pub(crate) fn base64url_encode(input: &[u8]) -> String {
     let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
     for chunk in input.chunks(3) {
         let b0 = u32::from(chunk[0]);
@@ -890,7 +977,7 @@ fn base64url_encode(input: &[u8]) -> String {
     out
 }
 
-fn base64url_decode(input: &str) -> Result<Vec<u8>, String> {
+pub(crate) fn base64url_decode(input: &str) -> Result<Vec<u8>, String> {
     let clean: Vec<u8> = input
         .bytes()
         .filter(|b| !b.is_ascii_whitespace() && *b != b'=')
@@ -1093,7 +1180,7 @@ mod tests {
         let matched = find_matching_loadout(&mods_dir, &list, &installed).unwrap();
         assert_eq!(matched.name, "Lite");
 
-        let pack_zip = export_portable_modpack_zip(&mods_dir, "My Albion Pack", true).unwrap();
+        let pack_zip = export_portable_modpack_zip(&mods_dir, "My Albion Pack", true, true).unwrap();
         assert!(pack_zip.is_file());
         let file = File::open(&pack_zip).unwrap();
         let mut archive = zip::ZipArchive::new(file).unwrap();

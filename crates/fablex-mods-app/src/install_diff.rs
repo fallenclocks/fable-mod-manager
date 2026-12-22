@@ -215,6 +215,7 @@ mod tests {
             existing_version: Some("1.0.0".to_owned()),
             already_installed: true,
             existing_has_marker: true,
+            source_url: None,
         };
 
         let diff = compute_update_diff(&item).unwrap();

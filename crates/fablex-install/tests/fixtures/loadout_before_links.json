@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "name": "Hero Build é",
+  "off": [
+    "mod_c"
+  ],
+  "load_order": [
+    "mod_b",
+    "mod_a"
+  ],
+  "pinned_versions": {
+    "mod_a": "1.0.0",
+    "mod_b": "2.1.0",
+    "mod_c": "0.3.0"
+  },
+  "configs": {
+    "mod_a": "god_mode = true\n"
+  }
+}

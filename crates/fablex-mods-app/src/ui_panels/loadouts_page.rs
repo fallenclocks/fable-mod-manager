@@ -529,7 +529,7 @@ impl ModsApp {
             let pack_name = active_match_name
                 .as_deref()
                 .unwrap_or("Albion Modpack");
-            match export_portable_modpack_zip(&mods_dir, pack_name, self.modpack_include_mods) {
+            match export_portable_modpack_zip(&mods_dir, pack_name, self.modpack_include_mods, true) {
                 Ok(path) => {
                     self.push_toast(
                         false,
@@ -573,7 +573,8 @@ impl ModsApp {
 
         if do_import_code {
             match import_loadout_code(&mods_dir, &self.import_share_code_input) {
-                Ok(imported) => {
+                Ok(decoded) => {
+                    let imported = decoded.loadout;
                     self.import_share_code_input.clear();
                     self.loadouts = list_loadouts(&mods_dir);
                     let installed_ids: Vec<String> = self
@@ -644,6 +645,7 @@ impl ModsApp {
                     load_order: preview.target_load_order,
                     pinned_versions: preview.pinned_versions,
                     configs: preview.target_configs,
+                    source_links: preview.source_links,
                 };
                 match apply_full_loadout(&mods_dir, &loadout, &installed_ids) {
                     Ok(snapshot) => {

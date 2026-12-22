@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "mod_id": "mod_a",
+  "archive_name": "alpha.zip",
+  "sha256": "ab12",
+  "installed_unix_secs": 1797962071,
+  "fablex_version": "0.1.0"
+}
