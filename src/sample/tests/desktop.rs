@@ -70,7 +70,7 @@ fn practice_library_switches_survive_real_loadout_apply_undo_and_reopen() {
     }
 
     save(&mut h, "Exploration");
-    click(&mut h, "Close loadouts");
+    click(&mut h, "Mods");
     click(&mut h, HERO);
     let hero_off = || {
         let (state, warning) = fablex_install::load_mods_state(&mods);
@@ -91,75 +91,250 @@ fn practice_library_switches_survive_real_loadout_apply_undo_and_reopen() {
     assert!(h.query_by_label("Sample library").is_none());
     click(&mut h, "Try sample library");
     h.get_by_label(HERO);
-    h.get_by_label("Disabled (1)");
+    h.get_by_label("Off (1)");
     assert!(hero_off());
     click(&mut h, "Loadouts");
     h.get_by_label("Preview Exploration");
 }
 
+/// Renders every page into `target/preview`:
+/// `cargo test --features preview capture_sample_gallery -- --ignored`.
+/// Each window size and theme is a test of its own. Graphics drivers can crash when several
+/// devices are used in one process, so the tests take turns. To run them at the same time, start
+/// one process per test name, such as `capture_sample_gallery_dark_wide`.
 #[cfg(feature = "preview")]
-#[test]
-#[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
-fn capture_sample_gallery() {
-    let output = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/preview");
-    std::fs::create_dir_all(&output).unwrap();
-    for (width, height) in [(1024, 680), (640, 400)] {
-        let base = Scratch::new();
-        let mut h = Harness::builder()
-            .with_size([width as f32, height as f32])
-            .with_context_setup(install_windows_fonts)
-            .wgpu()
-            .build_ui_state(|ui, app| app.render(ui), manager(&base));
-        h.set_render_cursor(false);
-        h.run();
-        let capture = |h: &mut Harness<'_, ModsApp>, name: &str| {
-            for _ in 0..3 {
-                h.step();
-            }
-            let frame = h.render().unwrap();
-            assert_eq!(frame.dimensions(), (width, height));
-            frame
-                .save(output.join(format!("{name}-{width}x{height}.png")))
-                .unwrap();
-        };
-        capture(&mut h, "welcome");
-        click(&mut h, "Try sample library");
-        capture(&mut h, "sample");
-        if width == 1024 {
-            click(&mut h, "Home");
-            capture(&mut h, "home");
-            click(&mut h, "Preferences");
-            capture(&mut h, "preferences");
-            click(&mut h, "Updates");
-            capture(&mut h, "updates");
-            click(&mut h, "Tools");
-            click(&mut h, "Performance");
-            capture(&mut h, "tools-benchmark");
-            click(&mut h, "Security");
-            capture(&mut h, "tools-security");
-            click(&mut h, "Mod Creator");
-            capture(&mut h, "tools-creator");
-            click(&mut h, "Preferences");
-            click(&mut h, "Spire Sapphire");
-            click(&mut h, "Mods");
-            capture(&mut h, "sample-sapphire");
-            click(&mut h, "Preferences");
-            click(&mut h, "Albion Emerald");
-            click(&mut h, "Mods");
-            click(&mut h, "Command palette");
-            capture(&mut h, "spotlight");
-            click(&mut h, "Close palette");
-            click(&mut h, "Compact view");
-            capture(&mut h, "sample-compact");
-            click(&mut h, "Comfortable view");
-            click(&mut h, "Light mode");
-            capture(&mut h, "sample-light");
-            click(&mut h, "Dark mode");
+mod gallery {
+    use super::*;
+    use fablex_mods_app::updater::{RemoteRelease, UpdateBackend, UpdateCheckOutcome, Version};
+    use fablex_mods_app::ThemeMode;
+    use std::sync::{Arc, Mutex, PoisonError};
+
+    static GRAPHICS: Mutex<()> = Mutex::new(());
+
+    /// Makes the first-run question appear. Answering it is not part of the gallery.
+    struct Unasked;
+
+    impl UpdateBackend for Unasked {
+        fn repo_slug(&self) -> &str {
+            "example/fable-mod-manager"
         }
-        save(&mut h, "All examples");
-        click(&mut h, "Close loadouts");
-        click(&mut h, HERO);
-        save(&mut h, "Exploration");
-        capture(&mut h, "loadouts");
+
+        fn check_latest(&self, _: Version) -> Result<UpdateCheckOutcome, String> {
+            panic!("the gallery never contacts anybody")
+        }
+
+        fn download_release(&self, _: &RemoteRelease, _: &Path) -> Result<(PathBuf, String), String> {
+            panic!("the gallery never downloads")
+        }
+
+        fn relaunch_exe(&self, _: &Path) -> Result<(), String> {
+            panic!("the gallery never starts programs")
+        }
+    }
+
+    struct Gallery {
+        h: Harness<'static, ModsApp>,
+        suffix: String,
+        size: (u32, u32),
+    }
+
+    impl Gallery {
+        fn new(app: ModsApp, size: (u32, u32), mode: ThemeMode) -> Self {
+            let mut app = app;
+            app.set_auto_refresh(false);
+            app.set_theme_mode(mode);
+            let mut h = Harness::builder()
+                .with_size([size.0 as f32, size.1 as f32])
+                .with_context_setup(install_windows_fonts)
+                .wgpu()
+                .build_ui_state(|ui, app: &mut ModsApp| app.render(ui), app);
+            h.set_render_cursor(false);
+            h.run();
+            let theme = mode.as_str();
+            Self {
+                h,
+                suffix: format!("{theme}-{}x{}", size.0, size.1),
+                size,
+            }
+        }
+
+        fn shot(&mut self, name: &str) {
+            for _ in 0..3 {
+                self.h.step();
+            }
+            let frame = self.h.render().unwrap();
+            assert_eq!(frame.dimensions(), self.size);
+            let output = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/preview");
+            std::fs::create_dir_all(&output).unwrap();
+            frame
+                .save(output.join(format!("{name}-{}.png", self.suffix)))
+                .unwrap();
+        }
+
+        fn click(&mut self, label: &str) {
+            self.h.get_all_by_label(label).last().unwrap().scroll_to_me();
+            self.h.run();
+            self.h.get_all_by_label(label).last().unwrap().click();
+            self.h.run();
+        }
+
+        fn escape(&mut self) {
+            self.h.key_press(egui::Key::Escape);
+            self.h.run();
+        }
+    }
+
+    fn capture(size: (u32, u32), mode: ThemeMode) {
+        let _turn = GRAPHICS.lock().unwrap_or_else(PoisonError::into_inner);
+        let base = Scratch::new();
+
+        // First run, with the update question on top.
+        let mut app = manager(&base);
+        app.set_update_backend(Arc::new(Unasked));
+        let mut g = Gallery::new(app, size, mode);
+        g.shot("first-run");
+        g.click("No thanks");
+        g.shot("welcome");
+
+        // The practice library: every page.
+        g.click("Try sample library");
+        g.shot("mods");
+        g.click("Home");
+        g.shot("home");
+        g.click("Loadouts");
+        g.shot("loadouts-empty");
+        for (page, name) in [("Fix a problem", "fix"), ("Settings", "settings")] {
+            g.click(page);
+            g.shot(name);
+        }
+        g.click("Updates");
+        g.shot("updates");
+        g.click("Advanced");
+        g.shot("updates-advanced");
+        for (title, name) in [
+            ("Check my setup", "check"),
+            ("Find a crashing mod", "crash-finder"),
+            ("Game logs", "logs"),
+            ("File conflicts", "conflicts"),
+            ("Saves", "saves"),
+            ("Turn all mods off", "mods-off"),
+            ("Change history", "history"),
+            ("Mod safety", "safety"),
+            ("Load times", "load-times"),
+            ("In-game menu (F10)", "game-menu"),
+            ("Support report", "support"),
+        ] {
+            g.click("Fix a problem");
+            g.click(title);
+            g.shot(name);
+        }
+        for (title, name) in [
+            ("Downloads folder", "downloads"),
+            ("Import from MO2 or Vortex", "import"),
+            ("Create a mod", "create"),
+        ] {
+            g.click("Add mod");
+            g.click(title);
+            g.shot(name);
+        }
+
+        // Menus, dialogs, details and messages on the Mods page.
+        g.click("Mods");
+        g.click("Add mod");
+        g.shot("add-mod-menu");
+        g.escape();
+        g.click("View");
+        g.shot("view-menu");
+        g.click("Comfortable view");
+        g.shot("mods-comfortable");
+        g.click("View");
+        g.click("Compact view");
+        g.click("More for first-lua-mod");
+        g.shot("row-menu");
+        g.click("Show details");
+        g.shot("mod-details");
+        g.click("Mod settings");
+        g.shot("mod-settings");
+        g.click("Mods");
+        if g.h.query_by_label("‹ Back to Mods").is_some() {
+            g.click("‹ Back to Mods");
+        }
+        g.click("Command palette");
+        g.shot("palette");
+        g.escape();
+        g.click(HERO);
+        g.shot("toast");
+        g.click("Loadouts");
+        g.shot("toast-loadouts");
+        g.click("Settings");
+        g.click("Show all");
+        g.shot("shortcuts");
+        g.escape();
+        save(&mut g.h, "Exploration");
+        g.shot("loadouts");
+
+        // A real-looking game folder: the checklist, then problems that need attention.
+        let game = base.0.join("Fable");
+        std::fs::create_dir_all(&game).unwrap();
+        std::fs::write(game.join("Fable.exe"), b"MZ").unwrap();
+        let mut g = Gallery::new(
+            ModsApp::new(Some(game.clone()), vec![], Box::new(NoShell)),
+            size,
+            mode,
+        );
+        g.shot("checklist-install");
+        std::fs::write(game.join("version.dll"), b"MZ").unwrap();
+        g.click("Install FableExt");
+        g.shot("checklist-add-mod");
+
+        let mods = game.join("FableExtMods");
+        for (id, name, needs) in [
+            ("core_lib", "Core Library", ""),
+            ("child_mod", "A mod with quite a long name that needs the core library", r#""core_lib": "*""#),
+        ] {
+            std::fs::create_dir_all(mods.join(id)).unwrap();
+            std::fs::write(
+                mods.join(id).join("manifest.json"),
+                format!(
+                    r#"{{"schema_version":1,"mod_id":"{id}","name":"{name}","version":"1.0.0","dependencies":{{{needs}}}}}"#
+                ),
+            )
+            .unwrap();
+        }
+        g.click("Refresh");
+        g.shot("checklist-play");
+        fablex_install::set_mod_enabled(&mods, "core_lib", false).unwrap();
+        g.click("Refresh");
+        g.click("Mods");
+        g.shot("attention");
+        g.click("Fix a problem");
+        g.shot("fix-attention");
+        g.click("Mods");
+        g.click("Launch options");
+        g.shot("launch-options");
+    }
+
+    #[test]
+    #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
+    fn capture_sample_gallery_dark_wide() {
+        capture((1024, 680), ThemeMode::Dark);
+    }
+
+    #[test]
+    #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
+    fn capture_sample_gallery_light_wide() {
+        capture((1024, 680), ThemeMode::Light);
+    }
+
+    #[test]
+    #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
+    fn capture_sample_gallery_dark_small() {
+        capture((640, 400), ThemeMode::Dark);
+    }
+
+    #[test]
+    #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
+    fn capture_sample_gallery_light_small() {
+        capture((640, 400), ThemeMode::Light);
     }
 }
