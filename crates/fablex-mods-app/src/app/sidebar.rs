@@ -92,8 +92,14 @@ impl ModsApp {
                     }
                 };
 
+                let refreshing = self.is_rehashing();
                 let mut utility_buttons = |ui: &mut Ui| {
                     for (icon, label, tip, enabled) in utilities {
+                        if label == "Refresh" && refreshing {
+                            ui.add_sized([size, size], egui::Spinner::new().size(16.0))
+                                .on_hover_text("Reading your mods again…");
+                            continue;
+                        }
                         if theme::icon_button(ui, &p, icon, size, label, tip, false, false, enabled)
                             .clicked()
                         {

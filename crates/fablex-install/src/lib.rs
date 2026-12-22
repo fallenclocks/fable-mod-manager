@@ -861,6 +861,36 @@ pub fn set_mod_enabled(mods_dir: &Path, mod_id: &str, enabled: bool) -> Result<b
     Ok(changed)
 }
 
+/// Switches several mods on or off with one write, and returns how many of them are installed.
+///
+/// Mods that [`set_mod_enabled`] would refuse are skipped.
+pub fn set_mods_enabled(
+    mods_dir: &Path,
+    mod_ids: &[String],
+    enabled: bool,
+) -> Result<usize, InstallError> {
+    let (mut state, _) = load_mods_state(mods_dir);
+    let mut count = 0;
+    let mut changed = false;
+    for mod_id in mod_ids {
+        if validate_mod_id(mod_id).is_err()
+            || !(mods_dir.join(mod_id).is_dir() || (enabled && state.off.contains(mod_id)))
+        {
+            continue;
+        }
+        count += 1;
+        changed |= if enabled {
+            state.off.remove(mod_id)
+        } else {
+            state.off.insert(mod_id.clone())
+        };
+    }
+    if changed {
+        save_mods_state(mods_dir, &state)?;
+    }
+    Ok(count)
+}
+
 /// Outcome returned by [`remove_mod`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RemoveOutcome {

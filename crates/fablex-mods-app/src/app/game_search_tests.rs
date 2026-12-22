@@ -224,6 +224,6 @@ fn a_mod_opened_with_the_app_waits_for_the_library() {
     assert!(h.state().active_install_plan.is_none());
 
     gate.release.send(()).unwrap();
-    draw_until(&mut h, |app| !app.is_searching_for_game());
-    assert!(h.state().active_install_plan.is_some(), "it is offered now");
+    // It is offered now.
+    draw_until(&mut h, |app| app.active_install_plan.is_some());
 }

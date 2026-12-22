@@ -155,12 +155,11 @@ impl ModsApp {
         let (Some(game_dir), Some(mods_dir)) = (&self.game_dir, &self.mods_dir) else {
             return;
         };
-        match update_shield::acknowledge_game_update(game_dir, mods_dir) {
-            Ok(record) => {
-                self.game_update_status = record
-                    .map_or_else(GameUpdateStatus::default, |r| GameUpdateStatus::Unchanged {
-                        sha256: r.sha256,
-                    });
+        // The game file that was found changed, not whatever is there by now: a newer one must be
+        // reported again. That also saves reading the whole file here.
+        match update_shield::acknowledge_status(game_dir, mods_dir, &self.game_update_status) {
+            Ok(status) => {
+                self.game_update_status = status;
                 self.push_toast(
                     false,
                     "Okay. You will be told the next time the game updates.".to_owned(),

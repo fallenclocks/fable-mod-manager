@@ -33,14 +33,14 @@ impl AppPlatform for Picker {
 }
 
 /// Where a worker stops until the test lets it go on.
-struct Gate {
+pub(super) struct Gate {
     entered: mpsc::Receiver<()>,
     release: mpsc::Sender<()>,
     visits: Arc<AtomicUsize>,
 }
 
 impl Gate {
-    fn new() -> (Self, impl Fn() + Send + Sync + 'static) {
+    pub(super) fn new() -> (Self, impl Fn() + Send + Sync + 'static) {
         let (entered_tx, entered) = mpsc::channel();
         let (release, release_rx) = mpsc::channel::<()>();
         let held = Mutex::new((entered_tx, release_rx));
@@ -60,15 +60,15 @@ impl Gate {
         (gate, pass)
     }
 
-    fn wait_until_working(&self) {
+    pub(super) fn wait_until_working(&self) {
         self.entered.recv_timeout(BROKEN).unwrap();
     }
 
-    fn release(&self) {
+    pub(super) fn release(&self) {
         self.release.send(()).unwrap();
     }
 
-    fn visits(&self) -> usize {
+    pub(super) fn visits(&self) -> usize {
         self.visits.load(Ordering::SeqCst)
     }
 }
@@ -100,7 +100,7 @@ fn hold_reads(app: &mut ModsApp) -> Gate {
     gate
 }
 
-fn window(app: ModsApp) -> Harness<'static, ModsApp> {
+pub(super) fn window(app: ModsApp) -> Harness<'static, ModsApp> {
     let mut harness = Harness::builder()
         .with_size(egui::Vec2::new(1024.0, 680.0))
         .with_context_setup(crate::install_windows_fonts)
@@ -109,7 +109,7 @@ fn window(app: ModsApp) -> Harness<'static, ModsApp> {
     harness
 }
 
-fn draw_until(harness: &mut Harness<'static, ModsApp>, done: impl Fn(&ModsApp) -> bool) {
+pub(super) fn draw_until(harness: &mut Harness<'static, ModsApp>, done: impl Fn(&ModsApp) -> bool) {
     let start = Instant::now();
     while !done(harness.state()) {
         assert!(start.elapsed() < BROKEN);
@@ -119,13 +119,13 @@ fn draw_until(harness: &mut Harness<'static, ModsApp>, done: impl Fn(&ModsApp) -
     harness.step();
 }
 
-fn click(harness: &mut Harness<'static, ModsApp>, label: &str) {
+pub(super) fn click(harness: &mut Harness<'static, ModsApp>, label: &str) {
     harness.get_by_label(label).click();
     harness.step();
     harness.step();
 }
 
-fn is_disabled(harness: &Harness<'static, ModsApp>, label: &str) -> bool {
+pub(super) fn is_disabled(harness: &Harness<'static, ModsApp>, label: &str) -> bool {
     harness.get_by_label(label).accesskit_node().is_disabled()
 }
 

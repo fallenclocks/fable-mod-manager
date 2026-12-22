@@ -441,6 +441,8 @@ pub(crate) struct Scanner {
     active: Option<ActiveScan>,
     /// A scan asked for but not started. Several requests become this one scan.
     queued: Option<HashMode>,
+    /// Hash every file again once the scan that comes first has been shown.
+    then_rehash: bool,
     hashes: Arc<HashCache>,
     scan: ScanFn,
 }
@@ -461,6 +463,7 @@ impl Default for Scanner {
             generation: 0,
             active: None,
             queued: None,
+            then_rehash: false,
             hashes: Arc::default(),
             scan: Arc::new(scan_library),
         }
@@ -484,9 +487,20 @@ impl Scanner {
         }
     }
 
+    /// Asks for a scan that shows what is there soon, and for one that reads every file after it.
+    pub(crate) fn request_refresh(&mut self) {
+        self.request(HashMode::Cached);
+        self.then_rehash = true;
+    }
+
     /// Changes with every edit: equal numbers mean that nothing was edited in between.
     pub(crate) fn generation(&self) -> u64 {
         self.generation
+    }
+
+    /// Whether a worker may have files of the library open.
+    pub(crate) fn is_running(&self) -> bool {
+        self.active.is_some()
     }
 
     /// Whether a scan is running or waiting to start.
@@ -496,7 +510,8 @@ impl Scanner {
 
     /// Whether the player asked for fresh hashes that have not arrived yet.
     pub(crate) fn is_rehashing(&self) -> bool {
-        self.queued == Some(HashMode::Rehash)
+        self.then_rehash
+            || self.queued == Some(HashMode::Rehash)
             || self
                 .active
                 .as_ref()
@@ -508,6 +523,7 @@ impl Scanner {
         self.invalidate();
         self.active = None;
         self.queued = None;
+        self.then_rehash = false;
     }
 
     /// Scans on the calling thread, sharing the remembered hashes.
@@ -593,6 +609,9 @@ impl Scanner {
         let current = active.generation == self.generation && same_library;
         if !current && active.inputs.hash_mode == HashMode::Rehash {
             // The player asked for fresh hashes and has not got them yet.
+            self.request(HashMode::Rehash);
+        }
+        if current && std::mem::take(&mut self.then_rehash) {
             self.request(HashMode::Rehash);
         }
         Some(match result {

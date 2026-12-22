@@ -2533,6 +2533,7 @@ mod fableext_setup {
             press(&mut h, "From a zip file…");
             wait_for(&mut h, "First Mod (first_mod)");
             press(&mut h, "Install");
+            wait_for(&mut h, "First Mod v1.0.0 installed");
             assert!(game.join("FableExtMods/first_mod/manifest.json").is_file());
 
             press(&mut h, "Home");

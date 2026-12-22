@@ -403,7 +403,8 @@ impl ModsApp {
                             ui.add_space(8.0);
                             ui.horizontal_wrapped(|ui| {
                                 if ui
-                                    .add(
+                                    .add_enabled(
+                                        !self.is_reading(&LibraryRead::SupportReport),
                                         egui::Button::new(
                                             RichText::new("Create report")
                                                 .strong()
@@ -415,6 +416,7 @@ impl ModsApp {
                                 {
                                     gen_bundle = true;
                                 }
+                                self.show_read_progress(ui, p, &LibraryRead::SupportReport);
                                 if ui
                                     .add_enabled(
                                         !self.tools.support_bundle_text.is_empty(),
@@ -603,13 +605,7 @@ impl ModsApp {
         }
 
         if gen_bundle {
-            self.tools.support_bundle_text = support_bundle::generate_support_bundle(
-                self.game_dir.as_deref(),
-                self.mods_dir.as_deref(),
-                &self.id_table_status,
-                &self.game_update_status,
-                self.conflict_report.all_conflicts.len(),
-            );
+            self.request_read(LibraryRead::SupportReport);
         }
         if copy_bundle {
             ui.ctx().copy_text(self.tools.support_bundle_text.clone());

@@ -31,7 +31,17 @@ impl ModsApp {
     /// switched off (see [`ModsApp::set_auto_refresh`]) there are no background scans and all of it
     /// is current when this returns.
     pub fn refresh_all(&mut self) {
-        self.refresh(HashMode::Cached);
+        if !self.auto_refresh_enabled {
+            self.scan_here(HashMode::Cached);
+            return;
+        }
+        self.library_edited();
+        let read = scan::read_folder(
+            &self.scan_inputs(HashMode::Cached),
+            &self.scanner.hashes(),
+        );
+        self.apply_folder(read);
+        self.scanner.request(HashMode::Cached);
     }
 
     /// Like [`ModsApp::refresh_all`], but only for edits to switches, load order, layout or
@@ -167,27 +177,23 @@ impl ModsApp {
         self.refresh_switches();
     }
 
-    /// The player's own **Refresh**: like [`ModsApp::refresh_all`], but no remembered file hash is
-    /// trusted.
+    /// The player's own **Refresh**: reads everything again on a worker thread and trusts no
+    /// remembered file hash. Ignored while one is on its way, see [`ModsApp::is_rehashing`].
     pub(crate) fn refresh_and_rehash(&mut self) {
-        self.refresh(HashMode::Rehash);
-    }
-
-    fn refresh(&mut self, mode: HashMode) {
-        self.library_edited();
         if !self.auto_refresh_enabled {
-            let result = self.scanner.scan_now(&self.scan_inputs(mode));
-            self.apply_scan(result);
-            return;
+            self.scan_here(HashMode::Rehash);
+        } else if !self.is_rehashing() {
+            self.library_edited();
+            self.scanner.request_refresh();
         }
-        let read = scan::read_folder(
-            &self.scan_inputs(HashMode::Cached),
-            &self.scanner.hashes(),
-        );
-        self.apply_folder(read);
-        self.scanner.request(mode);
     }
 
+    /// A complete scan on the calling thread.
+    fn scan_here(&mut self, mode: HashMode) {
+        self.library_edited();
+        let result = self.scanner.scan_now(&self.scan_inputs(mode));
+        self.apply_scan(result);
+    }
     /// Call after writing anything a scan reads (or changing folder) without calling
     /// [`ModsApp::refresh_all`], so a scan that started earlier cannot bring the old state back.
     pub(crate) fn library_edited(&mut self) {
@@ -200,6 +206,7 @@ impl ModsApp {
         self.scanner.invalidate();
         self.scanner.wait_until_idle(SCAN_RELEASE_TIMEOUT);
         self.wait_for_setup_check(SCAN_RELEASE_TIMEOUT);
+        self.wait_for_library_reads(SCAN_RELEASE_TIMEOUT);
     }
 
     /// Writes categories, notes, pins and favorites to disk.
@@ -239,7 +246,7 @@ impl ModsApp {
         }
     }
 
-    fn scan_inputs(&self, hash_mode: HashMode) -> ScanInputs {
+    pub(super) fn scan_inputs(&self, hash_mode: HashMode) -> ScanInputs {
         ScanInputs {
             game_dir: self.game_dir.clone(),
             mods_dir: self.mods_dir.clone(),
@@ -268,7 +275,7 @@ impl ModsApp {
         if !self.auto_refresh_enabled {
             return;
         }
-        if self.fableext_is_writing() || self.tools.save_backups.is_restoring() {
+        if self.files_are_in_use() {
             // Those jobs replace files on their own thread and refresh when they are done.
             return;
         }

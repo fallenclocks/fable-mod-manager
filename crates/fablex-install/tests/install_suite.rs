@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use fablex_install::{
     commit_install, core_dll_path, is_game_running, list_mods, load_mods_state, mods_state_path,
-    prepare_install, read_install_marker, remove_mod, set_mod_enabled, ArchiveLimits,
+    prepare_install, read_install_marker, remove_mod, set_mod_enabled, set_mods_enabled, ArchiveLimits,
     CommitOptions, InstallError, InstallOutcome, ModLoadState, PlannedPayload, INSTALL_MARKER_FILE,
 };
 use fablex_scene::ModTrustLevel;
@@ -669,6 +669,11 @@ fn switches_use_the_list_fableext_reads_and_removal_cleans_it() {
         doc["disabled"].clone().try_into().unwrap()
     };
     assert!(set_mod_enabled(&mods_dir, "mod_a", true).unwrap());
+    // Several at once: what is not installed is skipped, the rest is saved.
+    let ids = ["mod_a", "not_there", "../escape"].map(str::to_owned);
+    assert_eq!(set_mods_enabled(&mods_dir, &ids, false).unwrap(), 1);
+    assert_eq!(disabled(), ["mod_a", "other_mod"]);
+    assert_eq!(set_mods_enabled(&mods_dir, &ids, true).unwrap(), 1);
     assert_eq!(disabled(), ["other_mod"]);
     assert!(set_mod_enabled(&mods_dir, "mod_a", false).unwrap());
     assert_eq!(disabled(), ["mod_a", "other_mod"]);

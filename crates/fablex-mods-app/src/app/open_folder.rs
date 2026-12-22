@@ -138,7 +138,7 @@ impl ModsApp {
 
     /// Start of a frame: shows the chosen folder once it was read.
     pub(super) fn collect_folder_opening(&mut self) {
-        if self.fableext_is_writing() || self.tools.save_backups.is_restoring() {
+        if self.files_are_in_use() {
             // Those jobs belong to the folder that is open now.
             return;
         }
@@ -162,6 +162,9 @@ impl ModsApp {
 
     /// End of a frame: starts reading the folder that is due.
     pub(super) fn start_folder_opening(&mut self, ctx: &egui::Context) {
+        if self.is_changing_library() {
+            return;
+        }
         let Some(choice) = self.folder_opening.queued.take() else {
             return;
         };

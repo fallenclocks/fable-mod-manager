@@ -34,6 +34,8 @@ impl ModsApp {
         }
         let p = theme::palette(self.theme_mode, self.accent_color);
 
+        self.guard_closing(&ctx);
+
         // Poll single-instance IPC handoff paths every frame.
         if self.poll_ipc() > 0 {
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
@@ -47,7 +49,13 @@ impl ModsApp {
         self.collect_folder_opening();
         self.collect_game_search();
         self.collect_setup_check();
+        self.collect_library_jobs();
         self.collect_background_scan();
+
+        if self.is_waiting_for_jobs() {
+            // Neither the mouse nor the keyboard may reach a control behind the progress window.
+            ui.disable();
+        }
 
         // Escape closes the dialog on top, or the mod details that fill a small window.
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !self.close_top_dialog() {
@@ -56,7 +64,9 @@ impl ModsApp {
 
         // Global shortcuts: Ctrl+K (Command Palette), Ctrl+F (Search), Ctrl+Z (Undo)
         let wants_kb = ctx.egui_wants_keyboard_input();
-        if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::K)) {
+        if !self.is_waiting_for_jobs()
+            && ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::K))
+        {
             self.command_palette_open = !self.command_palette_open;
             if self.command_palette_open {
                 self.command_palette_query.clear();
@@ -304,12 +314,14 @@ impl ModsApp {
         self.render_fableext_dialog(&ctx, &p);
         self.render_share_links_modal(&ctx, &p);
         self.render_open_link_modal(&ctx, &p);
+        self.render_job_progress(&ctx, &p);
         theme::paint_focus_ring(&ctx, &p);
 
         // Last, so a scan asked for by an edit in this frame starts right away.
         self.start_folder_opening(&ctx);
         self.start_game_search(&ctx);
         self.start_setup_check(&ctx);
+        self.start_library_jobs(&ctx);
         self.start_background_scan(&ctx);
     }
 }

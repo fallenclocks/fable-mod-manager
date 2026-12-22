@@ -269,7 +269,7 @@ fn folder_opened_during_a_scan_never_shows_the_old_folder() {
 }
 
 #[test]
-fn requests_during_a_scan_become_one_more_scan() {
+fn requests_during_a_scan_become_one_more_scan_and_a_rehash() {
     let tmp = TempDir::new().unwrap();
     make_library(tmp.path(), &["mod_a"]);
     let mut app = open_app(tmp.path());
@@ -291,10 +291,16 @@ fn requests_during_a_scan_become_one_more_scan() {
     assert!(app.is_rehashing());
     gate.wait_until_read();
     gate.finish(&woken);
+
+    // The list is up to date now. The scan that reads every file again comes after it.
+    let woken = frame(&mut app);
+    assert!(app.is_rehashing());
+    gate.wait_until_read();
+    gate.finish(&woken);
     frame(&mut app);
     assert!(!app.is_scanning());
     assert!(!app.is_rehashing());
-    assert_eq!(gate.scans.load(Ordering::SeqCst), 2);
+    assert_eq!(gate.scans.load(Ordering::SeqCst), 3);
     assert_eq!(gate.most_at_once.load(Ordering::SeqCst), 1);
 }
 

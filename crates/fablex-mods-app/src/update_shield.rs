@@ -144,6 +144,32 @@ pub fn acknowledge_game_update(game_dir: &Path, mods_dir: &Path) -> io::Result<O
     Ok(Some(record))
 }
 
+/// Like [`acknowledge_game_update`] for the executable that `seen` describes, without reading it.
+pub fn acknowledge_status(
+    game_dir: &Path,
+    mods_dir: &Path,
+    seen: &GameUpdateStatus,
+) -> io::Result<GameUpdateStatus> {
+    let GameUpdateStatus::GameUpdated {
+        exe_name,
+        current_sha256,
+        ..
+    } = seen
+    else {
+        return Ok(seen.clone());
+    };
+    let size_bytes = fs::metadata(game_dir.join(exe_name)).map_or(0, |meta| meta.len());
+    let record = GameHashRecord {
+        exe_name: exe_name.clone(),
+        sha256: current_sha256.clone(),
+        size_bytes,
+    };
+    save_baseline(mods_dir, &record)?;
+    Ok(GameUpdateStatus::Unchanged {
+        sha256: record.sha256,
+    })
+}
+
 fn find_game_exe(game_dir: &Path) -> Option<(String, PathBuf)> {
     for exe in GAME_EXES {
         let p = game_dir.join(exe);
@@ -186,6 +212,14 @@ mod tests {
             check_game_update(&game_dir, &mods_dir).unwrap(),
             GameUpdateStatus::GameUpdated { .. }
         ));
+
+        let seen = check_game_update(&game_dir, &mods_dir).unwrap();
+        fs::write(game_dir.join("Fable.exe"), b"build-3").unwrap();
+        acknowledge_status(&game_dir, &mods_dir, &seen).unwrap();
+        assert!(matches!(
+            check_game_update(&game_dir, &mods_dir).unwrap(),
+            GameUpdateStatus::GameUpdated { .. }
+        ), "only the update that was shown is accepted");
 
         acknowledge_game_update(&game_dir, &mods_dir).unwrap();
         assert!(matches!(

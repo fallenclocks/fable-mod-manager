@@ -72,6 +72,7 @@ mod game_search;
 mod game_search_tests;
 mod header;
 mod install_modals;
+pub(crate) mod library_jobs;
 mod mods_page;
 mod navigation;
 mod open_folder;
@@ -84,6 +85,8 @@ mod setup;
 mod setup_check;
 #[cfg(test)]
 mod slow_job_tests;
+#[cfg(test)]
+mod library_job_tests;
 mod shell;
 mod sidebar;
 mod welcome;
@@ -92,6 +95,7 @@ mod workspace;
 pub(crate) use self::attention::{AttentionAction, AttentionItem};
 pub use self::game_search::{GameFinder, KnownFolder};
 use self::game_search::{GameSearch, SearchGoal};
+pub(crate) use self::library_jobs::LibraryRead;
 pub(crate) use self::navigation::Section;
 pub(crate) use self::shell::FrameFacts;
 
@@ -265,6 +269,7 @@ pub struct ModsApp {
     game_search: GameSearch,
     folder_opening: open_folder::FolderOpening,
     setup_check: setup_check::SetupCheck,
+    jobs: library_jobs::LibraryJobs,
     pub(crate) report: Option<ModListReport>,
     pub(crate) id_table_status: String,
     pending_sources: VecDeque<PathBuf>,
@@ -428,6 +433,7 @@ impl ModsApp {
             game_search,
             folder_opening: open_folder::FolderOpening::default(),
             setup_check: setup_check::SetupCheck::default(),
+            jobs: library_jobs::LibraryJobs::default(),
             report: None,
             id_table_status: "Checking...".to_owned(),
             pending_sources: VecDeque::from(initial_install_paths),
@@ -643,6 +649,7 @@ impl ModsApp {
         self.finish_folder_opening();
         self.finish_game_search();
         self.finish_setup_check();
+        self.finish_library_jobs();
         if self.scanner.is_busy() {
             self.scanner.stop();
             self.refresh_all();
@@ -1029,7 +1036,7 @@ impl ModsApp {
                         }
                         ToolsTab::Benchmark => {
                             if self.tools.benchmark_report.is_none() {
-                                self.run_performance_benchmark();
+                                self.request_read(LibraryRead::LoadTimes { announce: false });
                             }
                         }
                         ToolsTab::Downloads => self.refresh_downloads_shelf(),
@@ -1120,12 +1127,13 @@ impl ModsApp {
             return;
         };
         let previous_off = load_mods_state(mods_dir).0.off;
-        let mut count = 0usize;
-        for id in ids {
-            if set_mod_enabled(mods_dir, id, enable_val).is_ok() {
-                count += 1;
+        let count = match fablex_install::set_mods_enabled(mods_dir, ids, enable_val) {
+            Ok(count) => count,
+            Err(err) => {
+                self.push_toast(true, err.to_string(), None);
+                return;
             }
-        }
+        };
         let verb = if enable_val { "ON" } else { "OFF" };
         history::record_event(
             mods_dir,
@@ -1173,9 +1181,9 @@ impl ModsApp {
         else {
             return;
         };
-        self.release_library_files();
-        match vanilla_restore::clean_vanilla_restore(&game_dir, &mods_dir) {
-            Ok(outcome) => {
+        let read = self.library_reader();
+        self.write_library("Turning all mods off…".to_owned(), move || {
+            let result = vanilla_restore::clean_vanilla_restore(&game_dir, &mods_dir).map(|outcome| {
                 let mut notes = Vec::new();
                 if outcome.parked_proxy {
                     notes.push("FableExt switched off".to_owned());
@@ -1205,16 +1213,20 @@ impl ModsApp {
                     HistoryKind::VanillaMount,
                     format!("Turned all mods off ({detail})"),
                 );
-                self.push_toast(
-                    false,
-                    format!("All mods are off ({detail})."),
-                    None,
-                );
-                self.refresh_all();
+                (format!("All mods are off ({detail})."), read())
+            });
+            Box::new(move |app| app.finish_library_change(result))
+        });
+    }
+
+    /// Ends a change of the whole library with a message.
+    fn finish_library_change(&mut self, result: Result<(String, scan::FolderRead), String>) {
+        match result {
+            Ok((message, read)) => {
+                self.push_toast(false, message, None);
+                self.show_changed_library(read);
             }
-            Err(err) => {
-                self.push_toast(true, err, None);
-            }
+            Err(err) => self.push_toast(true, err, None),
         }
     }
 
@@ -1223,24 +1235,16 @@ impl ModsApp {
         else {
             return;
         };
-        match vanilla_restore::remount_modded_setup(&game_dir, &mods_dir) {
-            Ok(()) => {
-                history::record_event(
-                    &mods_dir,
-                    HistoryKind::VanillaMount,
-                    "Turned mods back on",
-                );
-                self.push_toast(
-                    false,
-                    "Mods are back on, with the same switches and load order.".to_owned(),
-                    None,
-                );
-                self.refresh_all();
-            }
-            Err(err) => {
-                self.push_toast(true, err, None);
-            }
-        }
+        let read = self.library_reader();
+        self.write_library("Turning mods back on…".to_owned(), move || {
+            let result = vanilla_restore::remount_modded_setup(&game_dir, &mods_dir).map(|()| {
+                let kind = HistoryKind::VanillaMount;
+                history::record_event(&mods_dir, kind, "Turned mods back on");
+                let message = "Mods are back on, with the same switches and load order.";
+                (message.to_owned(), read())
+            });
+            Box::new(move |app| app.finish_library_change(result))
+        });
     }
 
     /// Opens a game folder (real installation or sample practice library) and reads it on the
@@ -1258,6 +1262,7 @@ impl ModsApp {
         self.drop_folder_opening();
         self.drop_game_search();
         self.drop_setup_check();
+        self.jobs.forget_queued_reads();
         self.mods_dir = derive_mods_dir(Some(dir));
         self.game_dir = Some(dir.to_path_buf());
         self.in_sample_mode = is_sample;
@@ -1469,32 +1474,40 @@ impl ModsApp {
             self.pending_sources.clear();
             return;
         };
-        if !mods_dir.is_dir() || self.is_opening_folder() {
+        if !mods_dir.is_dir()
+            || self.is_opening_folder()
+            || self.is_changing_library()
+            || self.active_install_plan.is_some()
+        {
             return;
         }
-        if !self.pending_sources.is_empty() {
-            self.release_library_files();
-        }
-        while self.active_install_plan.is_none() {
-            let Some(next) = self.pending_sources.pop_front() else {
-                break;
-            };
-            match prepare_install(&mods_dir, &next, &ArchiveLimits::default()) {
-                Ok(plan) => {
-                    self.active_install_diffs = match &plan.payload {
-                        PlannedPayload::Mods { mods, .. } => {
-                            mods.iter().map(install_diff::compute_update_diff).collect()
-                        }
-                        PlannedPayload::IdTable(_) => Vec::new(),
-                    };
-                    self.source_links.begin_install(&plan.payload);
-                    self.active_install_plan = Some(plan);
+        let Some(next) = self.pending_sources.pop_front() else {
+            return;
+        };
+        let name = next.file_name().unwrap_or(next.as_os_str()).to_string_lossy();
+        self.write_library(format!("Reading {name}…"), move || {
+            let prepared = prepare_install(&mods_dir, &next, &ArchiveLimits::default()).map(|plan| {
+                let diffs = match &plan.payload {
+                    PlannedPayload::Mods { mods, .. } => {
+                        mods.iter().map(install_diff::compute_update_diff).collect()
+                    }
+                    PlannedPayload::IdTable(_) => Vec::new(),
+                };
+                (plan, diffs)
+            });
+            Box::new(move |app| {
+                match prepared {
+                    Ok((plan, diffs)) if app.mods_dir.as_ref() == Some(&mods_dir) => {
+                        app.active_install_diffs = diffs;
+                        app.source_links.begin_install(&plan.payload);
+                        app.active_install_plan = Some(plan);
+                    }
+                    Ok(_) => {}
+                    Err(err) => app.push_toast(true, err.to_string(), None),
                 }
-                Err(err) => {
-                    self.push_toast(true, err.to_string(), None);
-                }
-            }
-        }
+                app.advance_install_queue();
+            })
+        });
     }
 
     pub(crate) fn is_game_running(&self) -> bool {
@@ -1506,7 +1519,8 @@ impl ModsApp {
     }
 
     fn any_modal_open(&self) -> bool {
-        self.active_install_plan.is_some()
+        self.is_waiting_for_jobs()
+            || self.active_install_plan.is_some()
             || self.pending_remove.is_some()
             || self.pending_disable_guard.is_some()
             || self.launch_options_open

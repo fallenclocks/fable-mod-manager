@@ -28,6 +28,13 @@ impl Default for SetupCheck {
     }
 }
 
+impl SetupCheck {
+    /// Whether a worker may have files of the library open.
+    pub(super) fn is_running(&self) -> bool {
+        self.active.is_some()
+    }
+}
+
 impl ModsApp {
     /// Whether the player is waiting for the report.
     #[must_use]
@@ -66,7 +73,7 @@ impl ModsApp {
     pub(super) fn wait_for_setup_check(&mut self, timeout: Duration) {
         if let Some((generation, job)) = self.setup_check.active.take() {
             // Its report is thrown away, as the files are about to change.
-            self.setup_check.active = job.wait_at_most(timeout).map(|job| (generation, job));
+            self.setup_check.active = job.wait_at_most(timeout).err().map(|job| (generation, job));
         }
     }
 
@@ -91,7 +98,7 @@ impl ModsApp {
         if !self.setup_check.wanted || self.setup_check.active.is_some() {
             return;
         }
-        if self.fableext_is_writing() || self.tools.save_backups.is_restoring() {
+        if self.files_are_in_use() {
             return;
         }
         let (check, options) = (Arc::clone(&self.setup_check.check), self.setup_check_options());

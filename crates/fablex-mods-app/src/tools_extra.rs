@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use egui::{Color32, CornerRadius, Margin, RichText, ScrollArea, Stroke, Ui};
 use fablex_scene::ModTrustLevel;
 
-use crate::app::{render_trust_badge, ActivePage, ModsApp};
+use crate::app::{render_trust_badge, ActivePage, LibraryRead, ModsApp};
 use crate::benchmark;
 use crate::diff_view::DiffLineKind;
 use crate::hash_cache::HashMode;
@@ -388,7 +388,7 @@ impl ModsApp {
         &mut self,
         ui: &mut Ui,
         p: &Palette,
-        mods_dir: &Path,
+        _mods_dir: &Path,
     ) {
         let entries = self.ordered_mod_entries();
         let mut do_audit = false;
@@ -415,8 +415,12 @@ impl ModsApp {
                 );
                 ui.add_space(8.0);
                 ui.horizontal_wrapped(|ui| {
+                    // Both use the same list of remembered files.
+                    let idle = !self.is_reading(&LibraryRead::RememberFiles)
+                        && !self.is_reading(&LibraryRead::CompareFiles);
                     if ui
-                        .add(
+                        .add_enabled(
+                            idle,
                             egui::Button::new(
                                 RichText::new("Remember current files")
                                     .strong()
@@ -430,12 +434,14 @@ impl ModsApp {
                     {
                         do_record = true;
                     }
-                    if ui.button("Check for changes").clicked() {
+                    if ui.add_enabled(idle, egui::Button::new("Check for changes")).clicked() {
                         do_verify = true;
                     }
                     if ui.button("Scan again").clicked() {
                         do_audit = true;
                     }
+                    self.show_read_progress(ui, p, &LibraryRead::RememberFiles);
+                    self.show_read_progress(ui, p, &LibraryRead::CompareFiles);
                 });
 
                 if let Some(ref rep) = self.tools.integrity_report {
@@ -582,39 +588,10 @@ impl ModsApp {
             self.refresh_security_audits(HashMode::Rehash);
         }
         if do_record {
-            match power_tools::record_integrity_baseline(mods_dir, &entries) {
-                Ok(b) => {
-                    self.tools.integrity_report = None;
-                    self.push_toast(
-                        false,
-                        format!(
-                            "Remembered {} file(s).",
-                            b.files.len()
-                        ),
-                        None,
-                    );
-                }
-                Err(err) => self.push_toast(true, err, None),
-            }
+            self.request_read(LibraryRead::RememberFiles);
         }
         if do_verify {
-            match power_tools::verify_integrity_baseline(mods_dir, &entries) {
-                Ok(rep) => {
-                    let clean = rep.is_clean();
-                    self.tools.integrity_report = Some(rep);
-                    self.push_toast(
-                        !clean,
-                        if clean {
-                            "No mod files changed.".to_owned()
-                        } else {
-                            "Some mod files changed. See the list on this page."
-                                .to_owned()
-                        },
-                        None,
-                    );
-                }
-                Err(err) => self.push_toast(true, err, None),
-            }
+            self.request_read(LibraryRead::CompareFiles);
         }
     }
 
@@ -986,23 +963,6 @@ impl ModsApp {
         }
     }
 
-    pub(crate) fn run_performance_benchmark(&mut self) {
-        let Some(ref mods_dir) = self.mods_dir.clone() else {
-            self.tools.benchmark_report = None;
-            return;
-        };
-        // Pull fresh runtime logs first so any FX-W410 / FX-E402 warnings are reflected immediately.
-        self.refresh_logs();
-        let ordered = self.ordered_mod_entries();
-        let report = benchmark::run_self_benchmark(
-            mods_dir,
-            &ordered,
-            &self.conflict_report,
-            &self.log_entries,
-        );
-        self.tools.benchmark_report = Some(report);
-    }
-
     pub(crate) fn render_tools_benchmark_tab(
         &mut self,
         ui: &mut Ui,
@@ -1015,23 +975,24 @@ impl ModsApp {
         let mut inspect_mod_id: Option<String> = None;
         let mut toggle_mod_req: Option<(String, bool)> = None;
 
-        if self.tools.benchmark_report.is_none() {
-            self.run_performance_benchmark();
-        }
-
-        let Some(report) = self.tools.benchmark_report.clone() else {
-            ui.label(RichText::new("Choose your game folder first.").color(p.text_muted));
-            return;
-        };
-
+        let measuring = LibraryRead::LoadTimes { announce: true };
+        let idle = !self.is_reading(&measuring);
+        let report = self.tools.benchmark_report.clone();
         ui.horizontal_wrapped(|ui| {
-            if theme::primary_button(ui, p, None, "Measure again", true, "").clicked() {
+            if theme::primary_button(ui, p, None, "Measure again", idle, "Already measuring.").clicked() {
                 do_run = true;
             }
-            if ui.button("Copy report").clicked() {
+            if ui.add_enabled(report.is_some(), egui::Button::new("Copy report")).clicked() {
                 do_copy_md = true;
             }
+            self.show_read_progress(ui, p, &measuring);
         });
+        if do_run {
+            self.request_read(measuring);
+        }
+        let Some(report) = report else {
+            return;
+        };
         ui.add_space(8.0);
 
         let t = &report.timings;
@@ -1134,14 +1095,6 @@ impl ModsApp {
             ui.separator();
         }
 
-        if do_run {
-            self.run_performance_benchmark();
-            self.push_toast(
-                false,
-                "Load times measured.".to_owned(),
-                None,
-            );
-        }
         if do_copy_md {
             ui.ctx()
                 .copy_text(benchmark::format_benchmark_markdown(&report));
@@ -1158,7 +1111,7 @@ impl ModsApp {
         }
         if let Some((mid, enable)) = toggle_mod_req {
             self.request_mod_toggle(mid, enable);
-            self.run_performance_benchmark();
+            self.request_read(LibraryRead::LoadTimes { announce: false });
         }
     }
 }

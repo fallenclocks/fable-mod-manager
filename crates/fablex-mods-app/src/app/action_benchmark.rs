@@ -18,7 +18,6 @@ use tempfile::TempDir;
 
 use super::scan_tests::{make_library, BROKEN};
 use super::*;
-use crate::support_bundle;
 
 const MODS: usize = 200;
 const EXE_MB: usize = 512;
@@ -222,7 +221,9 @@ fn how_long_each_action_blocks_the_window() {
                 app.tools.tab = tab;
                 app.navigate_to_page(ActivePage::Tools);
             };
-            b.time(&format!("tool {tab:?}"), open, now);
+            b.time(&format!("tool {tab:?}"), open, |app| {
+                app.tools.tab != ToolsTab::Benchmark || app.tools.benchmark_report.is_some()
+            });
         }
         b.harness.state_mut().navigate_to_page(ActivePage::Mods);
         b.settle();
@@ -232,7 +233,7 @@ fn how_long_each_action_blocks_the_window() {
         b.time("switch all mods on", |app| app.apply_bulk_mod_switch(&ids, true, "bench"), now);
         b.time("move a mod", |app| app.move_mod_by("bench_001", 1), now);
         b.time("auto-sort", ModsApp::auto_sort_load_order, now);
-        b.time("refresh button", ModsApp::refresh_and_rehash, now);
+        b.time("refresh button", ModsApp::refresh_and_rehash, |app| !app.is_rehashing());
         b.time("open FableExt setup", ModsApp::open_fableext_setup, now);
         b.harness.state_mut().close_top_dialog();
         b.settle();
@@ -253,42 +254,46 @@ fn how_long_each_action_blocks_the_window() {
             now,
         );
         b.time("back up settings", |_| drop(fablex_install::export_config_backup_zip(&mods).unwrap()), now);
+        let pack = LibraryRead::Modpack { name: "Bench".to_owned(), with_mods: true, with_links: false };
         b.time(
             "save modpack with mods",
-            |_| drop(fablex_install::export_portable_modpack_zip(&mods, "Bench", true, false).unwrap()),
-            now,
+            |app| app.request_read(pack.clone()),
+            |app| !app.is_reading(&pack),
         );
         b.time(
             "support report",
             |app| {
-                let status = &app.game_update_status;
-                drop(support_bundle::generate_support_bundle(Some(&game), Some(&mods), "OK", status, 0));
+                app.tools.support_bundle_text.clear();
+                app.request_read(LibraryRead::SupportReport);
             },
-            now,
+            |app| !app.tools.support_bundle_text.is_empty(),
         );
         b.time("save file fingerprints", |app| {
-            let mods_list = app.ordered_mod_entries();
-            power_tools::record_integrity_baseline(&mods, &mods_list).unwrap();
-        }, now);
+            app.request_read(LibraryRead::RememberFiles);
+        }, |app| !app.is_reading(&LibraryRead::RememberFiles));
         b.time("compare file fingerprints", |app| {
-            let mods_list = app.ordered_mod_entries();
-            power_tools::verify_integrity_baseline(&mods, &mods_list).unwrap();
-        }, now);
+            app.request_read(LibraryRead::CompareFiles);
+        }, |app| !app.is_reading(&LibraryRead::CompareFiles));
         b.time("read a 64 MB mod zip", |app| app.queue_install_path(zip.clone()), |app| {
             app.active_install_plan.is_some()
         });
         b.time("install it", |app| {
-            let plan = app.active_install_plan.take().unwrap();
-            app.release_library_files();
-            commit_install(plan, CommitOptions::default()).unwrap();
-            app.refresh_all();
-        }, now);
+            app.install_confirmed_plan();
+        }, |app| !app.is_changing_library());
+        assert!(mods.join("big_mod/assets/big.dds").is_file());
         // Not `remove_mod`, which would leave 64 MB in the Recycle Bin of whoever runs this.
-        b.harness.state_mut().release_library_files();
-        fs::remove_dir_all(mods.join("big_mod")).unwrap();
+        let gone = mods.join("big_mod");
+        b.time("delete it", |app| {
+            let read = app.library_reader();
+            app.write_library(String::new(), move || {
+                fs::remove_dir_all(gone).unwrap();
+                let read = read();
+                Box::new(move |app| app.show_changed_library(read))
+            });
+        }, |app| !app.is_changing_library());
         b.time("check a 64 MB download", |_| drop(updater::sha256_file_hex(&zip).unwrap()), now);
-        b.time("turn all mods off", ModsApp::execute_clean_vanilla_restore, now);
-        b.time("turn mods back on", ModsApp::execute_remount_modded, now);
+        b.time("turn all mods off", ModsApp::execute_clean_vanilla_restore, |app| !app.is_changing_library());
+        b.time("turn mods back on", ModsApp::execute_remount_modded, |app| !app.is_changing_library());
     }
 
     let mut rows: Vec<_> = b

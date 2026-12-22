@@ -1,5 +1,7 @@
 //! Install preview and remove confirmation dialogs.
 
+use fablex_install::InstallError;
+
 use super::*;
 
 impl ModsApp {
@@ -186,54 +188,37 @@ impl ModsApp {
         if do_cancel {
             self.cancel_install_plan();
         } else if do_confirm {
-            self.active_install_diffs.clear();
-            if let Some(mut plan) = self.active_install_plan.take() {
-                self.source_links.finish_install(&mut plan.payload);
-                self.release_library_files();
+            self.install_confirmed_plan();
+        }
+    }
+
+    /// Installs what the player has just agreed to.
+    pub(super) fn install_confirmed_plan(&mut self) {
+        self.active_install_diffs.clear();
+        if let Some(mut plan) = self.active_install_plan.take() {
+            self.source_links.finish_install(&mut plan.payload);
+            let label = match &plan.payload {
+                PlannedPayload::Mods { mods, .. } => match mods.as_slice() {
+                    [only] => format!("Installing {}…", only.manifest.name),
+                    all => format!("Installing {} mods…", all.len()),
+                },
+                PlannedPayload::IdTable(_) => "Installing game support data…".to_owned(),
+            };
+            let read = self.library_reader();
+            let Some(mods_dir) = self.mods_dir.clone() else {
+                return;
+            };
+            self.write_library(label, move || {
                 let result = commit_install(plan, CommitOptions::default());
-                let warnings = result
-                    .as_ref()
-                    .map_or_else(|_| String::new(), |o| o.warnings().join(" "));
-                match result {
-                    Ok(InstallOutcome::Mods(recs)) => {
-                        let summary: Vec<String> = recs
-                            .iter()
-                            .map(|r| match &r.replaced_version {
-                                Some(old) => {
-                                    format!("{} updated v{old} -> v{}", r.name, r.version)
-                                }
-                                None => format!("{} v{} installed", r.name, r.version),
-                            })
-                            .collect();
-                        let joined = summary.join("; ");
-                        if let Some(ref mods_dir) = self.mods_dir {
-                            history::record_event(mods_dir, HistoryKind::Install, joined.clone());
-                        }
-                        if warnings.is_empty() {
-                            self.push_toast(false, joined, None);
-                        } else {
-                            self.push_toast(true, format!("{joined}. {warnings}"), None);
-                        }
-                    }
-                    Ok(InstallOutcome::IdTable {
-                        table_version,
-                        id_count,
-                        ..
-                    }) => {
-                        self.push_toast(
-                            false,
-                            format!("Game support data v{table_version} installed ({id_count} entries)."),
-                            None,
-                        );
-                    }
-                    Err(err) => {
-                        self.push_toast(true, err.to_string(), None);
-                    }
-                }
-                self.kept_copies.rescan();
-                self.refresh_all();
-                self.advance_install_queue();
-            }
+                let (is_error, message) = describe_install(&mods_dir, result);
+                let read = read();
+                Box::new(move |app| {
+                    app.push_toast(is_error, message, None);
+                    app.kept_copies.rescan();
+                    app.show_changed_library(read);
+                    app.advance_install_queue();
+                })
+            });
         }
     }
 
@@ -282,15 +267,14 @@ impl ModsApp {
         } else if do_confirm {
             self.pending_remove = None;
             if let Some(ref mods_dir) = self.mods_dir.clone() {
-                self.release_library_files();
-                match remove_mod(mods_dir, &mod_id, false) {
-                    Ok(removed) => {
-                        let is_warning = removed.warning.is_some();
-                        let (event, toast) = match removed.warning {
-                            Some(warning) => (
-                                format!("Removed '{mod_id}'. {warning}"),
-                                format!("Removed '{mod_id}'. {warning}"),
-                            ),
+                let (mods_dir, read) = (mods_dir.clone(), self.library_reader());
+                self.write_library(format!("Removing {name}…"), move || {
+                    let result = remove_mod(&mods_dir, &mod_id, false).map(|removed| {
+                        let (event, toast) = match &removed.warning {
+                            Some(warning) => {
+                                let text = format!("Removed '{mod_id}'. {warning}");
+                                (text.clone(), text)
+                            }
                             None => (
                                 format!("Removed '{mod_id}' to Recycle Bin"),
                                 format!(
@@ -298,17 +282,57 @@ impl ModsApp {
                                 ),
                             ),
                         };
-                        history::record_event(mods_dir, HistoryKind::Remove, event);
-                        self.push_toast(is_warning, toast, None);
-                        self.kept_copies.rescan();
-                        self.refresh_all();
-                    }
-                    Err(err) => {
-                        self.push_toast(true, err.to_string(), None);
-                    }
-                }
+                        history::record_event(&mods_dir, HistoryKind::Remove, event);
+                        (removed.warning.is_some(), toast, read())
+                    });
+                    Box::new(move |app| match result {
+                        Ok((is_warning, toast, read)) => {
+                            app.push_toast(is_warning, toast, None);
+                            app.kept_copies.rescan();
+                            app.show_changed_library(read);
+                        }
+                        Err(err) => app.push_toast(true, err.to_string(), None),
+                    })
+                });
             }
         }
+    }
+}
+
+/// Records an install that has ended and says how it went (`true` for a problem).
+fn describe_install(
+    mods_dir: &Path,
+    result: Result<InstallOutcome, InstallError>,
+) -> (bool, String) {
+    let warnings = result
+        .as_ref()
+        .map_or_else(|_| String::new(), |o| o.warnings().join(" "));
+    match result {
+        Ok(InstallOutcome::Mods(mods)) => {
+            let summary: Vec<String> = mods
+                .iter()
+                .map(|r| match &r.replaced_version {
+                    Some(old) => format!("{} updated v{old} -> v{}", r.name, r.version),
+                    None => format!("{} v{} installed", r.name, r.version),
+                })
+                .collect();
+            let joined = summary.join("; ");
+            history::record_event(mods_dir, HistoryKind::Install, joined.clone());
+            if warnings.is_empty() {
+                (false, joined)
+            } else {
+                (true, format!("{joined}. {warnings}"))
+            }
+        }
+        Ok(InstallOutcome::IdTable {
+            table_version,
+            id_count,
+            ..
+        }) => (
+            false,
+            format!("Game support data v{table_version} installed ({id_count} entries)."),
+        ),
+        Err(err) => (true, err.to_string()),
     }
 }
 

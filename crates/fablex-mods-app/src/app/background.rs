@@ -45,10 +45,11 @@ impl<T: Send + 'static> Job<T> {
     }
 
     /// Waits at most `timeout`. Gives the job back when it is still running.
-    pub(super) fn wait_at_most(self, timeout: Duration) -> Option<Self> {
+    pub(super) fn wait_at_most(self, timeout: Duration) -> Result<Result<T, String>, Self> {
         match self.0.recv_timeout(timeout) {
-            Err(mpsc::RecvTimeoutError::Timeout) => Some(self),
-            _ => None,
+            Err(mpsc::RecvTimeoutError::Timeout) => Err(self),
+            Err(mpsc::RecvTimeoutError::Disconnected) => Ok(Err(STOPPED.to_owned())),
+            Ok(result) => Ok(result),
         }
     }
 }

@@ -152,7 +152,9 @@ impl ModsApp {
 
     /// Closes the dialog on top. Returns `false` when no dialog was open.
     pub(super) fn close_top_dialog(&mut self) -> bool {
-        if self.shortcuts_overlay_open {
+        if self.is_waiting_for_jobs() {
+            // Work on files cannot be stopped half way.
+        } else if self.shortcuts_overlay_open {
             self.shortcuts_overlay_open = false;
         } else if self.active_file_preview.is_some() {
             self.active_file_preview = None;
