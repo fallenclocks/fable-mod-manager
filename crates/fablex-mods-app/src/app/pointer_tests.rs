@@ -432,6 +432,26 @@ fn an_open_window_keeps_clicks_from_the_page_behind() {
 }
 
 #[test]
+fn names_line_up_while_several_mods_are_selected() {
+    for density in DENSITIES {
+        let mut w = window(&["a", "a_mod_with_a_long_id"], density, [1280.0, 800.0]);
+        w.h.state_mut().bulk_select_mode = true;
+        w.h.run();
+        let left = |w: &Window, id: &str| w.rect(&format!("{id} ({id})")).left();
+        let apart = left(&w, "a") - left(&w, "a_mod_with_a_long_id");
+        assert!(apart.abs() < 1.0, "{density:?}: {apart}");
+        // The boxes keep their full names for screen readers, and a size that is easy to hit.
+        let tick = w.h.get_by_role_and_label(egui::Role::CheckBox, "Select a_mod_with_a_long_id");
+        let tick = tick.rect();
+        assert!(tick.width() >= 27.9 && tick.height() >= 27.9, "{tick:?}");
+        w.click(tick.left_top() + vec2(2.0, 2.0), LEFT);
+        assert_eq!(w.app().bulk_selected.len(), 1, "{density:?}");
+        w.click(tick.center(), LEFT);
+        assert!(w.app().bulk_selected.is_empty(), "{density:?}");
+    }
+}
+
+#[test]
 fn a_search_result_takes_clicks_over_its_whole_width() {
     let mut w = window(&["alpha"], ViewDensity::Compact, [1280.0, 800.0]);
     for left in [true, false] {

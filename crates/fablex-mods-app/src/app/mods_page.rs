@@ -990,9 +990,13 @@ impl ModsApp {
 
                 if self.bulk_select_mode {
                     let mut checked = self.bulk_selected.contains(&entry.mod_id);
-                    if theme::checkbox(ui, p, &mut checked, format!("Select {}", entry.mod_id))
-                        .changed()
-                    {
+                    // Only the box is drawn, so that all names start at the same place.
+                    let label = format!("Select {}", entry.mod_id);
+                    let tick = theme::checkbox(ui, p, &mut checked, "");
+                    tick.widget_info(|| {
+                        egui::WidgetInfo::selected(egui::Role::CheckBox, true, checked, &label)
+                    });
+                    if tick.on_hover_text(&label).changed() {
                         if checked {
                             self.bulk_selected.insert(entry.mod_id.clone());
                         } else {
