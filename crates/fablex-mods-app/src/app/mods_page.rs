@@ -397,7 +397,11 @@ impl ModsApp {
         } else {
             let separators = self.mod_layout.separators.clone();
             let has_categories = !separators.is_empty();
-            ScrollArea::vertical()
+            let mut list = ScrollArea::vertical();
+            if let Some(offset) = ui.data_mut(|d| d.remove_temp::<f32>(drag_scroll_id())) {
+                list = list.vertical_scroll_offset(offset);
+            }
+            let list = list
                 .id_salt("mod_list_scroll")
                 .show(ui, |ui| {
                     if has_categories {
@@ -591,6 +595,7 @@ impl ModsApp {
                         }
                     }
                 });
+            scroll_while_dragging(ui, list);
         }
 
         if let Some(fav_id) = favorite_toggle {
@@ -1473,6 +1478,34 @@ fn order_handle(
         handle.on_hover_text("Drag to change the load order")
     } else {
         handle
+    }
+}
+
+/// Where the list scrolls to in the next frame because of a drag.
+fn drag_scroll_id() -> egui::Id {
+    egui::Id::unique("mod_list_drag_scroll")
+}
+
+/// Scrolls the list while a dragged mod is held near its top or bottom edge, faster further out.
+fn scroll_while_dragging(ui: &Ui, list: egui::scroll_area::ScrollAreaOutput<()>) {
+    const EDGE: f32 = 40.0;
+    const FASTEST: f32 = 900.0;
+    if !egui::DragAndDrop::has_payload_of_type::<usize>(ui.ctx()) {
+        return;
+    }
+    let Some(pointer) = ui.input(|i| i.pointer.interact_pos()) else {
+        return;
+    };
+    let view = list.inner_rect;
+    let above = (view.top() + EDGE - pointer.y).max(0.0);
+    let below = (pointer.y - (view.bottom() - EDGE)).max(0.0);
+    let speed = ((below - above) / EDGE).clamp(-1.0, 1.0) * FASTEST;
+    let furthest = (list.content_size.y - view.height()).max(0.0);
+    let before = list.state.clamped_offset().y;
+    let after = (before + speed * ui.input(|i| i.stable_dt).min(0.05)).clamp(0.0, furthest);
+    if (after - before).abs() > 0.01 {
+        ui.data_mut(|d| d.insert_temp(drag_scroll_id(), after));
+        ui.ctx().request_repaint();
     }
 }
 

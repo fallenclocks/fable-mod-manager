@@ -332,6 +332,45 @@ fn unsaved_settings_wait_while_the_player_looks_at_another_mod() {
 }
 
 #[test]
+fn the_list_scrolls_while_a_mod_is_dragged_to_its_edge() {
+    let ids: Vec<String> = (0..40).map(|n| format!("mod_{n:02}")).collect();
+    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let mut w = window(&ids, ViewDensity::Compact, [1280.0, 500.0]);
+    let first = w.card("mod_00");
+    let handle = pos2(first.left() + 5.0, first.top() + 14.0);
+    let hold = |w: &mut Window, at: Pos2| {
+        w.h.event(Event::PointerMoved(at));
+        // The list keeps moving, so there is never a frame that asks for no other.
+        w.h.run_steps(150);
+    };
+    w.move_to(handle);
+    w.button(handle, LEFT, true);
+    w.move_to(handle + vec2(30.0, 60.0));
+    let middle = w.rect("mod_10 (mod_10)").top();
+    w.h.run_steps(20);
+    assert_eq!(w.rect("mod_10 (mod_10)").top(), middle, "it stands still in the middle");
+
+    let bottom = pos2(handle.x + 30.0, 490.0);
+    hold(&mut w, bottom);
+    let last = w.card("mod_39");
+    assert!(last.bottom() < 500.0, "{last:?}");
+    w.button(pos2(bottom.x, last.bottom()), LEFT, false);
+    assert_eq!(w.order().last().unwrap(), "mod_00");
+
+    // And back up again, once the message no longer covers the last row.
+    w.h.state_mut().toasts.clear();
+    w.h.run();
+    let from = w.card("mod_00");
+    let from = pos2(from.left() + 5.0, from.top() + 14.0);
+    w.move_to(from);
+    w.button(from, LEFT, true);
+    w.move_to(from - vec2(-30.0, 100.0));
+    hold(&mut w, pos2(from.x + 30.0, first.top()));
+    w.button(pos2(from.x + 30.0, w.card("mod_01").top()), LEFT, false);
+    assert_eq!(w.order()[0], "mod_00");
+}
+
+#[test]
 fn each_mod_opens_at_the_top_of_its_details() {
     let mut w = window(&["alpha", "bravo"], ViewDensity::Compact, [1280.0, 500.0]);
     w.click(w.card("alpha").center(), LEFT);
