@@ -1,8 +1,8 @@
 //! Offline Power Tools backend:
 //! 1. **Downloads Shelf & Local Archive Scanner:** scan `FableExtMods/_downloads/` or any local
 //!    folder for FableExt `.zip` archives and classify them as New / Update / Installed.
-//! 2. **Save Snapshot & Backup Manager:** create named `.zip` snapshots of co-saves & save folders
-//!    with one-click restore.
+//! 2. **Save Snapshot & Backup Manager:** snapshots of mod save data and the game saves
+//!    folder the player chose (see [`fablex_install::save_backups`]).
 //! 3. **Security & Mod Integrity Auditor:** inspect Native DLL / Game Memory mods with SHA-256
 //!    digests, Windows Mark-of-the-Web (MOTW) status, and file tamper verification.
 //! 4. **Mod Scaffolding & Packaging Wizard:** scaffold valid `manifest.json` + Lua + TOML configs
@@ -13,8 +13,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use fablex_install::{
-    count_zip_entries, extract_zip_prefix, peek_zip_manifest_json, utc_rfc3339_now,
-    write_zip_entries, ModListEntry,
+    peek_zip_manifest_json, utc_rfc3339_now, write_zip_entries, ModListEntry,
 };
 use fablex_scene::{ManifestParseOptions, ModManifest, ModTrustLevel};
 use fablex_sdk::validate_mod_id;
@@ -24,9 +23,6 @@ use crate::updater::{self, Version};
 
 /// Relative directory under `FableExtMods/` storing optional local mod archives.
 pub const DOWNLOADS_REL_DIR: &str = "_downloads";
-
-/// Relative directory under `FableExtMods/` storing named save backups.
-pub const SAVE_BACKUPS_REL_DIR: &str = "_save_backups";
 
 /// Relative directory under `FableExtMods/` storing packaged mods from the Mod Creator wizard.
 pub const EXPORTS_REL_DIR: &str = "_exports";
@@ -165,134 +161,10 @@ pub fn copy_archive_to_downloads_shelf(mods_dir: &Path, source_zip: &Path) -> Re
 // 2. Save Snapshot & Backup Manager
 // -----------------------------------------------------------------------------
 
-/// Metadata for one named save backup archive under `FableExtMods/_save_backups/`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SaveSnapshotInfo {
-    /// Full path to the backup `.zip`.
-    pub path: PathBuf,
-    /// Archive filename.
-    pub file_name: String,
-    /// Size in bytes.
-    pub size_bytes: u64,
-    /// Number of files stored inside the snapshot.
-    pub file_count: usize,
-}
-
-/// Lists existing save backup `.zip` archives under `FableExtMods/_save_backups/` (newest first).
-#[must_use]
-pub fn list_save_snapshots(mods_dir: &Path) -> Vec<SaveSnapshotInfo> {
-    let dir = mods_dir.join(SAVE_BACKUPS_REL_DIR);
-    let Ok(entries) = fs::read_dir(&dir) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if !path.is_file()
-            || !path
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
-        {
-            continue;
-        }
-        let size_bytes = entry.metadata().map_or(0, |m| m.len());
-        let file_name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or_default()
-            .to_owned();
-        let file_count = count_zip_entries(&path);
-        out.push(SaveSnapshotInfo {
-            path,
-            file_name,
-            size_bytes,
-            file_count,
-        });
-    }
-    out.sort_by(|a, b| b.file_name.cmp(&a.file_name));
-    out
-}
-
-/// Creates a named `.zip` backup snapshot of `FableExtMods/_cosave_vault/` (and optional extra
-/// save directory) inside `FableExtMods/_save_backups/`.
-pub fn create_save_snapshot(
-    mods_dir: &Path,
-    label: &str,
-    extra_save_dir: Option<&Path>,
-) -> Result<PathBuf, String> {
-    let clean: String = label
-        .trim()
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
-                c
-            } else {
-                '-'
-            }
-        })
-        .take(36)
-        .collect();
-    let slug = clean.trim_matches('-');
-    let slug = if slug.is_empty() { "snapshot" } else { slug };
-
-    let backups_dir = mods_dir.join(SAVE_BACKUPS_REL_DIR);
-    fs::create_dir_all(&backups_dir).map_err(|e| e.to_string())?;
-    let stamp = utc_rfc3339_now().replace(':', "-");
-    let zip_path = backups_dir.join(format!("{stamp}-{slug}.zip"));
-
-    let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
-    let vault = mods_dir.join("_cosave_vault");
-    if vault.is_dir() {
-        collect_dir_entries(&vault, "_cosave_vault", &mut entries);
-    }
-    if let Some(extra) = extra_save_dir {
-        if extra.is_dir() {
-            collect_dir_entries(extra, "saves", &mut entries);
-        }
-    }
-    if entries.is_empty() {
-        return Err(
-            "No co-saves in _cosave_vault/ or save files found to snapshot yet.".to_owned(),
-        );
-    }
-    write_zip_entries(&zip_path, &entries).map_err(|e| e.to_string())?;
-    Ok(zip_path)
-}
-
-/// Restores `_cosave_vault/` entries from a previously created save snapshot `.zip`.
-pub fn restore_save_snapshot(mods_dir: &Path, snapshot_zip: &Path) -> Result<usize, String> {
-    let vault_root = mods_dir.join("_cosave_vault");
-    extract_zip_prefix(snapshot_zip, "_cosave_vault/", &vault_root).map_err(|e| e.to_string())
-}
-
-fn collect_dir_entries(dir: &Path, prefix: &str, out: &mut Vec<(String, Vec<u8>)>) {
-    const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
-    paths.sort();
-    for path in paths {
-        let Ok(meta) = fs::symlink_metadata(&path) else {
-            continue;
-        };
-        if meta.file_type().is_symlink() {
-            continue;
-        }
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-            continue;
-        };
-        let entry_name = format!("{prefix}/{name}");
-        if meta.is_dir() {
-            collect_dir_entries(&path, &entry_name, out);
-        } else if meta.is_file() && meta.len() <= MAX_FILE_BYTES {
-            if let Ok(bytes) = fs::read(&path) {
-                out.push((entry_name, bytes));
-            }
-        }
-    }
-}
+pub use fablex_install::save_backups::{
+    create_save_snapshot, list_save_snapshots, restore_save_snapshot, SaveSnapshotInfo,
+    SAVE_BACKUPS_REL_DIR,
+};
 
 // -----------------------------------------------------------------------------
 // 3. Security & Mod Integrity Auditor
@@ -674,6 +546,7 @@ pub fn scaffold_and_pack_mod(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fablex_install::save_backups::RestoreRequest;
     use tempfile::TempDir;
 
     #[test]
@@ -737,12 +610,19 @@ mod tests {
         let vault = mods_dir.join("_cosave_vault");
         fs::create_dir_all(&vault).unwrap();
         fs::write(vault.join("slot1.fxcs"), b"save-v1").unwrap();
-        let snap_zip = create_save_snapshot(&mods_dir, "Before Boss", None).unwrap();
+        let snap = create_save_snapshot(&mods_dir, "Before Boss", None).unwrap();
         assert_eq!(list_save_snapshots(&mods_dir).len(), 1);
 
         fs::write(vault.join("slot1.fxcs"), b"corrupted").unwrap();
-        let restored_n = restore_save_snapshot(&mods_dir, &snap_zip).unwrap();
-        assert_eq!(restored_n, 1);
+        let restored = restore_save_snapshot(&RestoreRequest {
+            mods_dir: mods_dir.clone(),
+            snapshot: snap.path,
+            mod_data: true,
+            game_saves: None,
+            game_exes: Vec::new(),
+        })
+        .unwrap();
+        assert_eq!(restored.mod_data_files, 1);
         assert_eq!(fs::read(vault.join("slot1.fxcs")).unwrap(), b"save-v1");
     }
 }

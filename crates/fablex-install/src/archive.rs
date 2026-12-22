@@ -132,7 +132,7 @@ pub(crate) fn validate_entry_path(raw: &str) -> Result<Vec<String>, String> {
 ///
 /// Tracks every intermediate directory prefix as well as the entry itself so `Foo/a.txt` and
 /// `foo/b.txt` are caught as a case-only collision on Windows.
-fn register_path_case_check(
+pub(crate) fn register_path_case_check(
     seen: &mut HashMap<String, (String, bool)>,
     segments: &[String],
     is_dir: bool,
@@ -978,15 +978,6 @@ pub fn peek_zip_manifest_json(zip_path: &Path) -> Option<String> {
         return Some(raw);
     }
     None
-}
-
-/// Returns the number of entries inside a `.zip` archive (or `0` if unreadable).
-#[must_use]
-pub fn count_zip_entries(zip_path: &Path) -> usize {
-    File::open(zip_path)
-        .ok()
-        .and_then(|f| ZipArchive::new(f).ok())
-        .map_or(0, |a| a.len())
 }
 
 /// Writes a list of `(archive_entry_path, bytes)` pairs into a new deflated `.zip` archive.

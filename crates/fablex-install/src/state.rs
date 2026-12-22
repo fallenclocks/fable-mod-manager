@@ -168,9 +168,14 @@ pub fn core_dll_path(mods_dir: &Path) -> PathBuf {
 /// process exits or crashes. The file is only opened, never modified.
 #[must_use]
 pub fn is_game_running(mods_dir: &Path) -> bool {
+    is_loaded_by_process(&core_dll_path(mods_dir))
+}
+
+/// Returns `true` while a running process has the executable or DLL at `path` loaded.
+pub(crate) fn is_loaded_by_process(path: &Path) -> bool {
     const ERROR_SHARING_VIOLATION: i32 = 32;
     const ERROR_USER_MAPPED_FILE: i32 = 1224;
-    match OpenOptions::new().write(true).open(core_dll_path(mods_dir)) {
+    match OpenOptions::new().write(true).open(path) {
         Ok(_) => false,
         Err(e) => matches!(
             e.raw_os_error(),

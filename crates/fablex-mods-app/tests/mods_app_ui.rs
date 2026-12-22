@@ -29,6 +29,7 @@ use zip::{CompressionMethod, ZipWriter};
 struct MockPlatform {
     next_archive: Option<PathBuf>,
     next_folder: Option<PathBuf>,
+    next_save_folder: Option<PathBuf>,
     discovered: Vec<DiscoveredInstall>,
     opened_paths: Arc<Mutex<Vec<PathBuf>>>,
     launches: Arc<Mutex<Vec<(PathBuf, LaunchMode, bool)>>>,
@@ -41,6 +42,10 @@ impl AppPlatform for MockPlatform {
 
     fn pick_mod_folder(&mut self) -> Option<PathBuf> {
         self.next_folder.take()
+    }
+
+    fn pick_save_folder(&mut self, _title: &str) -> Option<PathBuf> {
+        self.next_save_folder.take()
     }
 
     fn open_local_path(&mut self, path: &Path) -> Result<(), String> {
@@ -1670,4 +1675,99 @@ fn github_auto_updater_checks_downloads_verifies_swaps_and_relaunches() {
         .click();
     harness.step();
     assert_eq!(auto_pref_events.lock().unwrap().as_slice(), &[false]);
+}
+
+/// Opens Tools > Save Guard in a window tall enough to show the whole tab.
+fn save_guard_harness(game_dir: &Path, platform: MockPlatform) -> Harness<'static, ModsApp> {
+    let mut app = ModsApp::new(Some(game_dir.to_path_buf()), Vec::new(), Box::new(platform));
+    app.set_auto_refresh(false);
+    let mut harness = Harness::builder()
+        .with_size(egui::Vec2::new(1200.0, 1400.0))
+        .with_context_setup(install_windows_fonts)
+        .build_ui_state(|ui, app| app.render(ui), app);
+    harness.run();
+    harness.get_by_label("Tools").click();
+    harness.run();
+    harness
+}
+
+fn wait_for_text(harness: &mut Harness<'static, ModsApp>, text: &str) {
+    for _ in 0..500 {
+        harness.step();
+        if harness.query_all_by_label_contains(text).next().is_some() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("never showed: {text}");
+}
+
+#[test]
+fn save_backups_say_what_is_missing_and_restore_only_to_a_confirmed_folder() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let tmp = TempDir::new().unwrap();
+    let game_dir = tmp.path().join("Fable");
+    let mods_dir = game_dir.join("FableExtMods");
+    let vault = mods_dir.join("_cosave_vault");
+    let saves = tmp.path().join("GameSaves");
+    fs::create_dir_all(&vault).unwrap();
+    fs::create_dir_all(&saves).unwrap();
+    fs::write(vault.join("slot.bin"), b"mod-old").unwrap();
+    fs::write(saves.join("hero.sav"), b"game-old").unwrap();
+    fs::write(saves.join("busy.sav"), b"busy").unwrap();
+
+    // 1. Without a chosen folder the player is told game saves are left out.
+    let platform = MockPlatform {
+        next_save_folder: Some(saves.clone()),
+        ..Default::default()
+    };
+    let mut harness = save_guard_harness(&game_dir, platform);
+    wait_for_text(&mut harness, "Game saves are not included. To include them");
+    harness.get_by_label("Create save snapshot").click();
+    wait_for_text(&mut harness, "The game's own saves are not in this snapshot");
+
+    // 2. A chosen folder is included, and an unreadable file is named.
+    harness.get_by_label("Choose game saves folder…").click();
+    wait_for_text(&mut harness, "Game saves folder you chose:");
+    let busy = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(saves.join("busy.sav"))
+        .unwrap();
+    harness.get_by_label("Create save snapshot").click();
+    wait_for_text(&mut harness, "Missing from game saves: busy.sav");
+    drop(busy);
+    drop(harness);
+
+    // 3. After reopening, the folder is remembered and the snapshot is still marked incomplete.
+    let mut harness = save_guard_harness(&game_dir, MockPlatform::default());
+    wait_for_text(&mut harness, "Game saves folder you chose:");
+    wait_for_text(&mut harness, "Incomplete: 1 item could not be backed up");
+    wait_for_text(&mut harness, "Missing from game saves: busy.sav");
+
+    // 4. Restoring asks first, then puts back both folders and keeps what it replaced.
+    let snapshot = fablex_mods_app::power_tools::list_save_snapshots(&mods_dir)
+        .into_iter()
+        .find(|s| s.game_save_files == 1)
+        .unwrap();
+    fs::write(vault.join("slot.bin"), b"mod-new").unwrap();
+    fs::write(saves.join("hero.sav"), b"game-new").unwrap();
+    harness
+        .get_by_label(&format!("Restore {}", snapshot.file_name))
+        .click();
+    wait_for_text(&mut harness, "They will be restored to:");
+    harness.get_by_label("Cancel restore").click();
+    harness.run();
+    assert_eq!(fs::read(saves.join("hero.sav")).unwrap(), b"game-new");
+
+    harness
+        .get_by_label(&format!("Restore {}", snapshot.file_name))
+        .click();
+    wait_for_text(&mut harness, "They will be restored to:");
+    harness.get_by_label("Restore these files").click();
+    wait_for_text(&mut harness, "The replaced files are in");
+    assert_eq!(fs::read(vault.join("slot.bin")).unwrap(), b"mod-old");
+    assert_eq!(fs::read(saves.join("hero.sav")).unwrap(), b"game-old");
+    wait_for_text(&mut harness, "Safety copy of the files a restore replaced");
 }
