@@ -183,7 +183,7 @@ fn run_frames(
 }
 
 #[test]
-#[ignore = "benchmark: writes about 250 MB to a temporary folder and takes about a minute"]
+#[ignore = "benchmark: writes about 250 MB to a temporary folder and takes under two minutes"]
 fn ui_thread_time_for_a_200_mod_library() {
     let tmp = TempDir::new().unwrap();
     let game_dir = tmp.path().join("Fable");
