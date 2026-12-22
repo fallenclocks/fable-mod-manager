@@ -2530,6 +2530,10 @@ mod fableext_setup {
 
             wait_for(&mut h, "Set up mods (2 of 4 done)");
             press(&mut h, "Add your first mod");
+            if h.query_by_label("From a zip file…").is_none() {
+                // The scan ended between press and release, and a new notice moved the button.
+                press(&mut h, "Add your first mod");
+            }
             // The menu stays open when the scan that is running ends and the page changes with it.
             wait_until_scanned(&mut h);
             press(&mut h, "From a zip file…");
