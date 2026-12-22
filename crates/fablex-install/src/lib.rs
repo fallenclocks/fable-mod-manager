@@ -51,7 +51,8 @@ pub use loadouts::{
     apply_full_loadout, apply_loadout, decode_loadout_code, decode_share_code, delete_loadout, diff_loadouts,
     encode_loadout_code, export_config_backup_zip, export_portable_modpack_zip,
     find_matching_loadout, import_loadout_code, list_loadouts, loadouts_dir, preview_loadout,
-    restore_full_snapshot, restore_mods_state, save_loadout, write_loadout_file, DecodedShareCode, Loadout,
+    restore_full_snapshot, restore_mods_state, save_loadout, write_loadout_file, DecodedShareCode,
+    ImportedLoadout, Loadout,
     LoadoutDiff, LoadoutPreview, LoadoutUndoSnapshot, LOADOUTS_REL_DIR, LOADOUT_SCHEMA_VERSION,
     SHARE_CODE_PREFIX,
 };

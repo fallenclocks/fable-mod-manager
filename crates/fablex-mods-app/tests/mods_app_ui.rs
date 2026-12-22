@@ -2552,8 +2552,7 @@ fn imported_code_shows_missing_mods_and_opens_a_link_only_after_confirmation() {
     assert!(harness.query_by_label("Open link for plain_mod…").is_none());
     harness.get_by_label_contains("They haven't been checked.");
 
-    harness.get_by_label("Open link for good_mod…").click();
-    harness.run();
+    click(&mut harness, "Open link for good_mod…");
     harness.get_by_label("Site: mods.example.com");
     harness.get_by_label_contains("Only open it if you trust the site.");
     assert_eq!(
@@ -2569,8 +2568,7 @@ fn imported_code_shows_missing_mods_and_opens_a_link_only_after_confirmation() {
     assert!(harness.query_by_label("Site: mods.example.com").is_none());
     assert!(opened.lock().unwrap().is_empty());
 
-    harness.get_by_label("Open link for good_mod…").click();
-    harness.run();
+    click(&mut harness, "Open link for good_mod…");
     harness.get_by_label("Open in browser").click();
     harness.run();
     assert_eq!(
@@ -2636,6 +2634,11 @@ fn link_typed_at_install_survives_an_update_and_can_be_edited_and_removed() {
     assert_eq!(saved_link(&mods_dir, "mod_alpha"), link);
 
     // Edit and remove it in the inspector.
+    harness.state_mut().set_view_density(ViewDensity::Compact);
+    harness.run();
+    click(&mut harness, "Mods");
+    click(&mut harness, "More for mod_alpha");
+    click(&mut harness, "Show details");
     harness.get_by_label("https://example.com/alpha");
     harness.get_by_label("Edit link").click();
     harness.run();
@@ -2727,6 +2730,8 @@ fn copy_stranded_by_a_crash_is_explained_and_can_be_put_back_or_left() {
 
     let mut harness = make_harness(game_dir.clone(), MockPlatform::default());
     harness.run();
+    // Home has it in the attention line, which leads to the whole notice.
+    click(&mut harness, "Show on Mods");
     harness.get_by_label("An install didn't finish, so Alpha Mod is not installed right now.");
     let place = kept.join("mod_alpha").display().to_string();
     harness.get_by_label_contains(&place);
@@ -2798,4 +2803,45 @@ fn link_dialogs_fit_a_small_window_and_escape_opens_nothing() {
     harness.run();
     assert!(harness.query_by_label("Open in browser").is_none());
     assert!(opened.lock().unwrap().is_empty());
+}
+
+#[test]
+fn importing_a_code_with_a_name_in_use_keeps_both_loadouts_and_says_the_new_name() {
+    let tmp = TempDir::new().unwrap();
+    let game_dir = tmp.path().join("Fable");
+    let mods_dir = game_dir.join("FableExtMods");
+    fs::create_dir_all(&mods_dir).unwrap();
+    let mine = fablex_install::save_loadout(&mods_dir, "Friend's setup").unwrap();
+    let mut harness = make_harness(game_dir, MockPlatform::default());
+    harness.run();
+    harness.get_by_label("Loadouts").click();
+    harness.run();
+    let field = harness.get_by_role_and_label(egui::accesskit::Role::TextInput, "Import share code");
+    field.focus();
+    field.type_text(CODE_WITH_GOOD_AND_BAD_LINK);
+    harness.run();
+    harness.get_by_label("Add loadout").click();
+    harness.run();
+
+    harness.get_by_label_contains(
+        "You already have a loadout named 'Friend's setup', so this one was saved as 'Friend's setup (2)'.",
+    );
+    harness.get_by_label("Preview: Friend's setup (2)");
+
+    // The long message wraps in a small window: it is all on screen, next to its button.
+    let size = egui::Vec2::new(640.0, 400.0);
+    harness.set_size(size);
+    harness.run();
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+    let message = harness
+        .get_by_label_contains("this one was saved as 'Friend's setup (2)'")
+        .rect();
+    let dismiss = harness.get_by_label("Dismiss").rect();
+    assert!(screen.contains_rect(message), "{message:?}");
+    assert!(!message.intersects(dismiss), "{message:?} {dismiss:?}");
+    assert!(message.height() > 20.0, "wrapped: {message:?}");
+
+    let saved = fablex_install::list_loadouts(&mods_dir);
+    assert_eq!(saved.len(), 2);
+    assert!(saved.contains(&mine));
 }

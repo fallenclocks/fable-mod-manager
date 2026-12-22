@@ -20,6 +20,7 @@ impl ModsApp {
         egui::Window::new("Install this mod?")
             .collapsible(false)
             .resizable(true)
+            .default_width(480.0)
             .order(egui::Order::Foreground)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {

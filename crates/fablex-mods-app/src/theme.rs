@@ -2254,6 +2254,22 @@ mod tests {
     }
 
     #[test]
+    fn bold_text_without_a_colour_is_readable() {
+        for mode in MODES {
+            for accent in AccentColor::ALL {
+                let p = palette(mode, accent);
+                let ctx = Context::default();
+                apply_albion_theme(&ctx, mode, accent);
+                let theme = if p.is_dark { Theme::Dark } else { Theme::Light };
+                let bold = ctx.style_of(theme).visuals.strong_text_color();
+                for bg in [p.bg_deep, p.bg_panel, p.bg_card, p.bg_modal] {
+                    assert!(contrast(bold, bg) >= 4.5, "{mode:?} {accent:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn switched_off_controls_stay_readable() {
         let fade = |c: Color32, behind: Color32| {
             opaque(over(c.gamma_multiply(DISABLED_ALPHA), behind))

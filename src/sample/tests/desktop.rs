@@ -245,6 +245,17 @@ mod gallery {
         g.shot("link-share");
         g.click("Copy code with links");
 
+        // A share code whose name is in use.
+        let loadout = fablex_install::list_loadouts(&mods).remove(0);
+        let code = fablex_install::encode_loadout_code(&loadout).unwrap();
+        let field = g.h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Import share code");
+        field.scroll_to_me();
+        field.focus();
+        field.type_text(&code);
+        g.h.run();
+        g.click("Add loadout");
+        g.shot("toast-name-in-use");
+
         // What a crash leaves: the old copy set aside and the new version not placed.
         let kept = mods.join("_kept_mods/2026-01-01T00-00-00Z-1-0");
         std::fs::create_dir_all(&kept).unwrap();
