@@ -345,6 +345,14 @@ impl DependencyGraph {
         affected.into_iter().collect()
     }
 
+    /// Mods that `mod_id` itself requires and that are not installed.
+    #[must_use]
+    pub fn missing_for(&self, mod_id: &str) -> Vec<String> {
+        let needed = self.requires.get(mod_id).into_iter().flatten();
+        // Only installed mods have an entry of their own.
+        needed.filter(|dep| !self.requires.contains_key(*dep)).cloned().collect()
+    }
+
     /// Detects mods in `ordered_ids` that appear *before* one or more of their installed
     /// dependencies (earlier index than a required dependency).
     #[must_use]

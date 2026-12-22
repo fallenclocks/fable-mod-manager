@@ -695,6 +695,35 @@ impl ModsApp {
         }
     }
 
+    /// Names the mods that this one needs and that are not installed. Returns whether there are any.
+    fn render_missing_mods(
+        &self,
+        ui: &mut Ui,
+        p: &Palette,
+        entry: &ModListEntry,
+        select_request: &mut Option<(String, Option<InspectorTab>)>,
+    ) -> bool {
+        let missing = self.dependency_graph.missing_for(&entry.mod_id);
+        if entry.player_off || missing.is_empty() {
+            return false;
+        }
+        let text = match missing.as_slice() {
+            [only] if only.chars().count() <= 24 => format!("Needs {only}"),
+            all => format!("Needs {} missing mod(s)", all.len()),
+        };
+        let button = egui::Button::new(RichText::new(text).size(12.0).color(p.coral))
+            .fill(p.coral_soft)
+            .stroke(Stroke::NONE);
+        if ui
+            .add(button)
+            .on_hover_text(format!("Not installed: {}", missing.join(", ")))
+            .clicked()
+        {
+            *select_request = Some((entry.mod_id.clone(), Some(InspectorTab::Overview)));
+        }
+        true
+    }
+
     /// The most important problem of a mod, as one button that leads to the fix.
     fn render_row_problem(
         &self,
@@ -712,6 +741,9 @@ impl ModsApp {
             )
             .clicked()
         };
+        if self.render_missing_mods(ui, p, entry, select_request) {
+            return;
+        }
         let id = &entry.mod_id;
         let missing = self.mod_disabled_deps.get(id).map_or(0, Vec::len);
         let overridden = self
@@ -1251,6 +1283,7 @@ impl ModsApp {
                         }
                     }
 
+                    self.render_missing_mods(ui, p, entry, select_request);
                     if !entry.player_off {
                         if let Some(disabled_deps) = self.mod_disabled_deps.get(&entry.mod_id) {
                             if !disabled_deps.is_empty()

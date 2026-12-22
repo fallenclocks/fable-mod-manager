@@ -155,6 +155,26 @@ impl Window {
 }
 
 #[test]
+fn a_row_names_a_needed_mod_that_is_not_installed() {
+    for density in DENSITIES {
+        let mut w = window(&["alpha", "bravo"], density, [1280.0, 800.0]);
+        let manifest = w._game.path().join("FableExtMods/bravo/manifest.json");
+        let needs = r#"{"schema_version": 1, "mod_id": "bravo", "name": "bravo", "version": "1.0.0", "dependencies": {"alpha": "*", "quest-library": "*"}}"#;
+        std::fs::write(manifest, needs).unwrap();
+        w.h.state_mut().refresh_all();
+        w.h.state_mut().select_mod("alpha".to_owned(), Some(InspectorTab::Conflicts));
+        w.h.run();
+        w.click(w.rect("Needs quest-library").center(), LEFT);
+        assert_eq!(w.selected(), "bravo", "{density:?}");
+        assert!(w.h.query_by_label_contains("Not installed: quest-library").is_some());
+        // Nothing is wrong with a mod that is off.
+        w.click(w.rect("bravo (bravo)").center(), LEFT);
+        assert!(w.app().ordered_mod_entries()[1].player_off);
+        assert!(w.h.query_by_label("Needs quest-library").is_none(), "{density:?}");
+    }
+}
+
+#[test]
 fn the_controls_in_a_row_keep_their_own_clicks() {
     for density in DENSITIES {
         let mut w = window(&["alpha", "bravo", "carol"], density, [1280.0, 800.0]);
