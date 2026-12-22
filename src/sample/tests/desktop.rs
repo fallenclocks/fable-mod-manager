@@ -105,6 +105,7 @@ fn practice_library_switches_survive_real_loadout_apply_undo_and_reopen() {
 #[cfg(feature = "preview")]
 mod gallery {
     use super::*;
+    use fablex_mods_app::fableext_setup::{CancelFlag, FableExtBackend, FABLEEXT_REPO};
     use fablex_mods_app::updater::{RemoteRelease, UpdateBackend, UpdateCheckOutcome, Version};
     use fablex_mods_app::ThemeMode;
     use std::sync::{Arc, Mutex, PoisonError};
@@ -129,6 +130,29 @@ mod gallery {
 
         fn relaunch_exe(&self, _: &Path) -> Result<(), String> {
             panic!("the gallery never starts programs")
+        }
+    }
+
+    /// Knows one FableExt release. Nothing can be downloaded.
+    struct OneRelease;
+
+    impl FableExtBackend for OneRelease {
+        fn releases_json(&self, _: &CancelFlag) -> Result<String, String> {
+            let base = format!("https://github.com/{FABLEEXT_REPO}/releases/download/v0.2.0");
+            let zip = "fable-ext-v0.2.0-win64-runtime.zip";
+            Ok(format!(
+                r#"[{{"tag_name":"v0.2.0","prerelease":false,"assets":[
+                  {{"name":"{zip}","size":9000000,"browser_download_url":"{base}/{zip}"}},
+                  {{"name":"SHA256SUMS.txt","size":9,"browser_download_url":"{base}/SHA256SUMS.txt"}}]}}]"#
+            ))
+        }
+
+        fn checksums(&self, _: &str, _: &CancelFlag) -> Result<String, String> {
+            Err("the gallery never downloads".to_owned())
+        }
+
+        fn download(&self, _: &str, _: u64, _: &Path, _: &CancelFlag) -> Result<(), String> {
+            Err("the gallery never downloads".to_owned())
         }
     }
 
@@ -282,9 +306,36 @@ mod gallery {
             size,
             mode,
         );
+        g.h.state_mut().set_fableext_backend(Arc::new(OneRelease));
         g.shot("checklist-install");
-        std::fs::write(game.join("version.dll"), b"MZ").unwrap();
-        g.click("Install FableExt");
+        g.click("Install FableExt…");
+        g.shot("fableext-setup");
+        g.escape();
+        // Stand-ins for FableExt's files, and another mod's file in the way at first.
+        std::fs::write(game.join("version.dll"), b"MZ camera mod").unwrap();
+        g.click("Refresh");
+        g.shot("checklist-other-mod");
+        g.click("Install FableExt…");
+        g.h.get_by_label("Check GitHub for FableExt").click();
+        for _ in 0..500 {
+            g.h.step();
+            if g.h.query_by_label("Download and install v0.2.0").is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        g.h.run_steps(4);
+        g.shot("fableext-review");
+        g.h.get_by_label("Take the other mod's file out of use").scroll_to_me();
+        g.h.run();
+        g.shot("fableext-review-end");
+        g.escape();
+        let bin = game.join("FableExtMods/_bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("fablex_core.dll"), b"MZ core").unwrap();
+        std::fs::write(game.join("version.dll"), b"MZ FABLEX_PROXY_BOOT").unwrap();
+        g.click("Refresh");
+        g.click("Create them");
         g.shot("checklist-add-mod");
 
         let mods = game.join("FableExtMods");
@@ -312,6 +363,48 @@ mod gallery {
         g.click("Mods");
         g.click("Launch options");
         g.shot("launch-options");
+        g.escape();
+
+        // Save backups and the restore dialog.
+        std::fs::create_dir_all(mods.join("_cosave_vault")).unwrap();
+        std::fs::write(mods.join("_cosave_vault/slot.bin"), b"mod data").unwrap();
+        let snapshot = fablex_install::save_backups::create_save_snapshot(&mods, "Before combat", None)
+            .unwrap()
+            .file_name;
+        g.click("Refresh");
+        g.click("Fix a problem");
+        g.click("Saves");
+        g.shot("saves-backups");
+        g.click(&format!("Restore {snapshot}"));
+        g.shot("saves-restore");
+        g.escape();
+
+        // A linked mod folder cannot be recycled, which gives a long warning.
+        let source = base.0.join("source/linked_mod");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::write(
+            source.join("manifest.json"),
+            r#"{"schema_version":1,"mod_id":"linked_mod","name":"Linked mod","version":"1.0.0"}"#,
+        )
+        .unwrap();
+        let limits = fablex_install::ArchiveLimits::default();
+        let plan = fablex_install::prepare_install(&mods, &source, &limits).unwrap();
+        fablex_install::commit_install(plan, fablex_install::CommitOptions::default()).unwrap();
+        let real = base.0.join("linked_mod");
+        std::fs::rename(mods.join("linked_mod"), &real).unwrap();
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .args([&mods.join("linked_mod"), &real])
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+        g.click("Refresh");
+        g.click("Mods");
+        g.click("More for linked_mod");
+        g.click("Move to Recycle Bin");
+        g.shot("remove-dialog");
+        g.click("Move to Recycle Bin");
+        g.shot("toast-long");
     }
 
     #[test]
