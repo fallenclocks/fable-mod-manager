@@ -11,7 +11,7 @@ use crate::hash_cache::HashMode;
 use crate::scan::{scan_library, ScanFn};
 
 /// Only reached when a test is broken; no test waits this long to pass.
-const BROKEN: Duration = Duration::from_secs(60);
+pub(crate) const BROKEN: Duration = Duration::from_secs(60);
 
 #[derive(Debug)]
 struct NoShell;
@@ -28,7 +28,7 @@ impl AppPlatform for NoShell {
     }
 }
 
-fn make_library(game_dir: &Path, ids: &[&str]) {
+pub(crate) fn make_library(game_dir: &Path, ids: &[&str]) {
     for id in ids {
         let dir = game_dir.join("FableExtMods").join(id);
         fs::create_dir_all(dir.join("plugins")).unwrap();
@@ -44,12 +44,12 @@ fn make_library(game_dir: &Path, ids: &[&str]) {
     }
 }
 
-fn open_app(game_dir: &Path) -> ModsApp {
+pub(crate) fn open_app(game_dir: &Path) -> ModsApp {
     ModsApp::new(Some(game_dir.to_path_buf()), Vec::new(), Box::new(NoShell))
 }
 
 /// Runs the scan parts of one frame. The receiver hears when a worker asks for a repaint.
-fn frame(app: &mut ModsApp) -> mpsc::Receiver<()> {
+pub(crate) fn frame(app: &mut ModsApp) -> mpsc::Receiver<()> {
     // A new context each time: egui reports a repaint request only once per drawn frame.
     let ctx = egui::Context::default();
     let (tx, woken) = mpsc::channel();
@@ -64,15 +64,15 @@ fn frame(app: &mut ModsApp) -> mpsc::Receiver<()> {
 }
 
 /// Holds every scan after it has read the library and before it reports.
-struct Gate {
+pub(crate) struct Gate {
     has_read: mpsc::Receiver<()>,
     release: mpsc::Sender<()>,
-    scans: Arc<AtomicUsize>,
+    pub(crate) scans: Arc<AtomicUsize>,
     most_at_once: Arc<AtomicUsize>,
 }
 
 impl Gate {
-    fn install(app: &mut ModsApp) -> Self {
+    pub(crate) fn install(app: &mut ModsApp) -> Self {
         let (read_tx, has_read) = mpsc::channel();
         let (release, release_rx) = mpsc::channel::<()>();
         let (read_tx, release_rx) = (Mutex::new(read_tx), Mutex::new(release_rx));
@@ -98,12 +98,12 @@ impl Gate {
         }
     }
 
-    fn wait_until_read(&self) {
+    pub(crate) fn wait_until_read(&self) {
         self.has_read.recv_timeout(BROKEN).unwrap();
     }
 
     /// Lets the held scan report and waits for its repaint request.
-    fn finish(&self, woken: &mpsc::Receiver<()>) {
+    pub(crate) fn finish(&self, woken: &mpsc::Receiver<()>) {
         self.release.send(()).unwrap();
         woken.recv_timeout(BROKEN).unwrap();
     }

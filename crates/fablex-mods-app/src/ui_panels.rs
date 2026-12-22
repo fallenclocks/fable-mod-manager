@@ -38,6 +38,7 @@ use crate::mod_insights::{self, format_bytes};
 use crate::power_tools::{
     self, IntegrityReport, ModSecurityAudit, SaveSnapshotInfo, ScannedArchive,
 };
+use crate::save_backups_ui::SaveBackupsState;
 use crate::support_bundle;
 use crate::theme::{self, AccentColor, Icon, Palette, ThemeMode, UiScale, ViewDensity};
 use crate::updater::{
@@ -108,6 +109,7 @@ pub(crate) struct ToolsModalState {
     pub(crate) cosave_disable_extras: bool,
     pub(crate) save_snapshot_name: String,
     pub(crate) save_snapshots: Vec<SaveSnapshotInfo>,
+    pub(crate) save_backups: SaveBackupsState,
     // Performance Self-Benchmark
     pub(crate) benchmark_report: Option<BenchmarkReport>,
     // Downloads Shelf
@@ -141,6 +143,7 @@ impl Default for ToolsModalState {
             cosave_disable_extras: false,
             save_snapshot_name: String::new(),
             save_snapshots: Vec::new(),
+            save_backups: SaveBackupsState::default(),
             benchmark_report: None,
             downloads_scan_path: String::new(),
             scanned_downloads: Vec::new(),

@@ -8,8 +8,9 @@
 //! This is a speed-up for the repeating background scan, not a tamper check. A program that
 //! rewrites a file with the same length and then puts the old last-write time back is not noticed
 //! by a cached lookup. Everything the player asks for explicitly therefore reads the files again:
-//! **Refresh** and **Run Security Audit** use [`HashMode::Rehash`], and recording or verifying the
-//! integrity baseline and acknowledging a game update never use the cache at all.
+//! **Refresh** and **Re-scan security audit** use [`HashMode::Rehash`], and recording or verifying the
+//! integrity baseline, acknowledging a game update, and opening FableExt setup, installing it or
+//! going back to an earlier version never use the cache at all.
 //!
 //! Digests are not remembered for files written within the last few seconds, because a second
 //! write could then land on the same timestamp (FAT and exFAT only store two-second steps), nor
@@ -19,31 +20,14 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
+use crate::fableext_setup::CancelFlag;
 use crate::updater::sha256_file_hex_until;
 
 /// A file written this recently may change again without its last-write time moving.
 const SETTLE_TIME: Duration = Duration::from_secs(3);
-
-/// Asks a running scan to stop early. Clones share the same flag.
-#[derive(Debug, Clone, Default)]
-pub struct CancelFlag(Arc<AtomicBool>);
-
-impl CancelFlag {
-    /// Asks the scan holding this flag to stop.
-    pub fn cancel(&self) {
-        self.0.store(true, Ordering::Relaxed);
-    }
-
-    /// Whether the scan should stop.
-    #[must_use]
-    pub fn is_cancelled(&self) -> bool {
-        self.0.load(Ordering::Relaxed)
-    }
-}
 
 /// Whether a scan may reuse remembered digests.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

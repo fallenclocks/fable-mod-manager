@@ -82,9 +82,61 @@ pub enum InstallError {
     /// State or marker JSON failed to serialize.
     #[error("JSON error: {0}")]
     Json(#[from] serde_json::Error),
+    /// A folder could not go to the Recycle Bin. It was not deleted.
+    #[error("'{path}' could not be moved to the Recycle Bin: {reason}")]
+    NotRecycled {
+        /// Folder that is still in place.
+        path: PathBuf,
+        /// Explanation.
+        reason: String,
+    },
+    /// An install failed and undoing it failed too, so some mods are not in their prior state.
+    #[error("{cause}. Undoing the install also failed. {}", describe_unrestored(.unrestored))]
+    RollbackIncomplete {
+        /// Why the install failed.
+        #[source]
+        cause: Box<InstallError>,
+        /// Mods that could not be put back.
+        unrestored: Vec<UnrestoredMod>,
+    },
     /// Injected test failure prior to rename (verifies rollback atomicity).
     #[error("Injected failure before rename (test seam)")]
     InjectedBeforeRename,
+}
+
+/// One mod that a failed install could not put back ([`InstallError::RollbackIncomplete`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnrestoredMod {
+    /// Affected `mod_id`.
+    pub mod_id: String,
+    /// Folder the mod belongs in (`FableExtMods/<mod_id>`).
+    pub target_dir: PathBuf,
+    /// Where the version from before the install is, or `None` if the mod was new.
+    pub old_copy: Option<PathBuf>,
+    /// Why it could not be put back.
+    pub reason: String,
+}
+
+fn describe_unrestored(mods: &[UnrestoredMod]) -> String {
+    let lines: Vec<String> = mods
+        .iter()
+        .map(|m| match &m.old_copy {
+            Some(copy) => format!(
+                "The old copy of '{}' is safe at '{}'; move it back to '{}' ({}).",
+                m.mod_id,
+                copy.display(),
+                m.target_dir.display(),
+                m.reason
+            ),
+            None => format!(
+                "'{}' is new and was left at '{}' ({}).",
+                m.mod_id,
+                m.target_dir.display(),
+                m.reason
+            ),
+        })
+        .collect();
+    lines.join(" ")
 }
 
 impl InstallError {

@@ -40,6 +40,8 @@ impl ModsApp {
 
         // Poll background GitHub auto-update checks & verified installs.
         self.poll_update_jobs(&ctx);
+        self.poll_save_jobs(&ctx);
+        self.poll_fableext_job(&ctx);
 
         self.collect_background_scan();
 
@@ -276,6 +278,8 @@ impl ModsApp {
         self.render_diff_viewer_modal(&ctx, &p);
         self.render_file_preview_modal(&ctx, &p);
         self.render_shortcuts_overlay_modal(&ctx, &p);
+        self.render_save_restore_modal(&ctx, &p);
+        self.render_fableext_dialog(&ctx, &p);
 
         // Last, so a scan asked for by an edit in this frame starts right away.
         self.start_background_scan(&ctx);

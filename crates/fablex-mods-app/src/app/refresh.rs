@@ -8,7 +8,9 @@ use fablex_install::DependencyResolution;
 
 use super::*;
 use crate::hash_cache::HashMode;
-use crate::scan::{self, LibraryDetails, LibraryState, ScanInputs, ScanOutcome, ScanResult};
+use crate::scan::{
+    self, LibraryDetails, LibraryScan, LibraryState, ScanInputs, ScanOutcome, ScanResult,
+};
 
 /// Pause between the end of one automatic scan and the start of the next.
 const REFRESH_INTERVAL: Duration = Duration::from_secs(2);
@@ -19,8 +21,8 @@ const SCAN_RELEASE_TIMEOUT: Duration = Duration::from_secs(3);
 impl ModsApp {
     /// Brings the window up to date after an edit or a change of folder.
     ///
-    /// The mod list, switches, load order, layout, loadouts, dependencies, conflicts, sizes and
-    /// history are current when this returns. File hashes, the ID-table check, save snapshots and
+    /// The mod list, switches, load order, layout, loadouts, dependencies, conflicts, sizes,
+    /// history and FableExt status are current when this returns. Other file hashes, the ID-table check, save snapshots and
     /// logs follow from a background scan. With automatic refresh switched off (see
     /// [`ModsApp::set_auto_refresh`]) there are no background scans and all of it is current when
     /// this returns.
@@ -42,6 +44,8 @@ impl ModsApp {
             return;
         }
         self.install_status = inspect_game_root(self.game_dir.as_deref());
+        let fableext = self.scanner.read_fableext_status(&self.scan_inputs(HashMode::Cached));
+        self.apply_fableext_status(fableext);
         match self.mods_dir.as_deref().filter(|dir| dir.is_dir()) {
             None => self.clear_library(),
             Some(dir) => match scan::read_library_state(dir) {
@@ -58,7 +62,7 @@ impl ModsApp {
         self.scanner.invalidate();
     }
 
-    /// Call before moving or deleting mod folders: Windows refuses that while a scan has a file
+    /// Call before moving or deleting mod folders or FableExt's files: Windows refuses that while a scan has a file
     /// inside them open.
     pub(crate) fn release_library_files(&mut self) {
         self.scanner.invalidate();
@@ -131,6 +135,10 @@ impl ModsApp {
         if !self.auto_refresh_enabled {
             return;
         }
+        if self.fableext_is_writing() || self.tools.save_backups.is_restoring() {
+            // Those jobs replace files on their own thread and refresh when they are done.
+            return;
+        }
         if !self.scanner.is_busy() && self.last_refresh.elapsed() >= REFRESH_INTERVAL {
             self.scanner.request(HashMode::Cached);
         }
@@ -163,12 +171,13 @@ impl ModsApp {
 
     fn apply_scan(&mut self, result: ScanResult) {
         self.install_status = inspect_game_root(self.game_dir.as_deref());
-        match result {
-            ScanResult::NoLibrary => self.clear_library(),
-            ScanResult::Unreadable(err) => {
+        self.apply_fableext_status(result.fableext);
+        match result.library {
+            LibraryScan::Missing => self.clear_library(),
+            LibraryScan::Unreadable(err) => {
                 self.report_scan_problem(format!("Could not read mods: {err}"));
             }
-            ScanResult::Library(library) => {
+            LibraryScan::Read(library) => {
                 let (state, details) = *library;
                 self.apply_library_state(state);
                 self.apply_library_details(details);

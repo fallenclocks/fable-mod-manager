@@ -13,6 +13,7 @@ impl ModsApp {
         } = *frame;
         // 5. Central Workspace: Welcome Canvas OR Full-Page Active Workspace
         let mut bootstrap_clicked = false;
+        let mut fableext_clicked = false;
         let mut restore_proxy_clicked = false;
         let mut remount_from_banner = false;
         let mut open_discovered: Option<PathBuf> = None;
@@ -243,6 +244,9 @@ impl ModsApp {
                                 {
                                     bootstrap_clicked = true;
                                 }
+                                if ui.button(self.fableext_button_label()).clicked() {
+                                    fableext_clicked = true;
+                                }
                                 if ui.button("Choose another folder…").clicked() {
                                     choose_folder_clicked = true;
                                 }
@@ -300,11 +304,16 @@ impl ModsApp {
                                         {
                                             bootstrap_clicked = true;
                                         }
+                                        if missing_proxy
+                                            && ui.button(self.fableext_button_label()).clicked()
+                                        {
+                                            fableext_clicked = true;
+                                        }
                                     });
                                     if missing_proxy {
                                         ui.label(
                                             RichText::new(
-                                                "Place FableExt's version.dll next to Fable.exe before launching Modded.",
+                                                "The game needs FableExt to load mods. This app can install it for you.",
                                             )
                                             .size(12.0)
                                             .color(p.text_secondary),
@@ -339,6 +348,9 @@ impl ModsApp {
 
         if bootstrap_clicked {
             self.run_bootstrap();
+        }
+        if fableext_clicked {
+            self.open_fableext_setup();
         }
         if remount_from_banner {
             self.execute_remount_modded();

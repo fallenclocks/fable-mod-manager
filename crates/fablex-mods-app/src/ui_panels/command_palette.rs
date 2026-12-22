@@ -18,6 +18,7 @@ enum PaletteCommand {
     CleanVanillaPrompt,
     RemountModded,
     CheckForUpdates,
+    FableExtSetup,
     InspectMod(String, Option<InspectorTab>),
     OpenConfigSetting(String, String),
     ToggleMod(String, bool),
@@ -189,6 +190,12 @@ impl ModsApp {
             "Page",
             Icon::Updates,
             PaletteCommand::Navigate(ActivePage::Updates),
+        ));
+        items.push((
+            self.fableext_button_label().to_owned(),
+            "Updates",
+            Icon::Updates,
+            PaletteCommand::FableExtSetup,
         ));
         if self.update_backend.is_some() {
             items.push((
@@ -569,6 +576,7 @@ impl ModsApp {
                     self.navigate_to_page(ActivePage::Updates);
                     self.start_remote_update_check(ctx, false);
                 }
+                PaletteCommand::FableExtSetup => self.open_fableext_setup(),
                 PaletteCommand::InspectMod(mod_id, tab) => {
                     self.active_page = ActivePage::Mods;
                     self.select_mod(mod_id, tab);

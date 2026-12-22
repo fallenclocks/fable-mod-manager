@@ -32,7 +32,8 @@ use fablex_scene::{BisectSessionState, ModTrustLevel};
 use crate::bisector;
 use crate::conflicts::{self, ConflictReport, ConflictScanMod};
 use crate::global_config::{self, GlobalConfigHit};
-use crate::hash_cache::{CancelFlag, HashCache, HashMode, HashSession};
+use crate::fableext_setup::{self, CancelFlag, FableExtStatus};
+use crate::hash_cache::{HashCache, HashMode, HashSession};
 use crate::history::{self, HistoryEntry};
 use crate::log_viewer::{self, LogEntry};
 use crate::mod_formats::{self, ModFormatTag};
@@ -81,13 +82,20 @@ pub(crate) struct LibraryDetails {
 
 /// What a complete scan found.
 #[derive(Debug)]
-pub(crate) enum ScanResult {
+pub(crate) struct ScanResult {
+    pub(crate) fableext: FableExtStatus,
+    pub(crate) library: LibraryScan,
+}
+
+/// What a scan found in the library folder.
+#[derive(Debug)]
+pub(crate) enum LibraryScan {
     /// No library folder is selected, or it does not exist.
-    NoLibrary,
+    Missing,
     /// The mod list could not be read.
     Unreadable(String),
     /// The library was read.
-    Library(Box<(LibraryState, LibraryDetails)>),
+    Read(Box<(LibraryState, LibraryDetails)>),
 }
 
 /// Reads the whole library. Returns `None` when `cancel` was raised before it was done.
@@ -96,24 +104,40 @@ pub(crate) fn scan_library(
     hashes: &HashCache,
     cancel: &CancelFlag,
 ) -> Option<ScanResult> {
-    let Some(mods_dir) = inputs.mods_dir.as_deref().filter(|dir| dir.is_dir()) else {
-        return Some(ScanResult::NoLibrary);
-    };
-    let state = match read_library_state(mods_dir) {
-        Ok(state) => state,
-        Err(err) => return Some(ScanResult::Unreadable(err)),
-    };
-    if cancel.is_cancelled() {
-        return None;
-    }
-    let ordered = order_entries(&state.report, state.explicit_load_order.as_deref());
     let mut session = hashes.session(inputs.hash_mode, cancel);
-    let details = read_library_details(inputs, mods_dir, &ordered, &mut session);
+    let fableext = read_fableext_status(inputs, &mut session);
+    let library = match inputs.mods_dir.as_deref().filter(|dir| dir.is_dir()) {
+        None => LibraryScan::Missing,
+        Some(mods_dir) => match read_library_state(mods_dir) {
+            Err(err) => LibraryScan::Unreadable(err),
+            Ok(_) if cancel.is_cancelled() => return None,
+            Ok(state) => {
+                let ordered = order_entries(&state.report, state.explicit_load_order.as_deref());
+                let details = read_library_details(inputs, mods_dir, &ordered, &mut session);
+                LibraryScan::Read(Box::new((state, details)))
+            }
+        },
+    };
     if cancel.is_cancelled() {
         return None;
     }
-    session.finish();
-    Some(ScanResult::Library(Box::new((state, details))))
+    if !matches!(library, LibraryScan::Unreadable(_)) {
+        session.finish();
+    }
+    Some(ScanResult { fableext, library })
+}
+
+/// Which FableExt is installed next to the game.
+fn read_fableext_status(inputs: &ScanInputs, hashes: &mut HashSession<'_>) -> FableExtStatus {
+    inputs
+        .game_dir
+        .as_deref()
+        .filter(|_| !inputs.in_sample_mode)
+        .and_then(fableext_setup::game_root)
+        .map(|root| {
+            fableext_setup::read_status_with(&root, &mut |path| hashes.sha256_hex(path))
+        })
+        .unwrap_or_default()
 }
 
 /// Reads everything an edit can change. No file is hashed.
@@ -391,7 +415,17 @@ impl Scanner {
 
     /// Scans on the calling thread, sharing the remembered hashes.
     pub(crate) fn scan_now(&self, inputs: &ScanInputs) -> ScanResult {
-        scan_library(inputs, &self.hashes, &CancelFlag::default()).unwrap_or(ScanResult::NoLibrary)
+        scan_library(inputs, &self.hashes, &CancelFlag::default()).unwrap_or(ScanResult {
+            fableext: FableExtStatus::default(),
+            library: LibraryScan::Missing,
+        })
+    }
+
+    /// Reads the FableExt status on the calling thread. At most the core DLL is hashed, and only
+    /// when it changed.
+    pub(crate) fn read_fableext_status(&self, inputs: &ScanInputs) -> FableExtStatus {
+        let cancel = CancelFlag::default();
+        read_fableext_status(inputs, &mut self.hashes.session(inputs.hash_mode, &cancel))
     }
 
     /// Starts the requested scan if none is running. `wake` is called when it ends, however it
@@ -575,7 +609,10 @@ mod tests {
                 hash_mode,
             };
             match scan_library(&inputs, &hashes, &CancelFlag::default()) {
-                Some(ScanResult::Library(library)) => library.1,
+                Some(ScanResult {
+                    library: LibraryScan::Read(library),
+                    ..
+                }) => library.1,
                 other => panic!("unexpected {other:?}"),
             }
         };

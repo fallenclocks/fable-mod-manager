@@ -10,8 +10,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use fablex_install::{
-    clear_load_order, save_load_order, save_mods_state, set_mod_enabled, ModListEntry, ModsState,
-    INCOMING_DIR, MODS_STATE_SCHEMA_VERSION,
+    clean_incoming, clear_load_order, save_load_order, save_mods_state, set_mod_enabled,
+    IncomingCleanup, ModListEntry, ModsState, INCOMING_DIR, MODS_STATE_SCHEMA_VERSION,
 };
 
 use crate::bootstrap::{self, InstallStatus};
@@ -58,30 +58,10 @@ pub fn compute_storage_summary(mods_dir: &Path, mods: &[(String, PathBuf)]) -> S
     summary
 }
 
-/// Removes stale files/folders inside `FableExtMods/_incoming/` (skipping reparse points).
-pub fn clean_incoming_staging(mods_dir: &Path) -> Result<usize, String> {
-    let incoming = mods_dir.join(INCOMING_DIR);
-    if !incoming.is_dir() || is_reparse(&incoming) {
-        return Ok(0);
-    }
-    let mut removed = 0usize;
-    let entries =
-        fs::read_dir(&incoming).map_err(|e| format!("Could not read _incoming/: {e}"))?;
-    for entry in entries.flatten() {
-        let p = entry.path();
-        if is_reparse(&p) {
-            continue;
-        }
-        let ok = if p.is_dir() {
-            fs::remove_dir_all(&p).is_ok()
-        } else {
-            fs::remove_file(&p).is_ok()
-        };
-        if ok {
-            removed += 1;
-        }
-    }
-    Ok(removed)
+/// Removes stale files/folders inside `FableExtMods/_incoming/` (skipping reparse points), moving
+/// old mod copies left by a crashed install to `_kept_mods/` instead of deleting them.
+pub fn clean_incoming_staging(mods_dir: &Path) -> Result<IncomingCleanup, String> {
+    clean_incoming(mods_dir).map_err(|e| format!("Could not clean _incoming/: {e}"))
 }
 
 /// Formats a byte count into a human-friendly short string (`420 B`, `14.2 KB`, `12.6 MB`).
@@ -321,7 +301,7 @@ pub fn evaluate_launch_readiness(input: &ReadinessInput<'_>) -> Vec<ReadinessChe
         checks.push(ReadinessCheck {
             id: "proxy",
             title: "version.dll proxy".to_owned(),
-            detail: "Missing next to Fable.exe — place FableExt's version.dll there.".to_owned(),
+            detail: "Missing next to Fable.exe — install FableExt to add it.".to_owned(),
             state: CheckState::Fail,
         });
     } else {
@@ -569,7 +549,8 @@ mod tests {
         assert_eq!(format_bytes(2048), "2.0 KB");
 
         let cleaned = clean_incoming_staging(&mods_dir).unwrap();
-        assert_eq!(cleaned, 1);
+        assert_eq!(cleaned.removed, 1);
+        assert!(cleaned.rescued.is_empty());
         assert!(!mods_dir.join("_incoming/stale").exists());
     }
 

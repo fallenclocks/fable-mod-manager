@@ -14,8 +14,8 @@ Reopening the sample library keeps your edits, installed mods and switches. It n
 
 ## Use your game installation
 
-1. Install FableExt and close the game. Open **fable-mod-manager.exe**.
-2. If prompted, choose the game folder containing **FableExtMods** or the **FableExtMods** folder itself.
+1. Close the game and open **fable-mod-manager.exe**.
+2. If prompted, choose the game folder containing **Fable.exe**. If FableExt is not installed there yet, choose **Install FableExt…** (see below).
 3. Drop a local mod zip or folder into the window. Review the install preview before confirming. Native plugins can execute code on your PC. Only install them from trusted sources.
 4. Use the library switches or preview a saved loadout. Changes apply on the next launch. If MO2 or Vortex manages your installation, keep managing its files there.
 
@@ -24,6 +24,22 @@ To open a specific installation and preview an archive from PowerShell, run
 ```powershell
 .\fable-mod-manager.exe --game-dir "D:\Games\Fable" "D:\Downloads\My Mod.zip"
 ```
+
+## Install or update FableExt
+
+**Install FableExt…** is offered while setup is incomplete. Later, use the button at the bottom of the **Updates** page or the command palette. The window can
+
+- look for a release on GitHub, download it and check it against the checksum published there. A release without a checksum is not installed. GitHub is only contacted when you click a button that says so.
+- install a runtime zip you already have. The app says plainly when that zip was not compared with GitHub.
+- go back to the previous FableExt version.
+
+You see the version, source, size, destination and the files to be replaced before anything is written to the game folder. Mods, settings, saves and loadouts are not replaced. If a step fails, the previous files are put back. If the PC loses power in the middle, open the window again and choose **Put the previous files back**. The rollback copy is in `FableExtMods\_fableext`.
+
+If `version.dll` belongs to another mod, the app asks what to do and keeps a copy. FableExt's fallback `winhttp.dll` is never placed automatically, and a folder that already uses it is not changed.
+
+Close the game first. The app recognises a running game by files Windows has locked (`fablex_core.dll`, `version.dll`, `Fable.exe`). A game started without FableExt can be missed if its program has another name or the folder is write-protected. Files that are in use then make the install fail and roll back.
+
+This has been tested with stand-in files only, not with the real game.
 
 ## Build
 

@@ -540,10 +540,17 @@ impl ModsApp {
             if let Some(ref dir) = mods_dir {
                 self.release_library_files();
                 match mod_insights::clean_incoming_staging(dir) {
-                    Ok(n) => {
+                    Ok(done) => {
+                        let mut msg = format!(
+                            "Cleaned {} stale staging entry/entries from _incoming/.",
+                            done.removed
+                        );
+                        for copy in &done.rescued {
+                            msg.push_str(&format!(" Kept an old mod copy: {}.", copy.display()));
+                        }
                         self.push_toast(
                             false,
-                            format!("Cleaned {n} stale staging entry/entries from _incoming/."),
+                            msg,
                             None,
                         );
                         self.refresh_all();
