@@ -176,7 +176,11 @@ impl ModsApp {
         } else if do_confirm {
             self.active_install_diffs.clear();
             if let Some(plan) = self.active_install_plan.take() {
-                match commit_install(plan, CommitOptions::default()) {
+                let result = commit_install(plan, CommitOptions::default());
+                let warnings = result
+                    .as_ref()
+                    .map_or_else(|_| String::new(), |o| o.warnings().join(" "));
+                match result {
                     Ok(InstallOutcome::Mods(recs)) => {
                         let summary: Vec<String> = recs
                             .iter()
@@ -191,7 +195,11 @@ impl ModsApp {
                         if let Some(ref mods_dir) = self.mods_dir {
                             history::record_event(mods_dir, HistoryKind::Install, joined.clone());
                         }
-                        self.push_toast(false, joined, None);
+                        if warnings.is_empty() {
+                            self.push_toast(false, joined, None);
+                        } else {
+                            self.push_toast(true, format!("{joined}. {warnings}"), None);
+                        }
                     }
                     Ok(InstallOutcome::IdTable {
                         table_version,
@@ -257,19 +265,22 @@ impl ModsApp {
             self.pending_remove = None;
             if let Some(ref mods_dir) = self.mods_dir.clone() {
                 match remove_mod(mods_dir, &mod_id, false) {
-                    Ok(_) => {
-                        history::record_event(
-                            mods_dir,
-                            HistoryKind::Remove,
-                            format!("Removed '{mod_id}' to Recycle Bin"),
-                        );
-                        self.push_toast(
-                            false,
-                            format!(
-                                "Moved '{mod_id}' to the Recycle Bin (settings in _config/{mod_id}.toml kept)."
+                    Ok(removed) => {
+                        let is_warning = removed.warning.is_some();
+                        let (event, toast) = match removed.warning {
+                            Some(warning) => (
+                                format!("Removed '{mod_id}'. {warning}"),
+                                format!("Removed '{mod_id}'. {warning}"),
                             ),
-                            None,
-                        );
+                            None => (
+                                format!("Removed '{mod_id}' to Recycle Bin"),
+                                format!(
+                                    "Moved '{mod_id}' to the Recycle Bin (settings in _config/{mod_id}.toml kept)."
+                                ),
+                            ),
+                        };
+                        history::record_event(mods_dir, HistoryKind::Remove, event);
+                        self.push_toast(is_warning, toast, None);
                         self.refresh_all();
                     }
                     Err(err) => {
