@@ -1,0 +1,1673 @@
+//! Accessibility-tree (`egui_kittest`) UI tests and no-network dependency guard for
+//! `FableExt Mods.exe` (`#287`).
+
+#![cfg(windows)]
+
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use egui_kittest::kittest::{NodeT, Queryable};
+use egui_kittest::Harness;
+use fablex_install::{
+    commit_install, core_dll_path, load_mods_state, prepare_install, ArchiveLimits,
+    CommitOptions,
+};
+use fablex_mods_app::discovery::{DiscoveredInstall, InstallState, Store};
+use fablex_mods_app::ipc::{try_send_paths, IpcServer};
+use fablex_mods_app::launcher::{is_vanilla_bypassed, prepare_launch_mode, LaunchMode};
+use fablex_mods_app::{
+    install_windows_fonts, vanilla_restore, AccentColor, AppPlatform, ModsApp, ThemeMode, UiScale,
+    ViewDensity,
+};
+use tempfile::TempDir;
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipWriter};
+
+#[derive(Debug, Default)]
+struct MockPlatform {
+    next_archive: Option<PathBuf>,
+    next_folder: Option<PathBuf>,
+    discovered: Vec<DiscoveredInstall>,
+    opened_paths: Arc<Mutex<Vec<PathBuf>>>,
+    launches: Arc<Mutex<Vec<(PathBuf, LaunchMode, bool)>>>,
+}
+
+impl AppPlatform for MockPlatform {
+    fn pick_mod_archive(&mut self) -> Option<PathBuf> {
+        self.next_archive.take()
+    }
+
+    fn pick_mod_folder(&mut self) -> Option<PathBuf> {
+        self.next_folder.take()
+    }
+
+    fn open_local_path(&mut self, path: &Path) -> Result<(), String> {
+        self.opened_paths.lock().unwrap().push(path.to_path_buf());
+        Ok(())
+    }
+
+    fn launch_game(
+        &mut self,
+        game_dir: &Path,
+        mode: LaunchMode,
+        use_steam: bool,
+        _extra_args: &[String],
+    ) -> Result<(), String> {
+        prepare_launch_mode(game_dir, mode).map_err(|e| e.to_string())?;
+        self.launches
+            .lock()
+            .unwrap()
+            .push((game_dir.to_path_buf(), mode, use_steam));
+        Ok(())
+    }
+
+    fn discover_installs(&mut self) -> Vec<DiscoveredInstall> {
+        self.discovered.clone()
+    }
+}
+
+fn sample_manifest(mod_id: &str, name: &str, version: &str) -> String {
+    format!(
+        r#"{{
+  "schema_version": 1,
+  "mod_id": "{mod_id}",
+  "name": "{name}",
+  "version": "{version}",
+  "author": "Test Author"
+}}"#
+    )
+}
+
+fn build_mod_zip(path: &Path, mod_id: &str, name: &str, version: &str) {
+    let file = File::create(path).unwrap();
+    let mut zip = ZipWriter::new(file);
+    let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    zip.start_file(format!("{mod_id}/manifest.json"), opts)
+        .unwrap();
+    zip.write_all(sample_manifest(mod_id, name, version).as_bytes())
+        .unwrap();
+    zip.finish().unwrap();
+}
+
+fn make_harness(game_dir: PathBuf, platform: MockPlatform) -> Harness<'static, ModsApp> {
+    let mut app = ModsApp::new(Some(game_dir), Vec::new(), Box::new(platform));
+    app.set_auto_refresh(false);
+    Harness::builder()
+        .with_size(egui::Vec2::new(960.0, 620.0))
+        .with_context_setup(install_windows_fonts)
+        .build_ui_state(|ui, app| app.render(ui), app)
+}
+
+#[test]
+fn mod_list_switch_unmanaged_guard_and_confirm_install_via_accessibility_tree() {
+    let tmp = TempDir::new().unwrap();
+    let game_dir = tmp.path().join("Fable");
+    let mods_dir = game_dir.join("FableExtMods");
+    fs::create_dir_all(&mods_dir).unwrap();
+
+    // 1. Install one managed mod via fablex-install.
+    let alpha_zip = tmp.path().join("alpha.zip");
+    build_mod_zip(&alpha_zip, "mod_alpha", "Alpha Mod", "1.0.0");
+    let plan = prepare_install(&mods_dir, &alpha_zip, &ArchiveLimits::default()).unwrap();
+    commit_install(plan, CommitOptions::default()).unwrap();
+
+    // 2. Place one unmanaged (hand-copied) mod without `.fablex-install.json`.
+    let manual_dir = mods_dir.join("manual_mod");
+    fs::create_dir_all(&manual_dir).unwrap();
+    fs::write(
+        manual_dir.join("manifest.json"),
+        sample_manifest("manual_mod", "Manual Mod", "1.0.0"),
+    )
+    .unwrap();
+
+    // 3. Prepare a second zip to install through the UI confirm flow.
+    let beta_zip = tmp.path().join("beta.zip");
+    build_mod_zip(&beta_zip, "mod_beta", "Beta Mod", "2.0.0");
+
+    let platform = MockPlatform {
+        next_archive: Some(beta_zip),
+        ..Default::default()
+    };
+
+    let mut harness = make_harness(game_dir.clone(), platform);
+    harness.run();
+
+    // Both mods appear in the accessibility tree by name.
+    let alpha_switch = harness.get_by_label("Alpha Mod (mod_alpha)");
+    assert!(!alpha_switch.accesskit_node().is_disabled());
+    let _manual_switch = harness.get_by_label("Manual Mod (manual_mod)");
+
+    // Managed mod's Remove button is enabled; unmanaged mod's Remove button is DISABLED.
+    let alpha_remove = harness.get_by_label("Remove mod_alpha");
+    assert!(!alpha_remove.accesskit_node().is_disabled());
+    let manual_remove = harness.get_by_label("Remove manual_mod");
+    assert!(
+        manual_remove.accesskit_node().is_disabled(),
+        "unmanaged mod without .fablex-install.json must not be removable"
+    );
+
+    // Click Alpha Mod switch -> lists `mod_alpha` in `_config/disabled_mods.toml`.
+    harness.get_by_label("Alpha Mod (mod_alpha)").click();
+    harness.run();
+    let (state, warn) = load_mods_state(&mods_dir);
+    assert!(warn.is_none());
+    assert!(
+        state.off.contains("mod_alpha"),
+        "clicking switch must persist mod_alpha to off list"
+    );
+
+    // Install flow: click "Install mod…" -> Confirm modal opens -> NOT installed yet!
+    harness.get_by_label("Install mod…").click();
+    harness.run();
+    assert!(
+        !mods_dir.join("mod_beta").exists(),
+        "mod_beta must not be installed before clicking Confirm install"
+    );
+    let confirm_btn = harness.get_by_label("Confirm install");
+    assert!(!confirm_btn.accesskit_node().is_disabled());
+
+    // Confirm install -> mod_beta is installed and appears in the list!
+    harness.get_by_label("Confirm install").click();
+    harness.run();
+    assert!(
+        mods_dir.join("mod_beta/manifest.json").is_file(),
+        "mod_beta must be installed after confirming"
+    );
+    let _beta_switch = harness.get_by_label("Beta Mod (mod_beta)");
+}
+
+#[test]
+fn running_game_banner_disables_install_and_remove_while_keeping_switches_enabled() {
+    let tmp = TempDir::new().unwrap();
+    let game_dir = tmp.path().join("Fable");
+    let mods_dir = game_dir.join("FableExtMods");
+    fs::create_dir_all(&mods_dir).unwrap();
+
+    let alpha_zip = tmp.path().join("alpha.zip");
+    build_mod_zip(&alpha_zip, "mod_alpha", "Alpha Mod", "1.0.0");
+    let plan = prepare_install(&mods_dir, &alpha_zip, &ArchiveLimits::default()).unwrap();
+    commit_install(plan, CommitOptions::default()).unwrap();
+
+    // Hold `_bin/fablex_core.dll` without write sharing, as Windows does for a loaded DLL.
+    use std::os::windows::fs::OpenOptionsExt as _;
+    const FILE_SHARE_READ: u32 = 1;
+    let dll = core_dll_path(&mods_dir);
+    fs::create_dir_all(dll.parent().unwrap()).unwrap();
+    fs::write(&dll, b"MZ").unwrap();
+    let _game = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(&dll)
+        .unwrap();
+
+    let mut harness = make_harness(game_dir, MockPlatform::default());
+    harness.run();
+
+    // Banner text is present in the accessibility tree.
+    let _banner = harness.get_by_label_contains("The game is running.");
+
+    // Install and Remove buttons are disabled while the lock is held.
+    assert!(harness
+        .get_by_label("Install mod…")
+        .accesskit_node()
+        .is_disabled());
+    assert!(harness
+        .get_by_label("Install folder…")
+        .accesskit_node()
+        .is_disabled());
+    assert!(harness
+        .get_by_label("Remove mod_alpha")
+        .accesskit_node()
+        .is_disabled());
+
+    // Switches STILL work while the game is running!
+    let switch = harness.get_by_label("Alpha Mod (mod_alpha)");
+    assert!(!switch.accesskit_node().is_disabled());
+    switch.click();
+    harness.run();
+    let (state, _) = load_mods_state(&mods_dir);
+    assert!(state.off.contains("mod_alpha"));
+}
+
+#[test]
+fn no_http_or_tls_dependencies_in_fablex_mods_app() {
+    let output = std::process::Command::new("cargo")
+        .args(["tree", "-p", "fablex-mods-app", "--edges", "normal"])
+        .output()
+        .expect("run cargo tree");
+    assert!(
+        output.status.success(),
+        "cargo tree failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let tree = String::from_utf8_lossy(&output.stdout);
+    let forbidden = [
+        "reqwest",
+        "ureq",
+        "hyper",
+        "rustls",
+        "native-tls",
+        "openssl",
+        "winhttp",
+        "curl",
+        "surf",
+        "isahc",
+        "attohttpc",
+    ];
+    for crate_name in forbidden {
+        let needle = format!("{crate_name} v");
+        assert!(
+            !tree.contains(&needle),
+            "fablex-mods-app must never pull network/HTTP/TLS crate '{crate_name}'"
+        );
+    }
+}
+
+#[test]
+fn vanilla_onboarding_bootstrap_and_play_modded_vanilla_flow() {
+    let tmp = TempDir::new().unwrap();
+    let game_dir = tmp.path().join("FableVanilla");
+    fs::create_dir_all(&game_dir).unwrap();
+    fs::write(game_dir.join("Fable.exe"), b"MZ").unwrap();
+    fs::write(game_dir.join("version.dll"), b"proxy").unwrap();
+
+    let launches = Arc::new(Mutex::new(Vec::new()));
+    let platform = MockPlatform {
+        discovered: vec![DiscoveredInstall {
+            path: game_dir.clone(),
+            store: Store::Steam,
+            state: InstallState::Vanilla,
+        }],
+        launches: Arc::clone(&launches),
+        ..Default::default()
+    };
+
+    let mut app = ModsApp::new(None, Vec::new(), Box::new(platform));
+    app.set_auto_refresh(false);
+    let mut harness = Harness::builder()
+        .with_size(egui::Vec2::new(1024.0, 680.0))
+        .with_context_setup(install_windows_fonts)
+        .build_ui_state(|ui, app| app.render(ui), app);
+    harness.run();
+
+    // Welcome screen surfaces auto-discovered Steam Vanilla install.
+    harness.get_by_label("[Steam]");
+    harness.get_by_label("[Vanilla]");
+    harness
+        .get_by_label(&format!("Open {}", game_dir.display()))
+        .click();
+    harness.run();
+
+    // Vanilla card shown: Play Modded and Install mod are disabled; Play Vanilla works.
+    harness.get_by_label("Vanilla Fable installation detected");
+    assert!(harness
+        .get_by_label("Play Modded")
+        .accesskit_node()
+        .is_disabled());
+    assert!(harness
+        .get_by_label("Install mod…")
+        .accesskit_node()
+        .is_disabled());
+    assert!(!harness
+        .get_by_label("Play Vanilla")
+        .accesskit_node()
+        .is_disabled());
+
+    // One-click bootstrap creates FableExtMods/ layout and enables Play Modded & Install.
+    harness.get_by_label("Set up FableExtMods").click();
+    harness.run();
+    assert!(game_dir.join("FableExtMods/_runtime/logs").is_dir());
+    assert!(!harness
+        .get_by_label("Play Modded")
+        .accesskit_node()
+        .is_disabled());
+    assert!(!harness
+        .get_by_label("Install mod…")
+        .accesskit_node()
+        .is_disabled());
+
+    // Play Vanilla parks version.dll -> version.dll.fmm-disabled and surfaces restore button.
+    harness.get_by_label("Play Vanilla").click();
+    harness.run();
+    assert!(is_vanilla_bypassed(&game_dir));
+    harness.get_by_label_contains("Vanilla bypass is active");
+
+    // Restore version.dll and launch Modded.
+    harness.get_by_label("Restore version.dll").click();
+    harness.run();
+    assert!(!is_vanilla_bypassed(&game_dir));
+
+    harness.get_by_label("Play Modded").click();
+    harness.run();
+    let recorded = launches.lock().unwrap();
+    assert_eq!(recorded.len(), 2);
+    assert_eq!(recorded[0].1, LaunchMode::Vanilla);
+    assert_eq!(recorded[1].1, LaunchMode::Modded);
+}
+
+#[test]
+fn in_app_log_viewer_parses_filters_and_opens_raw_log() {
+    let tmp = TempDir::new().unwrap();
+    let game_dir = tmp.path().join("Fable");
+    let logs_dir = game_dir.join("FableExtMods/_runtime/logs");
+    fs::create_dir_all(&logs_dir).unwrap();
+    let jsonl_path = logs_dir.join("fablex.jsonl");
+    fs::write(
+        &jsonl_path,
+        concat!(
+            r#"{"ts":"10:00:01","level":"info","message":"Runtime initialized"}"#,
+            "\n",
+            r#"{"ts":"10:00:02","level":"warn","mod_id":"mod_beta","message":"Slow script tick"}"#,
+            "\n",
+            r#"{"ts":"10:00:03","level":"error","mod_id":"mod_alpha","code":"FX-E012","message":"Missing init.lua"}"#,
+            "\n"
+        ),
+    )
+    .unwrap();
+
+    let opened = Arc::new(Mutex::new(Vec::new()));
+    let platform = MockPlatform {
+        opened_paths: Arc::clone(&opened),
+        ..Default::default()
+    };
+
+    let mut harness = make_harness(game_dir, platform);
+    harness.run();
+
+    harness.get_by_label("Logs").click();
+    harness.run();
+    harness.get_by_label("Showing 3 of 3 recent entries");
+    harness.get_by_label("Runtime initialized");
+    harness.get_by_label("Missing init.lua");
+
+    // Filter to ERROR level only.
+    harness.get_by_label("ERROR").click();
+    harness.run();
+    harness.get_by_label("Showing 1 of 3 recent entries");
+    assert!(harness.query_by_label("Runtime initialized").is_none());
+    harness.get_by_label("Missing init.lua");
+
+    // Click mod badge to filter by mod_id and open raw log file.
+    harness.get_by_label("mod: mod_alpha").click();
+    harness.run();
+    harness.get_by_label("Mod: mod_alpha");
+    harness.get_by_label("Open raw log").click();
+    harness.run();
+    assert_eq!(opened.lock().unwrap().as_slice(), &[jsonl_path]);
+
+    harness.get_by_label("Close logs").click();
+    harness.run();
+    assert!(harness.query_by_label("Open raw log").is_none());
+}
+
+#[test]
+fn ipc_server_polling_queues_forwarded_archive_into_confirm_modal() {
+    let tmp = TempDir::new().unwrap();
+    let game_dir = tmp.path().join("Fable");
+    let mods_dir = game_dir.join("FableExtMods");
+    fs::create_dir_all(&mods_dir).unwrap();
+
+    let ipc_dir = tmp.path().join("ipc_state");
+    let server = IpcServer::start(ipc_dir.clone()).unwrap();
+
+    let beta_zip = tmp.path().join("beta.zip");
+    build_mod_zip(&beta_zip, "mod_beta", "Beta Mod", "2.0.0");
+
+    let mut app = ModsApp::new(Some(game_dir), Vec::new(), Box::new(MockPlatform::default()));
+    app.set_auto_refresh(false);
+    app.set_ipc_server(server);
+
+    let mut harness = Harness::builder()
+        .with_size(egui::Vec2::new(960.0, 620.0))
+        .with_context_setup(install_windows_fonts)
+        .build_ui_state(|ui, app| app.render(ui), app);
+    harness.run();
+    assert!(harness.query_by_label("Confirm install").is_none());
+
+    // Simulate a second process forwarding `beta.zip` to the running window over IPC.
+    assert!(try_send_paths(&ipc_dir, &[beta_zip]).unwrap());
+    harness.run();
+
+    // Confirm modal opens automatically; confirming installs the mod.
+    harness.get_by_label("Confirm install").click();
+    harness.run();
+    assert!(mods_dir.join("mod_beta/manifest.json").is_file());
+    harness.get_by_label("Beta Mod (mod_beta)");
+}
+
+#[test]
+fn updater_modal_verifies_semver_sha256_manifest_and_applies_backup() {
+    let tmp = TempDir::new().unwrap();
+    let game_dir = tmp.path().join("Fable");
+    fs::create_dir_all(game_dir.join("FableExtMods")).unwrap();
+
+    let pkg_path = tmp.path().join("update.bin");
+    let manifest_path = tmp.path().join("update.sha256");
+    let target_path = tmp.path().join("target.bin");
+    fs::write(&pkg_path, b"abc").unwrap();
+    fs::write(
+        &manifest_path,
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  update.bin\n",
+    )
+    .unwrap();
+    fs::write(&target_path, b"old").unwrap();
+
+    let mut harness = make_harness(game_dir, MockPlatform::default());
+    harness.run();
+
+    harness.get_by_label("Updates").click();
+    harness.run();
+
+    let role = egui::accesskit::Role::TextInput;
+    harness
+        .get_by_role_and_label(role, "Candidate version")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(role, "Candidate version")
+        .type_text("0.2.0");
+    harness.run();
+    harness.get_by_label_contains("Update available");
+
+    harness
+        .get_by_role_and_label(role, "Update package path")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(role, "Update package path")
+        .type_text(&pkg_path.display().to_string());
+    harness.run();
+
+    harness
+        .get_by_role_and_label(role, "Checksum manifest path")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(role, "Checksum manifest path")
+        .type_text(&manifest_path.display().to_string());
+    harness.run();
+
+    harness.get_by_label("Load manifest").click();
+    harness.run();
+    harness.get_by_label("Verify SHA-256").click();
+    harness.run();
+    harness.get_by_label_contains("SHA-256 verified");
+
+    harness
+        .get_by_role_and_label(role, "Target file path")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(role, "Target file path")
+        .type_text(&target_path.display().to_string());
+    harness.run();
+
+    harness.get_by_label("Apply verified update").click();
+    harness.run();
+
+    assert_eq!(fs::read(&target_path).unwrap(), b"abc");
+    assert_eq!(fs::read(target_path.with_extension("bak")).unwrap(), b"old");
+}
+
+#[test]
+fn master_detail_visual_toml_config_editor_saves_and_resets_overrides() {
+    let tmp = TempDir::new().unwrap();
+    let game_dir = tmp.path().join("Fable");
+    let mods_dir = game_dir.join("FableExtMods");
+    let mod_dir = mods_dir.join("mod_cfg");
+    fs::create_dir_all(&mod_dir).unwrap();
+    fs::write(
+        mod_dir.join("manifest.json"),
+        sample_manifest("mod_cfg", "Configurable Mod", "1.0.0"),
+    )
+    .unwrap();
+    fs::write(
+        mod_dir.join("config.defaults.toml"),
+        "# Toggle god mode\ngod_mode = true\npotions = 3\n",
+    )
+    .unwrap();
+
+    let mut harness = make_harness(game_dir, MockPlatform::default());
+    harness.run();
+
+    harness.get_by_label("Inspect mod_cfg").click();
+    harness.run();
+    harness.get_by_label("Settings").click();
+    harness.run();
+
+    // Toggle god_mode off and save.
+    harness.get_by_label("god_mode").click();
+    harness.run();
+    harness.get_by_label("Save settings").click();
+    harness.run();
+
+    let saved = fs::read_to_string(mods_dir.join("_config/mod_cfg.toml")).unwrap();
+    assert!(saved.contains("god_mode = false"), "{saved}");
+
+    // Reset back to default and save.
+    harness.get_by_label("Reset all to defaults").click();
+    harness.run();
+    harness.get_by_label("Save settings").click();
+    harness.run();
+    let reset = fs::read_to_string(mods_dir.join("_config/mod_cfg.toml")).unwrap();
+    assert!(reset.contains("god_mode = true"), "{reset}");
+}
+
+#[test]
+fn per_file_conflict_viewer_hides_restores_and_wins_via_load_order() {
+    let tmp = TempDir::new().unwrap();
+    let game_dir = tmp.path().join("Fable");
+    let mods_dir = game_dir.join("FableExtMods");
+
+    for (id, name, bytes) in [
+        ("mod_a", "Mod A", b"aaa".as_slice()),
+        ("mod_b", "Mod B", b"bbb".as_slice()),
+    ] {
+        let dir = mods_dir.join(id);
+        fs::create_dir_all(dir.join("assets")).unwrap();
+        fs::write(dir.join("manifest.json"), sample_manifest(id, name, "1.0.0")).unwrap();
+        fs::write(dir.join("assets/hero.dds"), bytes).unwrap();
+    }
+
+    let mut harness = make_harness(game_dir, MockPlatform::default());
+    harness.run();
+
+    // mod_b loads after mod_a alphabetically so mod_a is overridden by 1.
+    harness.get_by_label("Overridden by 1").click();
+    harness.run();
+    harness.get_by_label("Overridden by winner: mod_b");
+
+    // Promote mod_a after mod_b in load order so mod_a wins.
+    harness.get_by_label("Win over mod_b").click();
+    harness.run();
+    harness.get_by_label("Winner: mod_a (this mod)");
+    assert_eq!(
+        fablex_install::read_load_order_ids(&mods_dir).unwrap(),
+        vec!["mod_b".to_owned(), "mod_a".to_owned()]
+    );
+
+    // Hide mod_a's conflicting file -> conflict disappears.
+    harness.get_by_label("Hide assets/hero.dds").click();
+    harness.run();
+    harness.get_by_label("No active file conflicts with other enabled mods.");
+
+    // Restore hidden file -> conflict returns.
+    harness.get_by_label("Restore assets/hero.dds").click();
+    harness.run();
+    harness.get_by_label("Winner: mod_a (this mod)");
+}
+
+#[test]
+fn one_click_dependency_resolution_enables_disabled_deps() {
+    let tmp = TempDir::new().unwrap();
+    let game_dir = tmp.path().join("Fable");
+    let mods_dir = game_dir.join("FableExtMods");
+
+    let core_dir = mods_dir.join("core_lib");
+    let child_dir = mods_dir.join("child_mod");
+    fs::create_dir_all(&core_dir).unwrap();
+    fs::create_dir_all(&child_dir).unwrap();
+    fs::write(
+        core_dir.join("manifest.json"),
+        sample_manifest("core_lib", "Core Lib", "1.0.0"),
+    )
+    .unwrap();
+    fs::write(
+        child_dir.join("manifest.json"),
+        r#"{
+  "schema_version": 1,
+  "mod_id": "child_mod",
+  "name": "Child Mod",
+  "version": "1.0.0",
+  "dependencies": { "core_lib": "*" }
+}"#,
+    )
+    .unwrap();
+    fablex_install::set_mod_enabled(&mods_dir, "core_lib", false).unwrap();
+
+    let mut harness = make_harness(game_dir, MockPlatform::default());
+    harness.run();
+
+    harness.get_by_label("Enable deps for child_mod (1)").click();
+    harness.run();
+
+    let (state, _) = load_mods_state(&mods_dir);
+    assert!(!state.off.contains("core_lib"));
+}
+
+#[test]
+fn guided_crash_bisector_wizard_isolates_culprit_and_restores_loadout() {
+    let tmp = TempDir::new().unwrap();
+    let game_dir = tmp.path().join("Fable");
+    let mods_dir = game_dir.join("FableExtMods");
+    for (id, deps) in [
+        ("core_lib", ""),
+        ("good_mod", r#""core_lib": "*""#),
+        ("bad_mod", r#""core_lib": "*""#),
+    ] {
+        let dir = mods_dir.join(id);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("manifest.json"),
+            format!(
+                r#"{{"schema_version":1,"mod_id":"{id}","name":"{id}","version":"1.0.0","dependencies":{{{deps}}}}}"#
+            ),
+        )
+        .unwrap();
+    }
+
+    let mut harness = make_harness(game_dir, MockPlatform::default());
+    harness.run();
+
+    harness.get_by_label("Bisector").click();
+    harness.run();
+    harness.get_by_label("Start Crash Bisector").click();
+    harness.run();
+
+    for _ in 0..8 {
+        if harness
+            .query_by_label_contains("Isolated culprit: bad_mod")
+            .is_some()
+        {
+            break;
+        }
+        let (state, _) = load_mods_state(&mods_dir);
+        let bad_active = !state.off.contains("bad_mod");
+        if bad_active {
+            harness.get_by_label("Crashed / Reproduced").click();
+        } else {
+            harness.get_by_label("Worked (No Crash)").click();
+        }
+        harness.run();
+    }
+
+    harness.get_by_label_contains("Isolated culprit: bad_mod");
+    harness.get_by_label("Disable culprit & restore rest").click();
+    harness.run();
+
+    let (final_state, _) = load_mods_state(&mods_dir);
+    assert!(final_state.off.contains("bad_mod"));
+    assert!(!final_state.off.contains("good_mod"));
+    assert!(!final_state.off.contains("core_lib"));
+}
+
+#[test]
+fn game_update_shield_and_dry_run_update_diff_modal() {
+    let tmp = TempDir::new().unwrap();
+    let game_dir = tmp.path().join("Fable");
+    let mods_dir = game_dir.join("FableExtMods");
+    fs::create_dir_all(&mods_dir).unwrap();
+    fs::write(game_dir.join("Fable.exe"), b"fable-build-1").unwrap();
+
+    // Install managed v1.0.0 mod with config.defaults.toml
+    let v1_zip = tmp.path().join("demo_v1.zip");
+    {
+        let file = File::create(&v1_zip).unwrap();
+        let mut zip = ZipWriter::new(file);
+        let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        zip.start_file("mod_demo/manifest.json", opts).unwrap();
+        zip.write_all(sample_manifest("mod_demo", "Demo Mod", "1.0.0").as_bytes())
+            .unwrap();
+        zip.start_file("mod_demo/config.defaults.toml", opts)
+            .unwrap();
+        zip.write_all(b"speed = 1.0\n").unwrap();
+        zip.finish().unwrap();
+    }
+    let plan = prepare_install(&mods_dir, &v1_zip, &ArchiveLimits::default()).unwrap();
+    commit_install(plan, CommitOptions::default()).unwrap();
+
+    // Build v2.0.0 update zip adding a file and a new config key.
+    let v2_zip = tmp.path().join("demo_v2.zip");
+    {
+        let file = File::create(&v2_zip).unwrap();
+        let mut zip = ZipWriter::new(file);
+        let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        zip.start_file("mod_demo/manifest.json", opts).unwrap();
+        zip.write_all(sample_manifest("mod_demo", "Demo Mod", "2.0.0").as_bytes())
+            .unwrap();
+        zip.start_file("mod_demo/config.defaults.toml", opts)
+            .unwrap();
+        zip.write_all(b"speed = 1.0\nturbo = true\n").unwrap();
+        zip.start_file("mod_demo/scripts/extra.lua", opts).unwrap();
+        zip.write_all(b"-- extra\n").unwrap();
+        zip.finish().unwrap();
+    }
+
+    let platform = MockPlatform {
+        next_archive: Some(v2_zip),
+        ..Default::default()
+    };
+    let mut harness = make_harness(game_dir.clone(), platform);
+    harness.run();
+
+    // Simulate Steam patching Fable.exe -> Game-Update Shield triggers on Refresh.
+    fs::write(game_dir.join("Fable.exe"), b"fable-build-2-patched").unwrap();
+    harness.get_by_label("Refresh").click();
+    harness.run();
+    harness.get_by_label_contains("Fable updated");
+
+    harness.get_by_label("Acknowledge new build").click();
+    harness.run();
+    assert!(harness.query_by_label_contains("Fable updated").is_none());
+
+    // Open v2.0.0 update preview -> verify Dry-run update diff displays new config keys.
+    harness.get_by_label("Install mod…").click();
+    harness.run();
+    harness.get_by_label("Dry-run update diff");
+    harness.get_by_label("New config keys: turbo");
+    harness.get_by_label("Confirm install").click();
+    harness.run();
+    assert!(mods_dir.join("mod_demo/scripts/extra.lua").is_file());
+}
+
+#[test]
+fn p2_tools_hub_cosave_guard_mo2_import_f10_and_support_bundle() {
+    let tmp = TempDir::new().unwrap();
+    let game_dir = tmp.path().join("Fable");
+    let mods_dir = game_dir.join("FableExtMods");
+    for (id, name) in [("mod_alpha", "Alpha Mod"), ("mod_beta", "Beta Mod")] {
+        let dir = mods_dir.join(id);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("manifest.json"), sample_manifest(id, name, "1.0.0")).unwrap();
+    }
+    fablex_install::set_mod_enabled(&mods_dir, "mod_alpha", false).unwrap();
+
+    // Create a co-save referencing mod_alpha.
+    let vault = mods_dir.join("_cosave_vault");
+    fs::create_dir_all(&vault).unwrap();
+    let mut store = fablex_sdk::CoSaveStore::new();
+    store.set_mod_schema_version("mod_alpha", 1).unwrap();
+    store.save_to_file(&vault.join("slot1.fxcs")).unwrap();
+
+    // Create an MO2 modlist.txt enabling mod_beta and disabling mod_alpha with a separator.
+    let modlist = tmp.path().join("modlist.txt");
+    fs::write(&modlist, "-Alpha Mod\n+Beta Mod\n-Gameplay_separator\n").unwrap();
+
+    let mut harness = make_harness(game_dir, MockPlatform::default());
+    harness.run();
+
+    // 1. Save Guard restores mod_alpha.
+    harness.get_by_label("Tools").click();
+    harness.run();
+    harness.get_by_label("1 disabled, 0 missing");
+    harness
+        .get_by_label("Restore save loadout (slot1.fxcs)")
+        .click();
+    harness.run();
+    assert!(!load_mods_state(&mods_dir).0.off.contains("mod_alpha"));
+
+    // 2. MO2 / Vortex Import disables mod_alpha and sets load order.
+    harness.get_by_label("MO2 / Vortex Import").click();
+    harness.run();
+    let role = egui::accesskit::Role::TextInput;
+    harness
+        .get_by_role_and_label(role, "Profile file path")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(role, "Profile file path")
+        .type_text(&modlist.display().to_string());
+    harness.run();
+    harness.get_by_label("Preview import").click();
+    harness.run();
+    harness.get_by_label("Apply profile import").click();
+    harness.run();
+    assert!(load_mods_state(&mods_dir).0.off.contains("mod_alpha"));
+    assert_eq!(
+        fablex_install::read_load_order_ids(&mods_dir).unwrap(),
+        vec!["mod_beta".to_owned(), "mod_alpha".to_owned()]
+    );
+
+    // 3. The F10 page edits the same list as the library switches.
+    harness.get_by_label("Runtime & F10 Bridge").click();
+    harness.run();
+    harness.get_by_label("F10 exclude mod_beta").click();
+    harness.run();
+    let off = load_mods_state(&mods_dir).0.off;
+    assert!(off.contains("mod_alpha") && off.contains("mod_beta"));
+
+    // 4. Support Bundle generates & exports scrubbed bundle.
+    harness.get_by_label("Support Bundle").click();
+    harness.run();
+    harness.get_by_label("Generate support bundle").click();
+    harness.run();
+    harness.get_by_label("Export support bundle").click();
+    harness.run();
+    let bundle_path = mods_dir.join("_runtime/fmm-support-bundle.txt");
+    assert!(bundle_path.is_file());
+    let bundle_text = fs::read_to_string(&bundle_path).unwrap();
+    assert!(bundle_text.contains("Fable Mod Manager Support Bundle"));
+}
+
+#[test]
+fn format_badges_config_quick_jump_favorites_and_personal_notes_persist() {
+    let tmp = TempDir::new().unwrap();
+    let game_dir = tmp.path().join("Fable");
+    let mods_dir = game_dir.join("FableExtMods");
+
+    let lua_dir = mods_dir.join("mod_lua");
+    fs::create_dir_all(lua_dir.join("scripts")).unwrap();
+    fs::write(
+        lua_dir.join("manifest.json"),
+        sample_manifest("mod_lua", "Hero Script", "1.2.0"),
+    )
+    .unwrap();
+    fs::write(lua_dir.join("scripts/init.lua"), "-- hello\n").unwrap();
+    fs::write(
+        lua_dir.join("config.defaults.toml"),
+        "fast_travel = true\n",
+    )
+    .unwrap();
+
+    let assets_dir = mods_dir.join("mod_assets");
+    fs::create_dir_all(assets_dir.join("assets")).unwrap();
+    fs::write(
+        assets_dir.join("manifest.json"),
+        sample_manifest("mod_assets", "HD Textures", "2.0.0"),
+    )
+    .unwrap();
+    fs::write(assets_dir.join("assets/hero.dds"), b"dds").unwrap();
+
+    let mut harness = make_harness(game_dir, MockPlatform::default());
+    harness.run();
+
+    // Live Health Summary Strip & format filter chips appear.
+    harness.get_by_label("Active mods");
+    harness.get_by_label("2 / 2");
+    harness.get_by_label("Lua (1)");
+    harness.get_by_label("Assets (1)");
+    harness.get_by_label("Config (1)");
+
+    // Filter to Assets only -> mod_lua hidden, mod_assets shown.
+    harness.get_by_label("Assets (1)").click();
+    harness.run();
+    assert!(harness.query_by_label("Hero Script (mod_lua)").is_none());
+    harness.get_by_label("HD Textures (mod_assets)");
+    harness.get_by_label("All types").click();
+    harness.run();
+    harness.get_by_label("Hero Script (mod_lua)");
+
+    // Clicking "Config" pill directly on mod card jumps straight into Settings tab.
+    harness.get_by_label("Config").click();
+    harness.run();
+    harness.get_by_label("fast_travel");
+
+    // Star favorite persists and enables Favorites filter.
+    harness.get_by_label("Favorite mod_lua").click();
+    harness.run();
+    harness.get_by_label("Favorites (1)").click();
+    harness.run();
+    assert!(harness.query_by_label("HD Textures (mod_assets)").is_none());
+    harness.get_by_label("Hero Script (mod_lua)");
+    harness.get_by_label("Favorites (1)").click();
+    harness.run();
+
+    // Add a personal note in Inspector Overview and verify persistence to fmm_layout.json.
+    harness.get_by_label("Overview").click();
+    harness.run();
+    let role = egui::accesskit::Role::MultilineTextInput;
+    harness.get_by_role_and_label(role, "Mod notes").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(role, "Mod notes")
+        .type_text("Keep above texture packs");
+    harness.run();
+
+    let saved_layout = fablex_install::load_layout(&mods_dir);
+    assert!(saved_layout.favorites.contains("mod_lua"));
+    assert_eq!(
+        saved_layout.notes.get("mod_lua").map(String::as_str),
+        Some("Keep above texture packs")
+    );
+    harness.get_by_label("Note");
+}
+
+#[test]
+fn clean_vanilla_restore_nuclear_unmount_and_one_click_remount() {
+    let tmp = TempDir::new().unwrap();
+    let game_dir = tmp.path().join("Fable");
+    let mods_dir = game_dir.join("FableExtMods");
+    fs::create_dir_all(&mods_dir).unwrap();
+    fs::write(game_dir.join("Fable.exe"), b"MZ").unwrap();
+    fs::write(game_dir.join("version.dll"), b"proxy").unwrap();
+    fs::create_dir_all(mods_dir.join("_incoming/stale_stage")).unwrap();
+
+    for (id, name) in [("mod_alpha", "Alpha Mod"), ("mod_beta", "Beta Mod")] {
+        let dir = mods_dir.join(id);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("manifest.json"), sample_manifest(id, name, "1.0.0")).unwrap();
+    }
+    fablex_install::save_load_order(
+        &mods_dir,
+        &["mod_beta".to_owned(), "mod_alpha".to_owned()],
+        None,
+        None,
+    )
+    .unwrap();
+
+    let mut harness = make_harness(game_dir.clone(), MockPlatform::default());
+    harness.run();
+
+    // Tools -> Clean Vanilla -> Clean Vanilla Restore -> Confirm modal.
+    harness.get_by_label("Tools").click();
+    harness.run();
+    harness.get_by_label("Clean Vanilla").click();
+    harness.run();
+    harness.get_by_label("Clean Vanilla Restore").click();
+    harness.run();
+    harness.get_by_label("Confirm Clean Vanilla Restore").click();
+    harness.run();
+
+    assert!(is_vanilla_bypassed(&game_dir));
+    assert!(vanilla_restore::is_unmounted(&mods_dir));
+    assert!(fablex_install::read_load_order_ids(&mods_dir).is_none());
+    assert!(!mods_dir.join("_incoming/stale_stage").exists());
+    assert!(mods_dir.join("mod_alpha/manifest.json").is_file());
+
+    // Return to Mods -> prominent Clean Vanilla banner offers one-click Re-mount.
+    harness.get_by_label("Mods").click();
+    harness.run();
+    harness.get_by_label_contains("Clean Vanilla Restore is active");
+    harness.get_by_label("Re-mount modded setup").click();
+    harness.run();
+
+    assert!(!is_vanilla_bypassed(&game_dir));
+    assert!(!vanilla_restore::is_unmounted(&mods_dir));
+    assert_eq!(
+        fablex_install::read_load_order_ids(&mods_dir).unwrap(),
+        vec!["mod_beta".to_owned(), "mod_alpha".to_owned()]
+    );
+}
+
+#[test]
+fn dark_light_theme_toggle_command_palette_and_sidebar_navigation() {
+    let tmp = TempDir::new().unwrap();
+    let game_dir = tmp.path().join("Fable");
+    let mods_dir = game_dir.join("FableExtMods");
+    let alpha_dir = mods_dir.join("mod_alpha");
+    fs::create_dir_all(&alpha_dir).unwrap();
+    fs::write(
+        alpha_dir.join("manifest.json"),
+        sample_manifest("mod_alpha", "Alpha Mod", "1.0.0"),
+    )
+    .unwrap();
+
+    let recorded_themes = Arc::new(Mutex::new(Vec::new()));
+    let themes_sink = Arc::clone(&recorded_themes);
+
+    let mut app = ModsApp::new(Some(game_dir), Vec::new(), Box::new(MockPlatform::default()));
+    app.set_auto_refresh(false);
+    app.set_on_theme_changed(move |mode| {
+        themes_sink.lock().unwrap().push(mode);
+    });
+
+    let mut harness = Harness::builder()
+        .with_size(egui::Vec2::new(1024.0, 680.0))
+        .with_context_setup(install_windows_fonts)
+        .build_ui_state(|ui, app| app.render(ui), app);
+    harness.run();
+
+    // Toggle Dark -> Light -> Dark via sidebar button.
+    assert_eq!(harness.state().theme_mode(), ThemeMode::Dark);
+    harness.get_by_label("Light mode").click();
+    harness.run();
+    assert_eq!(harness.state().theme_mode(), ThemeMode::Light);
+    harness.get_by_label("Dark mode").click();
+    harness.run();
+    assert_eq!(harness.state().theme_mode(), ThemeMode::Dark);
+    assert_eq!(
+        recorded_themes.lock().unwrap().as_slice(),
+        &[ThemeMode::Light, ThemeMode::Dark]
+    );
+
+    // Open Command Palette -> jump to Runtime Logs (full page hides Inspector).
+    harness.get_by_label("Command palette").click();
+    harness.run();
+    let role = egui::accesskit::Role::TextInput;
+    harness
+        .get_by_role_and_label(role, "Command search")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(role, "Command search")
+        .type_text("Logs");
+    harness.run();
+    harness.get_by_label("Go to Runtime Logs").click();
+    harness.run();
+    harness.get_by_label("Close logs");
+    assert!(harness.query_by_label("Alpha Mod (mod_alpha)").is_none());
+
+    // Open Command Palette again -> jump straight back to Alpha Mod.
+    harness.get_by_label("Command palette").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(role, "Command search")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(role, "Command search")
+        .type_text("Alpha");
+    harness.run();
+    harness.get_by_label("Inspect Alpha Mod (mod_alpha)").click();
+    harness.run();
+    harness.get_by_label("Alpha Mod (mod_alpha)");
+
+    // Collapse & expand sidebar cleanly.
+    harness.get_by_label("Toggle sidebar").click();
+    harness.run();
+    harness.get_by_label("Toggle sidebar").click();
+    harness.run();
+}
+
+#[test]
+fn floating_toast_undo_density_toggle_and_preferences_workspace() {
+    let tmp = TempDir::new().unwrap();
+    let game_dir = tmp.path().join("Fable");
+    let mods_dir = game_dir.join("FableExtMods");
+    let alpha_dir = mods_dir.join("mod_alpha");
+    fs::create_dir_all(&alpha_dir).unwrap();
+    fs::write(
+        alpha_dir.join("manifest.json"),
+        sample_manifest("mod_alpha", "Alpha Mod", "1.0.0"),
+    )
+    .unwrap();
+    fs::create_dir_all(mods_dir.join("_incoming/stale_junk")).unwrap();
+    fs::write(mods_dir.join("_incoming/stale_junk/a.tmp"), b"123").unwrap();
+
+    let recorded_density = Arc::new(Mutex::new(Vec::new()));
+    let density_sink = Arc::clone(&recorded_density);
+
+    let mut app = ModsApp::new(Some(game_dir), Vec::new(), Box::new(MockPlatform::default()));
+    app.set_auto_refresh(false);
+    app.set_on_density_changed(move |d| {
+        density_sink.lock().unwrap().push(d);
+    });
+
+    let mut harness = Harness::builder()
+        .with_size(egui::Vec2::new(1024.0, 680.0))
+        .with_context_setup(install_windows_fonts)
+        .build_ui_state(|ui, app| app.render(ui), app);
+    harness.run();
+
+    // Toggle mod OFF -> floating toast with Undo appears -> click Undo restores mod ON!
+    harness.get_by_label("Alpha Mod (mod_alpha)").click();
+    harness.run();
+    assert!(load_mods_state(&mods_dir).0.off.contains("mod_alpha"));
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert!(!load_mods_state(&mods_dir).0.off.contains("mod_alpha"));
+
+    // Toggle density Comfortable -> Compact -> Comfortable.
+    assert_eq!(harness.state().view_density(), ViewDensity::Comfortable);
+    harness.get_by_label("Compact view").click();
+    harness.run();
+    assert_eq!(harness.state().view_density(), ViewDensity::Compact);
+    harness.get_by_label("Comfortable view").click();
+    harness.run();
+    assert_eq!(
+        recorded_density.lock().unwrap().as_slice(),
+        &[ViewDensity::Compact, ViewDensity::Comfortable]
+    );
+
+    // Open Preferences workspace -> clean staging cache & create config backup ZIP.
+    harness.get_by_label("Preferences").click();
+    harness.run();
+    harness.get_by_label("Keyboard Shortcuts");
+    harness.get_by_label("Clean staging cache").click();
+    harness.run();
+    assert!(!mods_dir.join("_incoming/stale_junk").exists());
+
+    harness.get_by_label("Backup configs (.zip)").click();
+    harness.run();
+    let backups: Vec<_> = fs::read_dir(mods_dir.join("_backups"))
+        .unwrap()
+        .flatten()
+        .collect();
+    assert_eq!(backups.len(), 1);
+}
+
+#[test]
+fn mo2_data_and_conflicts_explorer_promotes_winner_and_shows_virtual_tree() {
+    let tmp = TempDir::new().unwrap();
+    let game_dir = tmp.path().join("Fable");
+    let mods_dir = game_dir.join("FableExtMods");
+    for (id, name, bytes) in [
+        ("mod_a", "Mod A", b"aaa".as_slice()),
+        ("mod_b", "Mod B", b"bbb".as_slice()),
+    ] {
+        let dir = mods_dir.join(id);
+        fs::create_dir_all(dir.join("assets")).unwrap();
+        fs::write(dir.join("manifest.json"), sample_manifest(id, name, "1.0.0")).unwrap();
+        fs::write(dir.join("assets/hero.dds"), bytes).unwrap();
+    }
+    fs::create_dir_all(mods_dir.join("mod_a/world")).unwrap();
+    fs::write(mods_dir.join("mod_a/world/guild.dat"), b"world").unwrap();
+
+    let mut harness = make_harness(game_dir, MockPlatform::default());
+    harness.run();
+
+    harness.get_by_label("Data & Conflicts").click();
+    harness.run();
+    harness.get_by_label("Global Conflicts (1)");
+    harness.get_by_label("Winner: mod_b");
+
+    // Promote mod_a directly from Global Conflicts Matrix!
+    harness.get_by_label("Make mod_a win").click();
+    harness.run();
+    harness.get_by_label("Winner: mod_a");
+    assert_eq!(
+        fablex_install::read_load_order_ids(&mods_dir).unwrap(),
+        vec!["mod_b".to_owned(), "mod_a".to_owned()]
+    );
+
+    // Switch to Virtual Data Tree and verify merged files are listed.
+    harness.get_by_label("Virtual Data Tree").click();
+    harness.run();
+    harness.get_by_label("world/guild.dat");
+    harness.get_by_label("assets/hero.dds");
+}
+
+#[test]
+fn safe_disable_guard_and_dependency_auto_sort_work_with_undo() {
+    let tmp = TempDir::new().unwrap();
+    let game_dir = tmp.path().join("Fable");
+    let mods_dir = game_dir.join("FableExtMods");
+
+    let core_dir = mods_dir.join("core_lib");
+    let child_dir = mods_dir.join("child_mod");
+    fs::create_dir_all(&core_dir).unwrap();
+    fs::create_dir_all(&child_dir).unwrap();
+    fs::write(
+        core_dir.join("manifest.json"),
+        sample_manifest("core_lib", "Core Lib", "1.0.0"),
+    )
+    .unwrap();
+    fs::write(
+        child_dir.join("manifest.json"),
+        r#"{
+  "schema_version": 1,
+  "mod_id": "child_mod",
+  "name": "Child Mod",
+  "version": "1.0.0",
+  "dependencies": { "core_lib": "*" }
+}"#,
+    )
+    .unwrap();
+    // Deliberately put child_mod BEFORE core_lib in load order!
+    fablex_install::save_load_order(
+        &mods_dir,
+        &["child_mod".to_owned(), "core_lib".to_owned()],
+        None,
+        None,
+    )
+    .unwrap();
+
+    let mut harness = make_harness(game_dir, MockPlatform::default());
+    harness.run();
+
+    harness.get_by_label("Order warning");
+    harness.get_by_label("Auto-sort").click();
+    harness.run();
+    assert_eq!(
+        fablex_install::read_load_order_ids(&mods_dir).unwrap(),
+        vec!["core_lib".to_owned(), "child_mod".to_owned()]
+    );
+
+    // Clicking core_lib switch triggers Safe Disable Guard because child_mod is active!
+    harness.get_by_label("Core Lib (core_lib)").click();
+    harness.run();
+    harness.get_by_label("Disable with dependents");
+    assert!(!load_mods_state(&mods_dir).0.off.contains("core_lib"));
+
+    // Confirm Disable with dependents -> both switched off, and Undo restores both!
+    harness.get_by_label("Disable with dependents").click();
+    harness.run();
+    let off = load_mods_state(&mods_dir).0.off;
+    assert!(off.contains("core_lib") && off.contains("child_mod"));
+
+    harness.get_by_label("Undo").click();
+    harness.run();
+    let restored = load_mods_state(&mods_dir).0.off;
+    assert!(!restored.contains("core_lib") && !restored.contains("child_mod"));
+}
+
+#[test]
+fn prism_crash_triage_in_logs_and_launch_readiness_popover() {
+    let tmp = TempDir::new().unwrap();
+    let game_dir = tmp.path().join("Fable");
+    let mods_dir = game_dir.join("FableExtMods");
+    let logs_dir = mods_dir.join("_runtime/logs");
+    fs::create_dir_all(&logs_dir).unwrap();
+    fs::write(game_dir.join("Fable.exe"), b"MZ").unwrap();
+    fs::write(game_dir.join("version.dll"), b"proxy").unwrap();
+    for (id, name) in [("mod_alpha", "Alpha Mod"), ("mod_beta", "Beta Mod")] {
+        let dir = mods_dir.join(id);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("manifest.json"), sample_manifest(id, name, "1.0.0")).unwrap();
+    }
+    fs::write(
+        logs_dir.join("fablex.jsonl"),
+        concat!(
+            r#"{"ts":"10:00:01","level":"error","mod_id":"mod_beta","code":"FX-E012","message":"Crash in beta"}"#,
+            "\n"
+        ),
+    )
+    .unwrap();
+
+    let mut harness = make_harness(game_dir, MockPlatform::default());
+    harness.run();
+
+    // Pre-flight Readiness surfaces the runtime error and links straight to Logs!
+    harness.get_by_label("Readiness (1)").click();
+    harness.run();
+    harness.get_by_label("Inspect logs").click();
+    harness.run();
+
+    // Prism-style Crash Triage offers one-click Disable mod_beta!
+    harness.get_by_label_contains("Crash & Error Triage");
+    harness.get_by_label("Disable mod_beta").click();
+    harness.run();
+    assert!(load_mods_state(&mods_dir).0.off.contains("mod_beta"));
+}
+
+#[test]
+fn apple_polish_accent_colors_home_dashboard_and_spotlight_palette() {
+    let tmp = TempDir::new().unwrap();
+    let game_dir = tmp.path().join("Fable");
+    let mods_dir = game_dir.join("FableExtMods");
+    let alpha_dir = mods_dir.join("mod_alpha");
+    fs::create_dir_all(alpha_dir.join("scripts")).unwrap();
+    fs::write(
+        alpha_dir.join("manifest.json"),
+        sample_manifest("mod_alpha", "Alpha Mod", "1.0.0"),
+    )
+    .unwrap();
+    fs::write(alpha_dir.join("scripts/init.lua"), "-- hello\n").unwrap();
+
+    let recorded_accents = Arc::new(Mutex::new(Vec::new()));
+    let accents_sink = Arc::clone(&recorded_accents);
+
+    let mut app = ModsApp::new(Some(game_dir), Vec::new(), Box::new(MockPlatform::default()));
+    app.set_auto_refresh(false);
+    app.set_on_accent_changed(move |accent| {
+        accents_sink.lock().unwrap().push(accent);
+    });
+
+    let mut harness = Harness::builder()
+        .with_size(egui::Vec2::new(1024.0, 680.0))
+        .with_context_setup(install_windows_fonts)
+        .build_ui_state(|ui, app| app.render(ui), app);
+    harness.run();
+
+    // 1. Navigate to Home Dashboard -> verify Hero, Storage Breakdown, Featured Mods, and Browse button.
+    harness.get_by_label("Home").click();
+    harness.run();
+    harness.get_by_label("STORAGE BREAKDOWN");
+    harness.get_by_label("YOUR MODS");
+    harness.get_by_label("Browse Mod Library").click();
+    harness.run();
+    harness.get_by_label("Alpha Mod (mod_alpha)");
+
+    // 2. Open Preferences -> switch Accent Color to Spire Sapphire and verify callback.
+    assert_eq!(harness.state().accent_color(), AccentColor::Emerald);
+    harness.get_by_label("Preferences").click();
+    harness.run();
+    harness.get_by_label("Spire Sapphire").click();
+    harness.run();
+    assert_eq!(harness.state().accent_color(), AccentColor::Sapphire);
+    assert_eq!(
+        recorded_accents.lock().unwrap().as_slice(),
+        &[AccentColor::Sapphire]
+    );
+
+    // 3. Spotlight Command Palette -> toggle Alpha Mod directly from Spotlight!
+    harness.get_by_label("Command palette").click();
+    harness.run();
+    let role = egui::accesskit::Role::TextInput;
+    harness
+        .get_by_role_and_label(role, "Command search")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(role, "Command search")
+        .type_text("Disable Alpha");
+    harness.run();
+    harness.get_by_label("Disable Alpha Mod (mod_alpha)").click();
+    harness.run();
+    assert!(load_mods_state(&mods_dir).0.off.contains("mod_alpha"));
+}
+
+#[test]
+fn power_wave_history_global_config_diff_preview_security_downloads_and_scale() {
+    let tmp = TempDir::new().unwrap();
+    let game_dir = tmp.path().join("Fable");
+    let mods_dir = game_dir.join("FableExtMods");
+
+    // Two mods sharing a JSON patch file + config defaults
+    let mod_a = mods_dir.join("mod_a");
+    let mod_b = mods_dir.join("mod_b");
+    fs::create_dir_all(mod_a.join("patches")).unwrap();
+    fs::create_dir_all(mod_b.join("patches")).unwrap();
+    fs::write(mod_a.join("manifest.json"), sample_manifest("mod_a", "Mod A", "1.0.0")).unwrap();
+    fs::write(mod_b.join("manifest.json"), sample_manifest("mod_b", "Mod B", "1.0.0")).unwrap();
+    fs::write(mod_a.join("patches/shared.json"), "{\n  \"mode\": \"a\"\n}\n").unwrap();
+    fs::write(mod_b.join("patches/shared.json"), "{\n  \"mode\": \"b\"\n}\n").unwrap();
+    fs::write(mod_a.join("config.defaults.toml"), "stamina_cost = 0.75\n").unwrap();
+
+    // Place a downloadable mod zip in FableExtMods/_downloads/
+    let dl_dir = mods_dir.join("_downloads");
+    fs::create_dir_all(&dl_dir).unwrap();
+    build_mod_zip(&dl_dir.join("gamma.zip"), "mod_gamma", "Gamma Mod", "1.0.0");
+
+    let recorded_scales = Arc::new(Mutex::new(Vec::new()));
+    let scales_sink = Arc::clone(&recorded_scales);
+
+    let mut app = ModsApp::new(Some(game_dir), Vec::new(), Box::new(MockPlatform::default()));
+    app.set_auto_refresh(false);
+    app.set_on_scale_changed(move |s| {
+        scales_sink.lock().unwrap().push(s);
+    });
+
+    let mut harness = Harness::builder()
+        .with_size(egui::Vec2::new(1024.0, 680.0))
+        .with_context_setup(install_windows_fonts)
+        .build_ui_state(|ui, app| app.render(ui), app);
+    harness.run();
+
+    // 1. Global Config Search in Spotlight finds `stamina_cost` and jumps to Settings!
+    harness.get_by_label("Command palette").click();
+    harness.run();
+    let role = egui::accesskit::Role::TextInput;
+    harness.get_by_role_and_label(role, "Command search").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(role, "Command search")
+        .type_text("stamina_cost");
+    harness.run();
+    harness
+        .get_by_label_contains("Setting: Mod A › stamina_cost")
+        .click();
+    harness.run();
+    harness.get_by_label("stamina_cost");
+
+    // 2. Read-only File Preview inside Inspector -> Files & Logs
+    harness.get_by_label("Files & Logs").click();
+    harness.run();
+    harness.get_by_label("Preview patches/shared.json").click();
+    harness.run();
+    harness.get_by_label_contains("\"mode\": \"a\"");
+    harness.get_by_label("Close file preview").click();
+    harness.run();
+
+    // 3. Built-in Conflict Diff Viewer in Data & Conflicts
+    harness.get_by_label("Data & Conflicts").click();
+    harness.run();
+    harness
+        .get_by_label("Compare diff (patches/shared.json)")
+        .click();
+    harness.run();
+    harness.get_by_label_contains("added in winner");
+    harness.get_by_label("Close diff viewer").click();
+    harness.run();
+
+    // 4. Change History & Time Machine records toggles
+    harness.get_by_label("Mods").click();
+    harness.run();
+    harness.get_by_label("Mod A (mod_a)").click();
+    harness.run();
+    harness.get_by_label("Tools").click();
+    harness.run();
+    harness.get_by_label("History").click();
+    harness.run();
+    harness.get_by_label("Switched 'mod_a' OFF");
+
+    // 5. Downloads Shelf scans _downloads/ and spots Gamma Mod as New
+    harness.get_by_label("Downloads").click();
+    harness.run();
+    harness.get_by_label("Gamma Mod");
+    harness.get_by_label("Install mod_gamma");
+
+    // 6. Security Auditor records & verifies integrity baseline
+    harness.get_by_label("Security").click();
+    harness.run();
+    harness.get_by_label("Record integrity baseline").click();
+    harness.run();
+    harness.get_by_label("Verify mod integrity").click();
+    harness.run();
+    harness.get_by_label_contains("Integrity verified");
+
+    // 7. UI Scale switcher & ? Shortcuts sheet in Preferences
+    harness.get_by_label("Preferences").click();
+    harness.run();
+    harness.get_by_label("110%").click();
+    harness.run();
+    assert_eq!(harness.state().ui_scale(), UiScale::Comfort110);
+    assert_eq!(
+        recorded_scales.lock().unwrap().as_slice(),
+        &[UiScale::Comfort110]
+    );
+    // Reset to 100% and open shortcuts sheet cleanly
+    harness.get_by_label("100%").click();
+    harness.run();
+    harness.get_by_label("Open ? cheat-sheet").click();
+    harness.run();
+    harness.get_by_label("Close shortcuts").click();
+    harness.run();
+}
+
+#[test]
+fn performance_self_benchmark_runs_and_brand_icon_is_valid() {
+    // 1. Verify embedded official Fable-Ext FX window icon is intact (128x128 RGBA)
+    let icon = fablex_mods_app::app_window_icon();
+    assert_eq!(icon.width, 128);
+    assert_eq!(icon.height, 128);
+    assert_eq!(icon.rgba.len(), 128 * 128 * 4);
+
+    // 2. Build a 2-mod library (1 Lua mod with on_tick hook + 1 tiny patch mod)
+    let tmp = tempfile::tempdir().unwrap();
+    let game_dir = tmp.path().join("FableGame");
+    let mods_dir = game_dir.join("FableExtMods");
+    fs::create_dir_all(mods_dir.join("_config")).unwrap();
+
+    let heavy_dir = mods_dir.join("tick_heavy");
+    fs::create_dir_all(heavy_dir.join("scripts")).unwrap();
+    fs::write(
+        heavy_dir.join("manifest.json"),
+        r#"{
+          "schema_version": 1,
+          "mod_id": "tick_heavy",
+          "name": "Tick Heavy AI",
+          "version": "1.0.0",
+          "tiers": { "scripts": ["scripts/main.lua"] }
+        }"#,
+    )
+    .unwrap();
+    fs::write(
+        heavy_dir.join("scripts/main.lua"),
+        "fablex.on_tick(function() fablex.actors.nearby(15) end)\n",
+    )
+    .unwrap();
+
+    let light_dir = mods_dir.join("tiny_patch");
+    fs::create_dir_all(&light_dir).unwrap();
+    fs::write(
+        light_dir.join("manifest.json"),
+        r#"{
+          "schema_version": 1,
+          "mod_id": "tiny_patch",
+          "name": "Tiny Patch",
+          "version": "1.0.0"
+        }"#,
+    )
+    .unwrap();
+
+    let mut app = ModsApp::new(Some(game_dir), Vec::new(), Box::new(MockPlatform::default()));
+    app.set_auto_refresh(false);
+    let mut harness = Harness::builder()
+        .with_size(egui::Vec2::new(1024.0, 680.0))
+        .with_context_setup(install_windows_fonts)
+        .build_ui_state(|ui, app| app.render(ui), app);
+    harness.run();
+
+    // Open Performance Benchmark straight from Home Dashboard
+    harness.get_by_label("Home").click();
+    harness.run();
+    harness.get_by_label("Performance Benchmark").click();
+    harness.run();
+
+    // Verify self-benchmark ran and surfaced measured timings + hot-tick hook
+    harness.get_by_label("Performance Self-Benchmark & Expected Game Impact");
+    harness.get_by_label("MEASURED LOCAL STARTUP PIPELINE");
+    harness.get_by_label_contains("1 tick hook(s)");
+
+    // Re-run benchmark explicitly and verify completion toast
+    harness.get_by_label("Run Self-Benchmark").click();
+    harness.run();
+    harness.get_by_label("Completed local performance self-benchmark.");
+    harness.get_by_label("Dismiss").click();
+    harness.run();
+
+    // Disable heavy mod directly from the Performance tab and confirm live recalculation
+    harness.get_by_label("Disable tick_heavy").click();
+    harness.run();
+    harness.get_by_label("Enable tick_heavy");
+}
+
+#[test]
+fn github_auto_updater_checks_downloads_verifies_swaps_and_relaunches() {
+    use fablex_mods_app::updater::{
+        sha256_file_hex, RemoteRelease, UpdateBackend, UpdateCheckOutcome, Version,
+    };
+
+    let tmp = tempfile::tempdir().unwrap();
+    let app_dir = tmp.path().join("install");
+    fs::create_dir_all(&app_dir).unwrap();
+    let fake_exe = app_dir.join("fable-mod-manager.exe");
+    fs::write(&fake_exe, b"OLD_BINARY_0_1_0").unwrap();
+
+    // Build a real portable release ZIP matching scripts/package.ps1
+    let release_zip = tmp.path().join("fable-mod-manager-v0.2.0-win64.zip");
+    fablex_install::write_zip_entries(
+        &release_zip,
+        &[("fable-mod-manager.exe".to_owned(), b"NEW_BINARY_0_2_0".to_vec())],
+    )
+    .unwrap();
+    let expected_sha = sha256_file_hex(&release_zip).unwrap();
+    let relaunched = Arc::new(Mutex::new(Vec::<PathBuf>::new()));
+
+    struct MockUpdateBackend {
+        zip_path: PathBuf,
+        expected_sha: String,
+        relaunched: Arc<Mutex<Vec<PathBuf>>>,
+    }
+
+    impl UpdateBackend for MockUpdateBackend {
+        fn repo_slug(&self) -> &str {
+            "fallenclocks/fable-mod-manager"
+        }
+
+        fn check_latest(&self, current: Version) -> Result<UpdateCheckOutcome, String> {
+            let next = Version::parse("0.2.0").unwrap();
+            assert!(next.is_newer_than(current));
+            Ok(UpdateCheckOutcome::UpdateAvailable(RemoteRelease {
+                tag_name: "v0.2.0".to_owned(),
+                version: next,
+                title: "Fable Mod Manager 0.2.0".to_owned(),
+                body: "Adds FM icon and Performance Benchmark.".to_owned(),
+                html_url: "https://github.com/fallenclocks/fable-mod-manager/releases/tag/v0.2.0"
+                    .to_owned(),
+                asset_name: "fable-mod-manager-v0.2.0-win64.zip".to_owned(),
+                asset_download_url:
+                    "https://github.com/fallenclocks/fable-mod-manager/releases/download/v0.2.0/fable-mod-manager-v0.2.0-win64.zip"
+                        .to_owned(),
+                asset_size_bytes: 12_345,
+                sha256_download_url: Some(
+                    "https://github.com/fallenclocks/fable-mod-manager/releases/download/v0.2.0/fable-mod-manager-v0.2.0-win64.zip.sha256"
+                        .to_owned(),
+                ),
+                published_at: Some("2026-12-20T20:00:00Z".to_owned()),
+            }))
+        }
+
+        fn download_release(
+            &self,
+            _release: &RemoteRelease,
+            staging_dir: &Path,
+        ) -> Result<(PathBuf, String), String> {
+            let dest = staging_dir.join("fable-mod-manager-v0.2.0-win64.zip");
+            fs::copy(&self.zip_path, &dest).map_err(|e| e.to_string())?;
+            Ok((dest, self.expected_sha.clone()))
+        }
+
+        fn relaunch_exe(&self, exe_path: &Path) -> Result<(), String> {
+            self.relaunched.lock().unwrap().push(exe_path.to_path_buf());
+            Ok(())
+        }
+    }
+
+    let auto_pref_events = Arc::new(Mutex::new(Vec::<bool>::new()));
+    let auto_pref_sink = Arc::clone(&auto_pref_events);
+
+    let mut app = ModsApp::new(None, Vec::new(), Box::new(MockPlatform::default()));
+    app.set_auto_refresh(false);
+    app.set_auto_check_updates(true);
+    app.set_update_target_exe(fake_exe.clone());
+    app.set_update_backend(Arc::new(MockUpdateBackend {
+        zip_path: release_zip,
+        expected_sha,
+        relaunched: Arc::clone(&relaunched),
+    }));
+    app.set_on_auto_update_changed(move |enabled| {
+        auto_pref_sink.lock().unwrap().push(enabled);
+    });
+
+    let mut harness = Harness::builder()
+        .with_size(egui::Vec2::new(1024.0, 680.0))
+        .with_context_setup(install_windows_fonts)
+        .build_ui_state(|ui, app| app.render(ui), app);
+
+    // Startup background check completes and surfaces the header "Update v0.2.0" pill!
+    for _ in 0..40 {
+        harness.step();
+        if harness.query_by_label("Update v0.2.0").is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    harness.get_by_label("Update v0.2.0").click();
+    harness.run();
+
+    // Verify GitHub repo badge + release title + Download, Verify & Install button
+    harness.get_by_label("github.com/fallenclocks/fable-mod-manager");
+    harness.get_by_label("Fable Mod Manager 0.2.0");
+    harness
+        .get_by_label("Download, Verify & Install v0.2.0")
+        .click();
+
+    for _ in 0..40 {
+        harness.step();
+        if harness.query_by_label("Restart & Launch v0.2.0").is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+
+    // Confirm atomic swap wrote the verified binary and preserved the .old rollback copy
+    assert_eq!(fs::read(&fake_exe).unwrap(), b"NEW_BINARY_0_2_0");
+    let old_bak = app_dir.join("fable-mod-manager.exe.old");
+    assert_eq!(fs::read(&old_bak).unwrap(), b"OLD_BINARY_0_1_0");
+
+    // Click Restart & Launch and confirm backend relaunch hook was invoked
+    harness.get_by_label("Restart & Launch v0.2.0").click();
+    harness.step();
+    assert_eq!(relaunched.lock().unwrap().as_slice(), &[fake_exe]);
+
+    // Toggle startup auto-check off and confirm preference callback fires
+    harness
+        .get_by_label("Check automatically on startup")
+        .click();
+    harness.step();
+    assert_eq!(auto_pref_events.lock().unwrap().as_slice(), &[false]);
+}

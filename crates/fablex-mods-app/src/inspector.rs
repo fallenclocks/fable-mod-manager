@@ -1,0 +1,1473 @@
+//! Right-hand Master-Detail Tabbed Inspector (`Overview`, `Settings`, `Conflicts`, `Files & Logs`)
+//! for the currently selected mod in [`crate::app::ModsApp`].
+
+use egui::{vec2, Color32, CornerRadius, Margin, RichText, ScrollArea, Sense, Stroke, Ui};
+use fablex_cli::codes;
+use fablex_install::{
+    enable_with_dependencies, inspect_mod_dependencies, save_layout, LoadOrderPin, LoadOrderRule,
+    ModListEntry,
+};
+
+use crate::app::{primary_format_tag, render_state_line, render_trust_badge, ModsApp};
+use crate::config_editor::{self, ConfigValue};
+use crate::conflicts;
+use crate::diff_view;
+use crate::history::{self, HistoryKind};
+use crate::log_viewer::LogLevel;
+use crate::mod_insights::format_bytes;
+use crate::theme::{self, Icon, Palette};
+
+/// Active tab inside the right-hand Master-Detail Mod Inspector.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum InspectorTab {
+    Overview,
+    Settings,
+    Conflicts,
+    FilesLogs,
+}
+
+impl ModsApp {
+    pub(crate) fn select_mod(&mut self, mod_id: String, tab: Option<InspectorTab>) {
+        let changed = self.selected_mod_id.as_deref() != Some(mod_id.as_str());
+        self.selected_mod_id = Some(mod_id);
+        if let Some(t) = tab {
+            self.inspector_tab = t;
+        }
+        if changed {
+            self.config_search_query.clear();
+            self.reload_selected_mod_config();
+        }
+    }
+
+    pub(crate) fn reload_selected_mod_config(&mut self) {
+        self.selected_mod_config = None;
+        self.config_dirty = false;
+        let (Some(mods_dir), Some(mod_id)) =
+            (self.mods_dir.as_deref(), self.selected_mod_id.as_deref())
+        else {
+            return;
+        };
+        let Some(entry) = self
+            .report
+            .as_ref()
+            .and_then(|r| r.mods.iter().find(|m| m.mod_id == mod_id))
+        else {
+            return;
+        };
+        if let Ok(Some(doc)) = config_editor::load_mod_config(mods_dir, mod_id, &entry.path) {
+            self.selected_mod_config = Some(doc);
+        }
+    }
+
+    pub(crate) fn render_inspector_panel(&mut self, ui: &mut Ui, p: &Palette) {
+        let Some(selected_id) = self.selected_mod_id.clone() else {
+            ui.centered_and_justified(|ui| {
+                ui.label(
+                    RichText::new(
+                        "Select a mod to inspect its overview, settings, conflicts, and files.",
+                    )
+                    .color(p.text_muted),
+                );
+            });
+            return;
+        };
+        let Some(entry) = self
+            .report
+            .as_ref()
+            .and_then(|r| r.mods.iter().find(|m| m.mod_id == selected_id))
+            .cloned()
+        else {
+            ui.weak("Selected mod is no longer installed.");
+            return;
+        };
+
+        let conflict_count = self
+            .conflict_report
+            .per_mod
+            .get(&selected_id)
+            .map_or(0, |s| s.conflicts.len());
+        let is_fav = self.mod_layout.favorites.contains(&selected_id);
+        let tags_owned = self
+            .mod_formats
+            .get(&selected_id)
+            .cloned()
+            .unwrap_or_default();
+        let primary_tag = primary_format_tag(&tags_owned);
+        let mut fav_clicked = false;
+        let mut toggle_enabled_clicked = false;
+
+        // Elevated Apple HIG Inspector Hero Header
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            let (emblem_rect, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
+            theme::draw_mod_emblem(
+                ui.painter(),
+                emblem_rect,
+                p,
+                primary_tag,
+                !entry.player_off,
+            );
+            ui.add_space(4.0);
+            ui.vertical(|ui| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(&entry.name)
+                            .size(17.5)
+                            .strong()
+                            .color(p.text_primary),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if theme::quiet_icon_button(
+                            ui,
+                            p,
+                            if is_fav { Icon::StarFilled } else { Icon::Star },
+                            26.0,
+                            "Toggle favorite",
+                            if is_fav {
+                                "Remove from favorites"
+                            } else {
+                                "Pin as favorite"
+                            },
+                            is_fav,
+                            false,
+                            true,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            fav_clicked = true;
+                        }
+                    });
+                });
+                let mut meta_parts: Vec<String> = Vec::new();
+                if let Some(ref author) = entry.author {
+                    if !author.trim().is_empty() {
+                        meta_parts.push(author.clone());
+                    }
+                }
+                if !entry.version.is_empty() {
+                    meta_parts.push(format!("v{}", entry.version));
+                }
+                meta_parts.push(entry.mod_id.clone());
+                ui.label(
+                    RichText::new(meta_parts.join("  ·  "))
+                        .size(11.5)
+                        .color(p.text_muted),
+                );
+            });
+        });
+
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            let (status_lbl, status_fg, status_bg) = if entry.player_off {
+                ("○ Mod disabled", p.text_secondary, p.bg_input)
+            } else {
+                ("● Mod active", p.accent_highlight, p.accent_soft)
+            };
+            if ui
+                .add(
+                    egui::Button::new(RichText::new(status_lbl).size(11.5).strong().color(status_fg))
+                        .fill(status_bg)
+                        .stroke(Stroke::NONE)
+                        .corner_radius(CornerRadius::same(11)),
+                )
+                .on_hover_text("Click to switch this mod on or off")
+                .clicked()
+            {
+                toggle_enabled_clicked = true;
+            }
+            render_trust_badge(ui, p, entry.trust_level);
+        });
+
+        if fav_clicked {
+            self.toggle_favorite(&selected_id);
+        }
+        if toggle_enabled_clicked {
+            self.request_mod_toggle(selected_id.clone(), entry.player_off);
+        }
+        ui.add_space(8.0);
+
+        // macOS-style Segmented Control Tab Bar
+        egui::Frame::new()
+            .fill(p.bg_input)
+            .stroke(Stroke::NONE)
+            .corner_radius(CornerRadius::same(9))
+            .inner_margin(Margin::same(3))
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.x = 3.0;
+                ui.spacing_mut().button_padding = egui::vec2(7.0, 4.0);
+                ui.horizontal(|ui| {
+                    let tabs: [(InspectorTab, String); 4] = [
+                        (InspectorTab::Overview, "Overview".to_owned()),
+                        (InspectorTab::Settings, "Settings".to_owned()),
+                        (
+                            InspectorTab::Conflicts,
+                            if conflict_count > 0 {
+                                format!("Conflicts ({conflict_count})")
+                            } else {
+                                "Conflicts".to_owned()
+                            },
+                        ),
+                        (InspectorTab::FilesLogs, "Files & Logs".to_owned()),
+                    ];
+                    for (tab, label) in tabs {
+                        let active = self.inspector_tab == tab;
+                        let fill = if active {
+                            if p.is_dark {
+                                p.bg_card_hover
+                            } else {
+                                p.bg_card
+                            }
+                        } else {
+                            Color32::TRANSPARENT
+                        };
+                        let stroke = if active {
+                            Stroke::new(1.0, p.border_subtle)
+                        } else {
+                            Stroke::NONE
+                        };
+                        let text_col = if active {
+                            p.text_primary
+                        } else {
+                            p.text_secondary
+                        };
+                        let btn = egui::Button::new(
+                            RichText::new(label).size(12.0).strong().color(text_col),
+                        )
+                        .fill(fill)
+                        .stroke(stroke)
+                        .corner_radius(CornerRadius::same(7));
+                        if ui.add(btn).clicked() {
+                            self.inspector_tab = tab;
+                            if tab == InspectorTab::Settings
+                                && self
+                                    .selected_mod_config
+                                    .as_ref()
+                                    .is_none_or(|c| c.mod_id != selected_id)
+                            {
+                                self.reload_selected_mod_config();
+                            } else if tab == InspectorTab::FilesLogs {
+                                self.refresh_logs();
+                            }
+                        }
+                    }
+                });
+            });
+
+        ui.add_space(8.0);
+
+        match self.inspector_tab {
+            InspectorTab::Overview => self.render_inspector_overview(ui, p, &entry),
+            InspectorTab::Settings => self.render_inspector_settings(ui, p, &entry),
+            InspectorTab::Conflicts => self.render_inspector_conflicts(ui, p, &entry),
+            InspectorTab::FilesLogs => self.render_inspector_files_logs(ui, p, &entry),
+        }
+    }
+
+    fn render_inspector_overview(&mut self, ui: &mut Ui, p: &Palette, entry: &ModListEntry) {
+        let mut enable_deps_clicked = false;
+        let mut open_folder_clicked = false;
+        let mut jump_to_logs = false;
+        let mut jump_to_mod: Option<String> = None;
+        let mut auto_sort_clicked = false;
+        let mut category_change: Option<Option<String>> = None;
+        let mut note_updated: Option<String> = None;
+        let mut pin_change: Option<Option<LoadOrderPin>> = None;
+        let mut add_after_rule: Option<String> = None;
+        let mut remove_after_rule: Option<String> = None;
+
+        let deps = self
+            .mods_dir
+            .as_deref()
+            .map(|d| inspect_mod_dependencies(d, &entry.mod_id))
+            .unwrap_or_default();
+        let requires_list = self
+            .dependency_graph
+            .requires
+            .get(&entry.mod_id)
+            .cloned()
+            .unwrap_or_default();
+        let required_by_list = self
+            .dependency_graph
+            .required_by
+            .get(&entry.mod_id)
+            .cloned()
+            .unwrap_or_default();
+        let late_deps = self
+            .out_of_order_mods
+            .get(&entry.mod_id)
+            .cloned()
+            .unwrap_or_default();
+        let disk_bytes = self
+            .storage_summary
+            .per_mod_bytes
+            .get(&entry.mod_id)
+            .copied();
+        let installed_ids: std::collections::BTreeSet<String> = self
+            .report
+            .as_ref()
+            .map(|r| r.mods.iter().map(|m| m.mod_id.clone()).collect())
+            .unwrap_or_default();
+
+        let format_summary: Option<String> = self
+            .mod_formats
+            .get(&entry.mod_id)
+            .filter(|tags| !tags.is_empty())
+            .map(|tags| {
+                tags.iter()
+                    .map(|t| t.label())
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            });
+        let mut note_text = self
+            .mod_layout
+            .notes
+            .get(&entry.mod_id)
+            .cloned()
+            .unwrap_or_default();
+
+        ScrollArea::vertical()
+            .id_salt("inspector_overview")
+            .show(ui, |ui| {
+                // Status & metadata card
+                theme::card_frame(p, false, 11)
+                    .inner_margin(Margin::same(13))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        if entry.state != fablex_install::ModLoadState::On {
+                            render_state_line(ui, p, entry);
+                            if entry.description.is_some() {
+                                ui.add_space(6.0);
+                            }
+                        }
+                        if let Some(ref desc) = entry.description {
+                            ui.label(RichText::new(desc).color(p.text_primary));
+                        }
+                        ui.add_space(8.0);
+                        ui.separator();
+                        ui.add_space(4.0);
+                        if let Some(ref author) = entry.author {
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new("Author").size(12.0).color(p.text_muted));
+                                ui.label(
+                                    RichText::new(author).size(12.5).color(p.text_secondary),
+                                );
+                            });
+                        }
+                        if let Some(ref fmt_line) = format_summary {
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new("Format").size(12.0).color(p.text_muted));
+                                ui.label(
+                                    RichText::new(fmt_line)
+                                        .size(12.0)
+                                        .strong()
+                                        .color(p.accent_highlight),
+                                );
+                            });
+                        }
+                        if let Some(bytes) = disk_bytes {
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new("Size").size(12.0).color(p.text_muted));
+                                ui.label(
+                                    RichText::new(format_bytes(bytes))
+                                        .size(12.0)
+                                        .color(p.text_secondary),
+                                );
+                            });
+                        }
+                        if let Some(ref marker) = entry.install_marker {
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new("Source").size(12.0).color(p.text_muted));
+                                ui.label(
+                                    RichText::new(&marker.archive_name)
+                                        .size(12.5)
+                                        .color(p.text_secondary),
+                                );
+                            });
+                        } else {
+                            ui.add_space(2.0);
+                            egui::Frame::new()
+                                .fill(p.gold_soft)
+                                .stroke(Stroke::new(1.0, p.gold.linear_multiply(0.35)))
+                                .corner_radius(CornerRadius::same(6))
+                                .inner_margin(Margin::same(8))
+                                .show(ui, |ui| {
+                                    ui.label(
+                                        RichText::new(
+                                            "External / manual install (no .fablex-install.json). Switches work here; manage files in the original manager.",
+                                        )
+                                        .size(12.0)
+                                        .color(p.gold),
+                                    );
+                                });
+                        }
+                    });
+
+                // Out-of-order dependency warning (BG3MM / LOOT style)
+                if !late_deps.is_empty() {
+                    ui.add_space(8.0);
+                    egui::Frame::new()
+                        .fill(p.gold_soft)
+                        .stroke(Stroke::new(1.0, p.gold.linear_multiply(0.55)))
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::same(10))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.colored_label(
+                                p.gold,
+                                RichText::new(format!(
+                                    "Load order warning: loads before required {}",
+                                    late_deps.join(", ")
+                                ))
+                                .strong(),
+                            );
+                            ui.add_space(4.0);
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        RichText::new("Auto-sort load order")
+                                            .strong()
+                                            .color(Color32::WHITE),
+                                    )
+                                    .fill(p.accent),
+                                )
+                                .clicked()
+                            {
+                                auto_sort_clicked = true;
+                            }
+                        });
+                }
+
+                // Dependency relationships card (Requires / Required by with clickable jump chips)
+                if !requires_list.is_empty() || !required_by_list.is_empty() {
+                    ui.add_space(8.0);
+                    theme::card_frame(p, false, 11)
+                        .inner_margin(Margin::same(12))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(
+                                RichText::new("Dependency Relationships")
+                                    .size(12.0)
+                                    .strong()
+                                    .color(p.text_secondary),
+                            );
+                            if !requires_list.is_empty() {
+                                ui.add_space(4.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(
+                                        RichText::new("Requires:").size(11.5).color(p.text_muted),
+                                    );
+                                    for dep_id in &requires_list {
+                                        let installed = installed_ids.contains(dep_id);
+                                        if installed {
+                                            if ui
+                                                .small_button(dep_id)
+                                                .on_hover_text("Jump to required mod")
+                                                .clicked()
+                                            {
+                                                jump_to_mod = Some(dep_id.clone());
+                                            }
+                                        } else {
+                                            theme::badge_pill(
+                                                ui,
+                                                &format!("{dep_id} (missing)"),
+                                                p.coral,
+                                                p.coral_soft,
+                                            );
+                                        }
+                                    }
+                                });
+                            }
+                            if !required_by_list.is_empty() {
+                                ui.add_space(4.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(
+                                        RichText::new("Required by:")
+                                            .size(11.5)
+                                            .color(p.text_muted),
+                                    );
+                                    for child_id in &required_by_list {
+                                        if ui
+                                            .small_button(child_id)
+                                            .on_hover_text("Jump to dependent mod")
+                                            .clicked()
+                                        {
+                                            jump_to_mod = Some(child_id.clone());
+                                        }
+                                    }
+                                });
+                            }
+                        });
+                }
+
+                // Personal Notes card (persisted in fmm_layout.json)
+                ui.add_space(8.0);
+                theme::card_frame(p, false, 11)
+                    .inner_margin(Margin::same(12))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        let lbl = ui.label(
+                            RichText::new("Mod notes")
+                                .size(12.0)
+                                .strong()
+                                .color(p.text_secondary),
+                        );
+                        ui.add_space(4.0);
+                        let resp = ui
+                            .add(
+                                egui::TextEdit::multiline(&mut note_text)
+                                    .desired_rows(2)
+                                    .desired_width(f32::INFINITY)
+                                    .hint_text("Add personal notes or load-order reminders…"),
+                            )
+                            .labelled_by(lbl.id);
+                        if resp.changed() {
+                            note_updated = Some(note_text.clone());
+                        }
+                    });
+
+                // Load-Order Pinning & Custom Ordering Rules card (honored by Auto-Sort)
+                let cur_pin = self.mod_layout.pinned_positions.get(&entry.mod_id).copied();
+                let my_rules: Vec<String> = self
+                    .mod_layout
+                    .after_rules
+                    .iter()
+                    .filter(|r| r.mod_id == entry.mod_id)
+                    .map(|r| r.after_mod_id.clone())
+                    .collect();
+                let other_mods: Vec<String> = installed_ids
+                    .iter()
+                    .filter(|id| *id != &entry.mod_id && !my_rules.contains(*id))
+                    .cloned()
+                    .collect();
+                ui.add_space(8.0);
+                theme::card_frame(p, false, 11)
+                    .inner_margin(Margin::same(12))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(
+                            RichText::new("Load-Order Rules & Pinning")
+                                .size(12.0)
+                                .strong()
+                                .color(p.text_secondary),
+                        );
+                        ui.add_space(5.0);
+                        ui.horizontal_wrapped(|ui| {
+                            for (pin_opt, label) in [
+                                (Some(LoadOrderPin::Top), "Pin Top"),
+                                (Some(LoadOrderPin::Bottom), "Pin Bottom"),
+                                (None, "Unpinned"),
+                            ] {
+                                let active = cur_pin == pin_opt;
+                                if ui
+                                    .add(
+                                        egui::Button::new(
+                                            RichText::new(label)
+                                                .size(11.5)
+                                                .strong()
+                                                .color(if active {
+                                                    p.accent_highlight
+                                                } else {
+                                                    p.text_secondary
+                                                }),
+                                        )
+                                        .fill(if active {
+                                            p.accent_soft
+                                        } else {
+                                            p.bg_input
+                                        })
+                                        .stroke(Stroke::NONE)
+                                        .corner_radius(CornerRadius::same(8)),
+                                    )
+                                    .clicked()
+                                {
+                                    pin_change = Some(pin_opt);
+                                }
+                            }
+                        });
+                        if !other_mods.is_empty() {
+                            ui.add_space(5.0);
+                            ui.menu_button("Add 'Load after…' rule ▾", |ui| {
+                                for target in &other_mods {
+                                    if ui.button(format!("Load after {target}")).clicked() {
+                                        add_after_rule = Some(target.clone());
+                                        ui.close();
+                                    }
+                                }
+                            });
+                        }
+                        if !my_rules.is_empty() {
+                            ui.add_space(4.0);
+                            ui.horizontal_wrapped(|ui| {
+                                for after_id in &my_rules {
+                                    if ui
+                                        .small_button(format!("After {after_id} ×"))
+                                        .on_hover_text("Remove custom load-order rule")
+                                        .clicked()
+                                    {
+                                        remove_after_rule = Some(after_id.clone());
+                                    }
+                                }
+                            });
+                        }
+                    });
+
+                // Category assignment dropdown when separators are configured
+                if !self.mod_layout.separators.is_empty() {
+                    ui.add_space(8.0);
+                    let current_cat = self.mod_layout.mod_categories.get(&entry.mod_id).cloned();
+                    let current_title = current_cat
+                        .as_deref()
+                        .and_then(|id| {
+                            self.mod_layout
+                                .separators
+                                .iter()
+                                .find(|s| s.id == id)
+                                .map(|s| s.title.as_str())
+                        })
+                        .unwrap_or("Uncategorized");
+
+                    egui::ComboBox::from_label("Category")
+                        .selected_text(current_title)
+                        .show_ui(ui, |ui| {
+                            if ui
+                                .selectable_label(current_cat.is_none(), "Uncategorized")
+                                .clicked()
+                            {
+                                category_change = Some(None);
+                            }
+                            for sep in &self.mod_layout.separators {
+                                if ui
+                                    .selectable_label(
+                                        current_cat.as_deref() == Some(sep.id.as_str()),
+                                        &sep.title,
+                                    )
+                                    .clicked()
+                                {
+                                    category_change = Some(Some(sep.id.clone()));
+                                }
+                            }
+                        });
+                }
+
+                // Dependencies card with one-click resolution
+                if !deps.is_satisfied() {
+                    ui.add_space(8.0);
+                    egui::Frame::new()
+                        .fill(p.bg_card)
+                        .stroke(Stroke::new(1.0, p.gold.linear_multiply(0.5)))
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::same(10))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(
+                                RichText::new("Required Dependencies")
+                                    .strong()
+                                    .color(p.text_primary),
+                            );
+                            ui.add_space(4.0);
+                            if !deps.disabled_deps.is_empty() {
+                                ui.colored_label(
+                                    p.gold,
+                                    format!("Disabled: {}", deps.disabled_deps.join(", ")),
+                                );
+                                ui.add_space(4.0);
+                                if ui
+                                    .add(
+                                        egui::Button::new(
+                                            RichText::new(format!(
+                                                "Enable required dependencies ({})",
+                                                deps.disabled_deps.len()
+                                            ))
+                                            .strong()
+                                            .color(Color32::WHITE),
+                                        )
+                                        .fill(p.accent),
+                                    )
+                                    .clicked()
+                                {
+                                    enable_deps_clicked = true;
+                                }
+                            }
+                            if !deps.missing_deps.is_empty() {
+                                ui.colored_label(
+                                    p.coral,
+                                    format!("Not installed: {}", deps.missing_deps.join(", ")),
+                                );
+                            }
+                        });
+                }
+
+                // Diagnostics
+                if !entry.diagnostics.is_empty() {
+                    ui.add_space(8.0);
+                    ui.label(
+                        RichText::new("Diagnostics")
+                            .size(12.5)
+                            .strong()
+                            .color(p.text_secondary),
+                    );
+                    ui.add_space(4.0);
+                    for d in &entry.diagnostics {
+                        let title = codes::lookup(&d.code).map_or("", |h| h.title);
+                        let color = match d.severity.as_str() {
+                            "error" => p.coral,
+                            "warning" => p.gold,
+                            _ => p.accent_highlight,
+                        };
+                        egui::Frame::new()
+                            .fill(p.bg_card)
+                            .stroke(Stroke::new(1.0, color.linear_multiply(0.45)))
+                            .corner_radius(CornerRadius::same(8))
+                            .inner_margin(Margin::same(10))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.colored_label(
+                                    color,
+                                    RichText::new(if title.is_empty() {
+                                        d.code.clone()
+                                    } else {
+                                        format!("{}: {title}", d.code)
+                                    })
+                                    .strong(),
+                                );
+                                ui.label(&d.summary);
+                                if !d.how_to_fix.is_empty() {
+                                    ui.label(
+                                        RichText::new(format!("Fix: {}", d.how_to_fix))
+                                            .size(12.0)
+                                            .color(p.text_muted),
+                                    );
+                                }
+                            });
+                        ui.add_space(4.0);
+                    }
+                }
+
+                ui.add_space(10.0);
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("Open mod folder").clicked() {
+                        open_folder_clicked = true;
+                    }
+                    if ui.button("Inspect mod logs").clicked() {
+                        jump_to_logs = true;
+                    }
+                });
+            });
+
+        if auto_sort_clicked {
+            self.auto_sort_load_order();
+        }
+        if let Some(target_id) = jump_to_mod {
+            self.select_mod(target_id, Some(InspectorTab::Overview));
+        }
+
+        if let Some(updated) = note_updated {
+            if updated.trim().is_empty() {
+                self.mod_layout.notes.remove(&entry.mod_id);
+            } else {
+                self.mod_layout.notes.insert(entry.mod_id.clone(), updated);
+            }
+            if let Some(ref mods_dir) = self.mods_dir {
+                let _ = save_layout(mods_dir, &self.mod_layout);
+            }
+        }
+
+        if let Some(new_cat) = category_change {
+            match new_cat {
+                Some(cat_id) => {
+                    self.mod_layout
+                        .mod_categories
+                        .insert(entry.mod_id.clone(), cat_id);
+                }
+                None => {
+                    self.mod_layout.mod_categories.remove(&entry.mod_id);
+                }
+            }
+            if let Some(ref mods_dir) = self.mods_dir {
+                let _ = save_layout(mods_dir, &self.mod_layout);
+            }
+        }
+
+        if let Some(new_pin) = pin_change {
+            match new_pin {
+                Some(pin) => {
+                    self.mod_layout
+                        .pinned_positions
+                        .insert(entry.mod_id.clone(), pin);
+                }
+                None => {
+                    self.mod_layout.pinned_positions.remove(&entry.mod_id);
+                }
+            }
+            if let Some(ref mods_dir) = self.mods_dir {
+                let _ = save_layout(mods_dir, &self.mod_layout);
+            }
+        }
+        if let Some(after_id) = add_after_rule {
+            let exists = self
+                .mod_layout
+                .after_rules
+                .iter()
+                .any(|r| r.mod_id == entry.mod_id && r.after_mod_id == after_id);
+            if !exists {
+                self.mod_layout.after_rules.push(LoadOrderRule {
+                    mod_id: entry.mod_id.clone(),
+                    after_mod_id: after_id,
+                });
+                if let Some(ref mods_dir) = self.mods_dir {
+                    let _ = save_layout(mods_dir, &self.mod_layout);
+                }
+            }
+        }
+        if let Some(after_id) = remove_after_rule {
+            self.mod_layout
+                .after_rules
+                .retain(|r| !(r.mod_id == entry.mod_id && r.after_mod_id == after_id));
+            if let Some(ref mods_dir) = self.mods_dir {
+                let _ = save_layout(mods_dir, &self.mod_layout);
+            }
+        }
+
+        if enable_deps_clicked {
+            if let Some(ref mods_dir) = self.mods_dir {
+                match enable_with_dependencies(mods_dir, &entry.mod_id) {
+                    Ok(enabled) => {
+                        self.push_toast(
+                            false,
+                            format!(
+                                "Enabled required dependencies: {} (applies on next game start).",
+                                enabled.join(", ")
+                            ),
+                            None,
+                        );
+                        self.refresh_all();
+                    }
+                    Err(err) => {
+                        self.push_toast(true, err.to_string(), None);
+                    }
+                }
+            }
+        }
+
+        if open_folder_clicked {
+            if let Err(err) = self.platform.open_local_path(&entry.path) {
+                self.push_toast(true, err, None);
+            }
+        }
+
+        if jump_to_logs {
+            self.inspector_tab = InspectorTab::FilesLogs;
+            self.refresh_logs();
+        }
+    }
+
+    fn render_inspector_settings(&mut self, ui: &mut Ui, p: &Palette, entry: &ModListEntry) {
+        if self
+            .selected_mod_config
+            .as_ref()
+            .is_none_or(|c| c.mod_id != entry.mod_id)
+        {
+            self.reload_selected_mod_config();
+        }
+
+        let Some(ref mut doc) = self.selected_mod_config else {
+            theme::card_frame(p, false, 11)
+                .inner_margin(Margin::same(14))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(
+                        RichText::new("No configurable settings")
+                            .strong()
+                            .color(p.text_secondary),
+                    );
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(
+                            "This mod does not ship a config.defaults.toml file. If it stores custom files, open its mod folder from Overview.",
+                        )
+                        .size(12.5)
+                        .color(p.text_muted),
+                    );
+                });
+            return;
+        };
+
+        let mut do_save = false;
+        let mut do_reset_all = false;
+        let mut open_override = false;
+        let mut any_changed = false;
+
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                RichText::new(format!("_config/{}.toml", doc.mod_id))
+                    .size(11.5)
+                    .monospace()
+                    .color(p.text_muted),
+            );
+            if self.config_dirty {
+                theme::badge_pill(ui, "Unsaved changes", p.gold, p.gold_soft);
+            }
+        });
+
+        let show_search = doc.fields.len() >= 5;
+        if show_search {
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.config_search_query)
+                        .desired_width((ui.available_width() - 48.0).max(120.0))
+                        .hint_text("Filter settings…"),
+                );
+                if !self.config_search_query.is_empty() && ui.small_button("Clear").clicked() {
+                    self.config_search_query.clear();
+                }
+            });
+        }
+        ui.add_space(6.0);
+
+        let needle = self.config_search_query.trim().to_ascii_lowercase();
+        let total_fields = doc.fields.len();
+
+        // Partition indices into contiguous section groups for Apple Settings-style grouped lists
+        let mut groups: Vec<(Option<String>, Vec<usize>)> = Vec::new();
+        for (idx, field) in doc.fields.iter().enumerate() {
+            if !needle.is_empty() {
+                let qk = field.qualified_key().to_ascii_lowercase();
+                let desc_match = field
+                    .description
+                    .as_deref()
+                    .is_some_and(|d| d.to_ascii_lowercase().contains(&needle));
+                if !qk.contains(&needle) && !desc_match {
+                    continue;
+                }
+            }
+            if let Some(last) = groups.last_mut() {
+                if last.0 == field.section {
+                    last.1.push(idx);
+                    continue;
+                }
+            }
+            groups.push((field.section.clone(), vec![idx]));
+        }
+
+        ScrollArea::vertical()
+            .id_salt("inspector_settings")
+            .max_height((ui.available_height() - 48.0).max(120.0))
+            .show(ui, |ui| {
+                if groups.is_empty() && total_fields > 0 {
+                    ui.label(
+                        RichText::new("No settings match your filter.")
+                            .size(12.5)
+                            .color(p.text_muted),
+                    );
+                }
+                for (sec_opt, indices) in groups {
+                    if let Some(ref sec) = sec_opt {
+                        ui.add_space(2.0);
+                        ui.label(
+                            RichText::new(sec.to_ascii_uppercase())
+                                .size(10.5)
+                                .strong()
+                                .color(p.text_muted),
+                        );
+                        ui.add_space(4.0);
+                    }
+
+                    theme::card_frame(p, false, 11)
+                        .inner_margin(Margin::symmetric(12, 8))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            for (row_pos, field_idx) in indices.iter().enumerate() {
+                                if row_pos > 0 {
+                                    ui.add_space(5.0);
+                                    let (div_r, _) = ui.allocate_exact_size(
+                                        vec2(ui.available_width(), 1.0),
+                                        Sense::hover(),
+                                    );
+                                    ui.painter().rect_filled(div_r, 0.0, p.border_subtle);
+                                    ui.add_space(5.0);
+                                }
+                                let field = &mut doc.fields[*field_idx];
+                                let overridden = field.is_overridden();
+                                let qkey = field.qualified_key();
+                                ui.horizontal_wrapped(|ui| {
+                                    if overridden {
+                                        let (dot, _) =
+                                            ui.allocate_exact_size(vec2(6.0, 6.0), Sense::hover());
+                                        ui.painter().circle_filled(dot.center(), 3.0, p.accent);
+                                    }
+                                    match &mut field.current_value {
+                                        ConfigValue::Bool(b) => {
+                                            if theme::labeled_pill_toggle(ui, p, b, &qkey).changed()
+                                            {
+                                                any_changed = true;
+                                            }
+                                        }
+                                        ConfigValue::Int(n) => {
+                                            let lbl = ui.label(RichText::new(&qkey).strong());
+                                            if ui
+                                                .add(egui::DragValue::new(n))
+                                                .labelled_by(lbl.id)
+                                                .changed()
+                                            {
+                                                any_changed = true;
+                                            }
+                                        }
+                                        ConfigValue::Float(f) => {
+                                            let lbl = ui.label(RichText::new(&qkey).strong());
+                                            if ui
+                                                .add(egui::DragValue::new(f).speed(0.1))
+                                                .labelled_by(lbl.id)
+                                                .changed()
+                                            {
+                                                any_changed = true;
+                                            }
+                                        }
+                                        ConfigValue::Text(s) => {
+                                            let lbl = ui.label(RichText::new(&qkey).strong());
+                                            if ui
+                                                .add(
+                                                    egui::TextEdit::singleline(s)
+                                                        .desired_width(155.0),
+                                                )
+                                                .labelled_by(lbl.id)
+                                                .changed()
+                                            {
+                                                any_changed = true;
+                                            }
+                                        }
+                                    }
+                                    if overridden
+                                        && ui
+                                            .small_button(format!("Reset {}", field.key))
+                                            .clicked()
+                                    {
+                                        field.current_value = field.default_value.clone();
+                                        any_changed = true;
+                                    }
+                                });
+                                if let Some(ref desc) = field.description {
+                                    ui.add_space(2.0);
+                                    ui.label(RichText::new(desc).size(11.5).color(p.text_muted));
+                                }
+                            }
+                        });
+                    ui.add_space(8.0);
+                }
+            });
+
+        ui.add_space(8.0);
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add(
+                    egui::Button::new(RichText::new("Save settings").strong().color(Color32::WHITE))
+                        .fill(p.accent)
+                        .stroke(Stroke::NONE)
+                        .corner_radius(CornerRadius::same(8)),
+                )
+                .clicked()
+            {
+                do_save = true;
+            }
+            if ui
+                .add_enabled(
+                    doc.has_overrides(),
+                    egui::Button::new("Reset all to defaults"),
+                )
+                .clicked()
+            {
+                do_reset_all = true;
+            }
+            if doc.override_path.is_file() && ui.button("Open override TOML").clicked() {
+                open_override = true;
+            }
+        });
+
+        if any_changed {
+            self.config_dirty = true;
+        }
+        if do_reset_all {
+            if let Some(ref mut doc) = self.selected_mod_config {
+                doc.reset_all_to_defaults();
+                self.config_dirty = true;
+            }
+        }
+        if do_save {
+            if let Some(ref doc) = self.selected_mod_config {
+                match config_editor::save_mod_config(doc) {
+                    Ok(()) => {
+                        self.config_dirty = false;
+                        if let Some(ref mods_dir) = self.mods_dir {
+                            history::record_event(
+                                mods_dir,
+                                HistoryKind::ConfigSave,
+                                format!("Saved settings for '{}'", doc.mod_id),
+                            );
+                        }
+                        let msg = format!(
+                            "Saved settings to _config/{}.toml (applies on next game start).",
+                            doc.mod_id
+                        );
+                        self.push_toast(false, msg, None);
+                        self.refresh_all();
+                    }
+                    Err(err) => {
+                        self.push_toast(true, format!("Could not save settings: {err}"), None);
+                    }
+                }
+            }
+        }
+        if open_override {
+            if let Some(ref doc) = self.selected_mod_config {
+                if let Err(err) = self.platform.open_local_path(&doc.override_path) {
+                    self.push_toast(true, err, None);
+                }
+            }
+        }
+    }
+
+    fn render_inspector_conflicts(&mut self, ui: &mut Ui, p: &Palette, entry: &ModListEntry) {
+        let summary = self
+            .conflict_report
+            .per_mod
+            .get(&entry.mod_id)
+            .cloned()
+            .unwrap_or_default();
+
+        let game_running = self.is_game_running();
+        let mut hide_rel: Option<String> = None;
+        let mut restore_rel: Option<String> = None;
+        let mut move_after_winner: Option<String> = None;
+        let mut compare_req: Option<(String, String, String)> = None;
+
+        ScrollArea::vertical()
+            .id_salt("inspector_conflicts")
+            .show(ui, |ui| {
+                if summary.conflicts.is_empty() {
+                    theme::card_frame(p, false, 11)
+                        .inner_margin(Margin::same(13))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.colored_label(
+                                p.accent_highlight,
+                                "No active file conflicts with other enabled mods.",
+                            );
+                        });
+                } else {
+                    ui.horizontal_wrapped(|ui| {
+                        if !summary.overrides_mods.is_empty() {
+                            theme::badge_pill(
+                                ui,
+                                &format!("Overrides {} mod(s)", summary.overrides_mods.len()),
+                                p.accent_highlight,
+                                p.accent_soft,
+                            );
+                        }
+                        if !summary.overridden_by_mods.is_empty() {
+                            theme::badge_pill(
+                                ui,
+                                &format!(
+                                    "Overridden by {} mod(s)",
+                                    summary.overridden_by_mods.len()
+                                ),
+                                p.gold,
+                                p.gold_soft,
+                            );
+                        }
+                    });
+                    ui.add_space(6.0);
+
+                    for c in &summary.conflicts {
+                        let is_winner = c.winner == entry.mod_id;
+                        theme::card_frame(p, false, 11)
+                            .stroke(Stroke::new(
+                                1.0,
+                                if is_winner {
+                                    p.accent.linear_multiply(0.5)
+                                } else {
+                                    p.gold.linear_multiply(0.5)
+                                },
+                            ))
+                            .inner_margin(Margin::same(11))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.label(
+                                    RichText::new(&c.rel_path)
+                                        .monospace()
+                                        .color(p.text_primary),
+                                );
+                                if is_winner {
+                                    ui.colored_label(
+                                        p.accent_highlight,
+                                        format!("Winner: {} (this mod)", c.winner),
+                                    );
+                                } else {
+                                    ui.colored_label(
+                                        p.gold,
+                                        format!("Overridden by winner: {}", c.winner),
+                                    );
+                                }
+                                ui.label(
+                                    RichText::new(format!(
+                                        "Order: {}",
+                                        c.participants.join(" -> ")
+                                    ))
+                                    .size(11.5)
+                                    .color(p.text_muted),
+                                );
+                                ui.add_space(4.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    if ui
+                                        .add_enabled(
+                                            !game_running,
+                                            egui::Button::new(format!("Hide {}", c.rel_path)),
+                                        )
+                                        .on_hover_text(
+                                            "Renames to .fmm-hidden without deleting the file",
+                                        )
+                                        .clicked()
+                                    {
+                                        hide_rel = Some(c.rel_path.clone());
+                                    }
+                                    if !is_winner
+                                        && ui
+                                            .add(
+                                                egui::Button::new(
+                                                    RichText::new(format!(
+                                                        "Win over {}",
+                                                        c.winner
+                                                    ))
+                                                    .color(Color32::WHITE),
+                                                )
+                                                .fill(p.accent),
+                                            )
+                                            .on_hover_text(
+                                                "Moves this mod after the current winner in load order",
+                                            )
+                                            .clicked()
+                                    {
+                                        move_after_winner = Some(c.winner.clone());
+                                    }
+                                    if let Some(other_id) =
+                                        c.participants.iter().find(|id| **id != entry.mod_id)
+                                    {
+                                        let (left_id, right_id) = if is_winner {
+                                            (other_id.clone(), entry.mod_id.clone())
+                                        } else {
+                                            (entry.mod_id.clone(), c.winner.clone())
+                                        };
+                                        if ui
+                                            .small_button(format!("Compare {}", c.rel_path))
+                                            .on_hover_text("Open built-in side-by-side line diff")
+                                            .clicked()
+                                        {
+                                            compare_req =
+                                                Some((c.rel_path.clone(), left_id, right_id));
+                                        }
+                                    }
+                                });
+                            });
+                        ui.add_space(5.0);
+                    }
+                }
+
+                let hidden_files: Vec<_> = summary.files.iter().filter(|f| f.hidden).collect();
+                if !hidden_files.is_empty() {
+                    ui.add_space(6.0);
+                    ui.separator();
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(format!("Hidden files ({})", hidden_files.len()))
+                            .strong()
+                            .color(p.text_secondary),
+                    );
+                    for f in hidden_files {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new(&f.rel_path).monospace().color(p.text_muted));
+                            if ui
+                                .add_enabled(
+                                    !game_running,
+                                    egui::Button::new(format!("Restore {}", f.rel_path)),
+                                )
+                                .clicked()
+                            {
+                                restore_rel = Some(f.rel_path.clone());
+                            }
+                        });
+                    }
+                }
+            });
+
+        if let Some(rel) = hide_rel {
+            match conflicts::hide_mod_file(&entry.path, &rel) {
+                Ok(_) => {
+                    self.push_toast(
+                        false,
+                        format!("Hidden '{rel}' in {} (.fmm-hidden).", entry.mod_id),
+                        None,
+                    );
+                    self.refresh_all();
+                }
+                Err(err) => {
+                    self.push_toast(true, format!("Could not hide file: {err}"), None);
+                }
+            }
+        }
+        if let Some(rel) = restore_rel {
+            match conflicts::restore_mod_file(&entry.path, &rel) {
+                Ok(_) => {
+                    self.push_toast(
+                        false,
+                        format!("Restored '{rel}' in {}.", entry.mod_id),
+                        None,
+                    );
+                    self.refresh_all();
+                }
+                Err(err) => {
+                    self.push_toast(true, format!("Could not restore file: {err}"), None);
+                }
+            }
+        }
+        if let Some(winner) = move_after_winner {
+            self.move_mod_after(&entry.mod_id, &winner);
+        }
+        if let Some((rel_path, left_id, right_id)) = compare_req {
+            self.open_conflict_diff(&rel_path, &left_id, &right_id);
+        }
+    }
+
+    fn render_inspector_files_logs(&mut self, ui: &mut Ui, p: &Palette, entry: &ModListEntry) {
+        let files = self
+            .conflict_report
+            .per_mod
+            .get(&entry.mod_id)
+            .map(|s| s.files.clone())
+            .unwrap_or_default();
+
+        let mod_logs: Vec<_> = self
+            .log_entries
+            .iter()
+            .filter(|e| e.mod_id.as_deref() == Some(entry.mod_id.as_str()))
+            .cloned()
+            .collect();
+
+        let mut do_refresh_logs = false;
+        let mut preview_rel: Option<String> = None;
+        ScrollArea::vertical()
+            .id_salt("inspector_files_logs")
+            .show(ui, |ui| {
+                theme::card_frame(p, false, 11)
+                    .inner_margin(Margin::same(12))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(
+                            RichText::new(format!("Mod files ({})", files.len()))
+                                .strong()
+                                .color(p.text_primary),
+                        );
+                        ui.add_space(4.0);
+                        if files.is_empty() {
+                            ui.label(
+                                RichText::new("No content files found (manifest only).")
+                                    .color(p.text_muted),
+                            );
+                        } else {
+                            for f in files.iter().take(60) {
+                                ui.horizontal_wrapped(|ui| {
+                                    let tag = if f.hidden { " [hidden]" } else { "" };
+                                    ui.label(
+                                        RichText::new(format!("{}{tag}", f.rel_path))
+                                            .size(12.0)
+                                            .monospace()
+                                            .color(if f.hidden {
+                                                p.text_muted
+                                            } else {
+                                                p.text_primary
+                                            }),
+                                    );
+                                    ui.label(
+                                        RichText::new(format_bytes(f.size_bytes))
+                                            .size(11.0)
+                                            .color(p.text_muted),
+                                    );
+                                    if !f.hidden
+                                        && diff_view::is_previewable_text_ext(&f.rel_path)
+                                        && ui
+                                            .small_button(format!("Preview {}", f.rel_path))
+                                            .on_hover_text("Open read-only file preview")
+                                            .clicked()
+                                    {
+                                        preview_rel = Some(f.rel_path.clone());
+                                    }
+                                });
+                            }
+                            if files.len() > 60 {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "… and {} more file(s)",
+                                        files.len() - 60
+                                    ))
+                                    .color(p.text_muted),
+                                );
+                            }
+                        }
+                    });
+
+                ui.add_space(8.0);
+                theme::card_frame(p, false, 11)
+                    .inner_margin(Margin::same(12))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(format!("Recent logs ({})", mod_logs.len()))
+                                    .strong()
+                                    .color(p.text_primary),
+                            );
+                            if ui.small_button("Refresh mod logs").clicked() {
+                                do_refresh_logs = true;
+                            }
+                        });
+                        ui.add_space(4.0);
+                        if mod_logs.is_empty() {
+                            ui.label(
+                                RichText::new(
+                                    "No recent runtime log entries reference this mod.",
+                                )
+                                .size(12.0)
+                                .color(p.text_muted),
+                            );
+                        } else {
+                            for log in mod_logs.iter().rev().take(25) {
+                                let color = match log.level {
+                                    LogLevel::Error => p.coral,
+                                    LogLevel::Warn => p.gold,
+                                    LogLevel::Info => p.accent_highlight,
+                                    LogLevel::Debug => p.text_muted,
+                                };
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.colored_label(
+                                        color,
+                                        RichText::new(format!("[{}]", log.level.label()))
+                                            .size(11.5)
+                                            .monospace(),
+                                    );
+                                    ui.label(RichText::new(&log.message).size(12.5));
+                                });
+                            }
+                        }
+                    });
+            });
+        if do_refresh_logs {
+            self.refresh_logs();
+        }
+        if let Some(rel) = preview_rel {
+            let full = entry.path.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
+            match diff_view::read_text_preview(&entry.mod_id, &rel, &full) {
+                Ok(prev) => self.active_file_preview = Some(prev),
+                Err(err) => self.push_toast(true, err, None),
+            }
+        }
+    }
+}

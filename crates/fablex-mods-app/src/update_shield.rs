@@ -1,0 +1,161 @@
+//! Game-Update Shield: tracks `Fable.exe` SHA-256 across launches and alerts the player calmly
+//! when a game patch changes the executable before an address-library ID table refresh.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::config_editor::atomic_write_text;
+use crate::discovery::GAME_EXES;
+use crate::updater::sha256_file_hex;
+
+const HASH_RECORD_REL: &str = "_runtime/fmm-game-hash.json";
+
+/// Saved baseline hash of the *Fable* executable.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GameHashRecord {
+    /// Executable filename (e.g. `Fable.exe`).
+    pub exe_name: String,
+    /// Lowercase SHA-256 hex digest of the executable.
+    pub sha256: String,
+    /// File length in bytes.
+    pub size_bytes: u64,
+}
+
+/// Result of checking `Fable.exe` against the previously recorded baseline.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GameUpdateStatus {
+    /// No `Fable.exe` is present in this directory (for example sample library).
+    NoExecutable,
+    /// First scan recorded the current `Fable.exe` hash as the baseline.
+    BaselineRecorded {
+        /// Recorded SHA-256 digest.
+        sha256: String,
+    },
+    /// Current `Fable.exe` matches the recorded baseline.
+    Unchanged {
+        /// Matching SHA-256 digest.
+        sha256: String,
+    },
+    /// `Fable.exe` changed since the last recorded baseline (game patched/updated).
+    GameUpdated {
+        /// Executable filename.
+        exe_name: String,
+        /// Previously recorded SHA-256 digest.
+        previous_sha256: String,
+        /// Newly observed SHA-256 digest.
+        current_sha256: String,
+    },
+}
+
+/// Path to `FableExtMods/_runtime/fmm-game-hash.json`.
+#[must_use]
+pub fn hash_record_path(mods_dir: &Path) -> PathBuf {
+    mods_dir.join(HASH_RECORD_REL)
+}
+
+/// Inspects `game_dir` for `Fable.exe` and compares its SHA-256 against the baseline stored under
+/// `mods_dir/_runtime/fmm-game-hash.json`.
+pub fn check_game_update(game_dir: &Path, mods_dir: &Path) -> io::Result<GameUpdateStatus> {
+    let Some((exe_name, exe_path)) = find_game_exe(game_dir) else {
+        return Ok(GameUpdateStatus::NoExecutable);
+    };
+    let meta = fs::metadata(&exe_path)?;
+    let current_sha256 = sha256_file_hex(&exe_path)?;
+    let record_path = hash_record_path(mods_dir);
+
+    if let Ok(raw) = fs::read_to_string(&record_path) {
+        if let Ok(prev) = serde_json::from_str::<GameHashRecord>(&raw) {
+            if prev.sha256.eq_ignore_ascii_case(&current_sha256) {
+                return Ok(GameUpdateStatus::Unchanged {
+                    sha256: current_sha256,
+                });
+            }
+            return Ok(GameUpdateStatus::GameUpdated {
+                exe_name,
+                previous_sha256: prev.sha256,
+                current_sha256,
+            });
+        }
+    }
+
+    let baseline = GameHashRecord {
+        exe_name,
+        sha256: current_sha256.clone(),
+        size_bytes: meta.len(),
+    };
+    write_record(&record_path, &baseline)?;
+    Ok(GameUpdateStatus::BaselineRecorded {
+        sha256: current_sha256,
+    })
+}
+
+/// Updates the stored `Fable.exe` baseline to the current executable after the player refreshes
+/// their ID table or acknowledges the game update.
+pub fn acknowledge_game_update(game_dir: &Path, mods_dir: &Path) -> io::Result<Option<GameHashRecord>> {
+    let Some((exe_name, exe_path)) = find_game_exe(game_dir) else {
+        return Ok(None);
+    };
+    let meta = fs::metadata(&exe_path)?;
+    let sha256 = sha256_file_hex(&exe_path)?;
+    let record = GameHashRecord {
+        exe_name,
+        sha256,
+        size_bytes: meta.len(),
+    };
+    write_record(&hash_record_path(mods_dir), &record)?;
+    Ok(Some(record))
+}
+
+fn find_game_exe(game_dir: &Path) -> Option<(String, PathBuf)> {
+    for exe in GAME_EXES {
+        let p = game_dir.join(exe);
+        if p.is_file() {
+            return Some(((*exe).to_owned(), p));
+        }
+    }
+    None
+}
+
+fn write_record(path: &Path, record: &GameHashRecord) -> io::Result<()> {
+    let json = serde_json::to_string_pretty(record).map_err(io::Error::other)?;
+    atomic_write_text(path, &format!("{json}\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    #[test]
+    fn records_baseline_detects_exe_change_and_acknowledges_update() {
+        let tmp = TempDir::new().unwrap();
+        let game_dir = tmp.path().join("Fable");
+        let mods_dir = game_dir.join("FableExtMods");
+        fs::create_dir_all(&mods_dir).unwrap();
+        fs::write(game_dir.join("Fable.exe"), b"build-1").unwrap();
+
+        assert!(matches!(
+            check_game_update(&game_dir, &mods_dir).unwrap(),
+            GameUpdateStatus::BaselineRecorded { .. }
+        ));
+        assert!(matches!(
+            check_game_update(&game_dir, &mods_dir).unwrap(),
+            GameUpdateStatus::Unchanged { .. }
+        ));
+
+        fs::write(game_dir.join("Fable.exe"), b"build-2-patched").unwrap();
+        assert!(matches!(
+            check_game_update(&game_dir, &mods_dir).unwrap(),
+            GameUpdateStatus::GameUpdated { .. }
+        ));
+
+        acknowledge_game_update(&game_dir, &mods_dir).unwrap();
+        assert!(matches!(
+            check_game_update(&game_dir, &mods_dir).unwrap(),
+            GameUpdateStatus::Unchanged { .. }
+        ));
+    }
+}

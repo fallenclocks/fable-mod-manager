@@ -1,0 +1,83 @@
+[workspace]
+resolver = "2"
+members = [
+    ".",
+    "crates/fablex-install",
+    "crates/fablex-mods-app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MPL-2.0"
+
+[workspace.dependencies]
+# Owned locally inside this standalone workspace
+fablex-install = { path = "crates/fablex-install" }
+fablex-mods-app = { path = "crates/fablex-mods-app" }
+
+# Reusable core libraries from fable-ext (fable-ext stays independent and never ships this GUI).
+# Optionally swap these paths for a pinned git rev/tag when publishing standalone.
+fablex-addrlib = { path = "../fable-ext/crates/fablex-addrlib" }
+fablex-bridge-api = { path = "../fable-ext/crates/fablex-bridge-api" }
+fablex-scene = { path = "../fable-ext/crates/fablex-scene" }
+fablex-sdk = { path = "../fable-ext/crates/fablex-sdk" }
+fablex-cli = { path = "../fable-ext/crates/fablex-cli" }
+
+# External dependencies (matching fable-ext workspace versions)
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.11"
+thiserror = "2.0"
+toml = "1"
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+tempfile = "3"
+windows = "0.62"
+
+# GUI dependencies (exclusive to fable-mod-manager, never in fable-ext)
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "wgpu_no_default_features"] }
+egui = { version = "0.38.1", default-features = false }
+wgpu = { version = "30.0", default-features = false, features = ["std", "parking_lot", "dx12", "wgsl"] }
+egui_kittest = { version = "0.38.1", default-features = false }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[package]
+name = "fable-mod-manager"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "A standalone Windows mod manager for FableExt"
+publish = false
+
+[dependencies]
+fablex-mods-app.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+fablex-install.workspace = true
+fablex-cli.workspace = true
+eframe.workspace = true
+egui.workspace = true
+wgpu.workspace = true
+
+[features]
+preview = ["egui_kittest/wgpu"]
+
+[target.'cfg(windows)'.dev-dependencies]
+egui = { version = "=0.38.1", default-features = false }
+egui_kittest = { version = "=0.38.1", default-features = false }
+
+[profile.release]
+panic = "unwind"
+lto = "thin"
+codegen-units = 1
+debug = "line-tables-only"
+split-debuginfo = "packed"
+
+[lints]
+workspace = true
