@@ -551,6 +551,54 @@ fn a_deleted_or_overwritten_loadout_comes_back_with_undo() {
 }
 
 #[test]
+fn an_applied_loadout_is_undone_with_its_switches_order_and_settings() {
+    let mut w = window(&["alpha", "bravo"], ViewDensity::Compact, [1280.0, 800.0]);
+    let mods = w._game.path().join("FableExtMods");
+    let config = mods.join("_config/alpha.toml");
+    std::fs::create_dir_all(mods.join("_config")).unwrap();
+    std::fs::write(&config, "speed = 5\n").unwrap();
+    w.click(w.rect("Loadouts").center(), LEFT);
+    let field = w.h.get_by_role_and_label(egui::Role::TextInput, "Loadout name");
+    let field = field.rect().center();
+    w.click(field, LEFT);
+    w.h.event(Event::Text("Evening".to_owned()));
+    w.h.run();
+    w.click(w.rect("Save loadout").center(), LEFT);
+
+    // Another setup: one mod off, the other order, other settings.
+    std::fs::write(&config, "speed = 9\n").unwrap();
+    let ids = ["bravo".to_owned(), "alpha".to_owned()];
+    fablex_install::save_load_order(&mods, &ids, None, None).unwrap();
+    w.h.state_mut().request_mod_toggle("bravo".to_owned(), false);
+    w.h.run();
+    let off = |w: &Window| {
+        let mods = &w.app().report.as_ref().unwrap().mods;
+        mods.iter().filter(|m| m.player_off).count()
+    };
+    let speed = || std::fs::read_to_string(&config).unwrap();
+    let before = (w.order(), off(&w), speed());
+    assert_eq!(before.1, 1);
+
+    // From the message, and from the Loadouts page.
+    for button in ["Undo", "Undo last loadout"] {
+        w.h.state_mut().navigate_to_page(ActivePage::Loadouts);
+        w.h.run();
+        w.click(w.rect("Preview Evening").center(), LEFT);
+        w.click(w.rect("Apply loadout").center(), LEFT);
+        assert_eq!((off(&w), speed()), (0, "speed = 5\n".to_owned()));
+        let steps = w.app().undo_stack.len();
+        if button != "Undo" {
+            w.click(w.rect("Loadouts").center(), LEFT);
+        }
+        w.click(w.rect(button).center(), LEFT);
+        assert_eq!((w.order(), off(&w), speed()), before, "{button}");
+        // Neither way leaves the other one behind.
+        assert_eq!(w.app().undo_stack.len(), steps - 1, "{button}");
+        assert!(w.app().last_loadout_undo.is_none(), "{button}");
+    }
+}
+
+#[test]
 fn a_menu_shows_all_its_entries_when_the_window_has_room() {
     let mut w = window(&["alpha", "bravo"], ViewDensity::Compact, [1280.0, 800.0]);
     w.click(w.rect("View").center(), LEFT);

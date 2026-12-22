@@ -1001,16 +1001,30 @@ impl ModsApp {
         let Some(entry) = self.undo_stack.pop() else {
             return;
         };
+        let changes_settings = matches!(entry, UndoEntry::Setup { .. });
         match entry.apply(&mods_dir, self.game_dir.as_deref()) {
             Ok(msg) => {
                 self.push_toast(false, msg, None);
                 self.loadouts = list_loadouts(&mods_dir);
-                self.refresh_switches();
+                if changes_settings {
+                    self.last_loadout_undo = None;
+                    self.loadout_preview = None;
+                    self.show_changed_setup();
+                } else {
+                    self.refresh_switches();
+                }
             }
             Err(err) => {
                 self.push_toast(true, format!("Could not undo: {err}"), None);
             }
         }
+    }
+
+    /// Reads switches, order and settings again after all of them were replaced.
+    pub(crate) fn show_changed_setup(&mut self) {
+        self.refresh_all_settings();
+        self.discard_unsaved_configs();
+        self.reload_selected_mod_config();
     }
 
     pub(crate) fn toggle_favorite(&mut self, mod_id: &str) {

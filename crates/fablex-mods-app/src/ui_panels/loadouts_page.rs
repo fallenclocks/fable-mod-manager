@@ -669,7 +669,7 @@ impl ModsApp {
                 };
                 match apply_full_loadout(&mods_dir, &loadout, &installed_ids) {
                     Ok(snapshot) => {
-                        self.last_loadout_undo = Some((preview.name.clone(), snapshot));
+                        self.last_loadout_undo = Some((preview.name.clone(), snapshot.clone()));
                         history::record_event(
                             &mods_dir,
                             HistoryKind::LoadoutApply,
@@ -682,11 +682,12 @@ impl ModsApp {
                                 "Now using '{}'. It applies the next time you start the game.",
                                 preview.name
                             ),
-                            None,
+                            Some(UndoEntry::Setup {
+                                previous: Box::new(snapshot),
+                                applied: preview.name,
+                            }),
                         );
-                        self.refresh_all_settings();
-                        self.discard_unsaved_configs();
-                        self.reload_selected_mod_config();
+                        self.show_changed_setup();
                     }
                     Err(err) => {
                         self.push_toast(true, err.to_string(), None);
@@ -699,6 +700,10 @@ impl ModsApp {
             if let Some((last_name, snapshot)) = self.last_loadout_undo.take() {
                 match restore_full_snapshot(&mods_dir, &snapshot) {
                     Ok(()) => {
+                        // Undo must not go back to the same setup a second time.
+                        self.undo_stack.retain(|entry| {
+                            !matches!(entry, UndoEntry::Setup { previous, .. } if **previous == snapshot)
+                        });
                         self.loadout_preview = None;
                         close = true;
                         self.push_toast(
@@ -706,9 +711,7 @@ impl ModsApp {
                             format!("Went back to the setup before '{last_name}'."),
                             None,
                         );
-                        self.refresh_all_settings();
-                        self.discard_unsaved_configs();
-                        self.reload_selected_mod_config();
+                        self.show_changed_setup();
                     }
                     Err(err) => {
                         self.last_loadout_undo = Some((last_name, snapshot));

@@ -10,8 +10,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use fablex_install::{
-    clean_incoming, clear_load_order, list_loadouts, save_load_order, save_mods_state,
-    set_mod_enabled, write_loadout_file, IncomingCleanup, Loadout, ModListEntry, ModsState, INCOMING_DIR, MODS_STATE_SCHEMA_VERSION,
+    clean_incoming, clear_load_order, list_loadouts, restore_full_snapshot, save_load_order,
+    save_mods_state, set_mod_enabled, write_loadout_file, IncomingCleanup, Loadout,
+    LoadoutUndoSnapshot, ModListEntry, ModsState, INCOMING_DIR, MODS_STATE_SCHEMA_VERSION,
 };
 
 use crate::bootstrap::InstallStatus;
@@ -479,6 +480,13 @@ pub enum UndoEntry {
         /// Human-readable description.
         label: String,
     },
+    /// Goes back to the switches, order and settings from before a loadout was applied.
+    Setup {
+        /// Everything the loadout changed, as it was.
+        previous: Box<LoadoutUndoSnapshot>,
+        /// Name of the loadout.
+        applied: String,
+    },
 }
 
 impl UndoEntry {
@@ -533,6 +541,10 @@ impl UndoEntry {
                 }
                 write_loadout_file(mods_dir, &previous).map_err(|e| e.to_string())?;
                 Ok(format!("Undid {label}."))
+            }
+            Self::Setup { previous, applied } => {
+                restore_full_snapshot(mods_dir, &previous).map_err(|e| e.to_string())?;
+                Ok(format!("Went back to the setup before '{applied}'."))
             }
         }
     }
