@@ -677,7 +677,7 @@ impl ModsApp {
                             if proxy_ready {
                                 "Detected next to Fable.exe — ready to load mods."
                             } else {
-                                "Place FableExt's version.dll next to Fable.exe before launching Modded."
+                                "Install FableExt with the button above before launching Modded."
                             },
                         ),
                         (

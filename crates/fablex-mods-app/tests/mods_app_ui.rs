@@ -1671,3 +1671,294 @@ fn github_auto_updater_checks_downloads_verifies_swaps_and_relaunches() {
     harness.step();
     assert_eq!(auto_pref_events.lock().unwrap().as_slice(), &[false]);
 }
+
+mod fableext_setup {
+    use super::*;
+    use fablex_mods_app::fableext_setup::{
+        read_status, CancelFlag, FableExtBackend, InstalledState, FABLEEXT_REPO,
+    };
+    use fablex_mods_app::updater::sha256_file_hex;
+
+    /// Serves one release from a local zip and records what was asked for.
+    struct FakeGitHub {
+        tag: &'static str,
+        zip: PathBuf,
+        sums: Mutex<String>,
+        calls: Arc<Mutex<Vec<&'static str>>>,
+    }
+
+    impl FableExtBackend for FakeGitHub {
+        fn releases_json(&self, _: &CancelFlag) -> Result<String, String> {
+            self.calls.lock().unwrap().push("list");
+            let tag = self.tag;
+            let base = format!("https://github.com/{FABLEEXT_REPO}/releases/download/{tag}");
+            let zip = format!("fable-ext-{tag}-win64-runtime.zip");
+            let size = fs::metadata(&self.zip).unwrap().len();
+            Ok(format!(
+                r#"[{{"tag_name":"selftest-latest","prerelease":true,"assets":[]}},
+                    {{"tag_name":"{tag}","prerelease":true,"assets":[
+                      {{"name":"{zip}","size":{size},"browser_download_url":"{base}/{zip}"}},
+                      {{"name":"SHA256SUMS.txt","size":9,"browser_download_url":"{base}/SHA256SUMS.txt"}}]}}]"#
+            ))
+        }
+
+        fn checksums(&self, _: &str, _: &CancelFlag) -> Result<String, String> {
+            self.calls.lock().unwrap().push("sums");
+            Ok(self.sums.lock().unwrap().clone())
+        }
+
+        fn download(&self, _: &str, _: u64, dest: &Path, _: &CancelFlag) -> Result<(), String> {
+            self.calls.lock().unwrap().push("download");
+            fs::copy(&self.zip, dest).map(|_| ()).map_err(|e| e.to_string())
+        }
+    }
+
+    fn runtime_zip(dir: &Path, tag: &str) -> PathBuf {
+        let mut entries: Vec<(String, Vec<u8>)> = [
+            ("version.dll", format!("MZ FABLEX_PROXY_BOOT {tag}")),
+            ("FableExtMods/_bin/fablex_core.dll", format!("MZ core {tag}")),
+            ("FableExtMods/_bin/fablex-crashwatch.exe", "MZ watch".to_owned()),
+            ("FableExtMods/_bin/fablex.exe", "MZ cli".to_owned()),
+            ("FableExtMods/_bin/fablex-ids.bundled.json", "{}".to_owned()),
+            ("fallback-winhttp/winhttp.dll", "MZ FABLEX_PROXY_BOOT".to_owned()),
+            ("INSTALL.txt", format!("FableExt ({tag}) - Windows x64 Runtime Installation\n")),
+        ]
+        .into_iter()
+        .map(|(name, text)| (name.to_owned(), text.into_bytes()))
+        .collect();
+        let mut sums = String::new();
+        for (name, bytes) in &entries {
+            if name.ends_with(".dll") || name.ends_with(".exe") {
+                let mut hasher = fablex_mods_app::updater::Sha256::new();
+                hasher.update(bytes);
+                sums.push_str(&format!("{}  {name}\n", hasher.finalize_hex()));
+            }
+        }
+        entries.push(("FableExtMods/SHA256SUMS.txt".to_owned(), sums.into_bytes()));
+        let path = dir.join(format!("{tag}.zip"));
+        fablex_install::write_zip_entries(&path, &entries).unwrap();
+        path
+    }
+
+    #[derive(Debug)]
+    struct ZipPicker(PathBuf);
+
+    impl AppPlatform for ZipPicker {
+        fn pick_mod_archive(&mut self) -> Option<PathBuf> {
+            None
+        }
+        fn pick_mod_folder(&mut self) -> Option<PathBuf> {
+            None
+        }
+        fn open_local_path(&mut self, _: &Path) -> Result<(), String> {
+            Ok(())
+        }
+        fn pick_any_file(&mut self, _: &str) -> Option<PathBuf> {
+            Some(self.0.clone())
+        }
+    }
+
+    struct Setup {
+        _tmp: TempDir,
+        game: PathBuf,
+        calls: Arc<Mutex<Vec<&'static str>>>,
+        backend: Arc<FakeGitHub>,
+        harness: Harness<'static, ModsApp>,
+    }
+
+    fn start(tag: &'static str, prepare: impl FnOnce(&Path)) -> Setup {
+        let tmp = TempDir::new().unwrap();
+        let game = tmp.path().join("Fable");
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join("Fable.exe"), b"MZ").unwrap();
+        prepare(&game);
+        let zip = runtime_zip(tmp.path(), tag);
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let backend = Arc::new(FakeGitHub {
+            tag,
+            sums: Mutex::new(format!(
+                "{}  fable-ext-{tag}-win64-runtime.zip\n",
+                sha256_file_hex(&zip).unwrap()
+            )),
+            zip: zip.clone(),
+            calls: Arc::clone(&calls),
+        });
+        let mut app = ModsApp::new(Some(game.clone()), Vec::new(), Box::new(ZipPicker(zip)));
+        app.set_auto_refresh(false);
+        app.set_fableext_backend(backend.clone());
+        let harness = Harness::builder()
+            .with_size(egui::Vec2::new(1024.0, 900.0))
+            .with_context_setup(install_windows_fonts)
+            .build_ui_state(|ui, app| app.render(ui), app);
+        Setup {
+            _tmp: tmp,
+            game,
+            calls,
+            backend,
+            harness,
+        }
+    }
+
+    fn wait_for(harness: &mut Harness<'static, ModsApp>, text: &str) {
+        for _ in 0..500 {
+            harness.step();
+            if harness.query_all_by_label_contains(text).next().is_some() {
+                // The window is centred again once it knows its new height.
+                harness.run_steps(3);
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("'{text}' never appeared");
+    }
+
+    fn click(harness: &mut Harness<'static, ModsApp>, label: &str) {
+        // Let the centred window settle first, as its height follows its contents.
+        harness.run_steps(4);
+        harness.get_by_label(label).click();
+        harness.step();
+        harness.step();
+    }
+
+    #[test]
+    fn installs_from_github_only_after_the_player_confirms() {
+        let mut s = start("v0.1.0-alpha.2", |_| {});
+        s.harness.run();
+        click(&mut s.harness, "Install FableExt…");
+        wait_for(&mut s.harness, "FableExt is not installed.");
+        assert!(s.calls.lock().unwrap().is_empty(), "opening the window stays offline");
+
+        click(&mut s.harness, "Check GitHub for FableExt");
+        wait_for(&mut s.harness, "Install FableExt v0.1.0-alpha.2?");
+        for text in [
+            "pre-release",
+            "https://github.com/fallenclocks/fable-ext/releases/download/v0.1.0-alpha.2/",
+            "native code",
+            "No existing files are replaced",
+            "Play Vanilla cannot always be detected",
+        ] {
+            s.harness.get_by_label_contains(text);
+        }
+        let folder = s.game.display().to_string();
+        assert!(s.harness.query_all_by_label_contains(&folder).next().is_some());
+        assert_eq!(*s.calls.lock().unwrap(), ["list"], "no download before confirming");
+        assert_eq!(fs::read_dir(&s.game).unwrap().count(), 1, "nothing written before confirming");
+
+        click(&mut s.harness, "Download and install v0.1.0-alpha.2");
+        wait_for(&mut s.harness, "FableExt v0.1.0-alpha.2 is in place.");
+        let status = s.harness.state().fableext_status();
+        assert_eq!(status.state, InstalledState::Installed);
+        assert_eq!(status.version.unwrap().to_string(), "v0.1.0-alpha.2");
+        assert!(s.game.join("version.dll").is_file());
+        click(&mut s.harness, "Close FableExt setup");
+        assert!(s.harness.query_by_label("FableExt setup").is_none());
+    }
+
+    #[test]
+    fn a_bad_checksum_is_shown_and_backing_out_changes_nothing() {
+        let mut s = start("v0.1.0", |_| {});
+        *s.backend.sums.lock().unwrap() =
+            format!("{}  fable-ext-v0.1.0-win64-runtime.zip\n", "0".repeat(64));
+        s.harness.run();
+        click(&mut s.harness, "Install FableExt…");
+        click(&mut s.harness, "Check GitHub for FableExt");
+        wait_for(&mut s.harness, "Install FableExt v0.1.0?");
+        click(&mut s.harness, "Back");
+        click(&mut s.harness, "Check GitHub for FableExt");
+        wait_for(&mut s.harness, "Install FableExt v0.1.0?");
+        click(&mut s.harness, "Download and install v0.1.0");
+        wait_for(&mut s.harness, "does not match the checksum published on GitHub");
+        assert_eq!(fs::read_dir(&s.game).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn local_zip_says_it_is_unchecked_and_another_mods_file_needs_a_choice() {
+        let mut s = start("v0.1.0", |game| {
+            fs::write(game.join("version.dll"), b"MZ camera mod").unwrap();
+        });
+        s.harness.run();
+        click(&mut s.harness, "Install FableExt…");
+        click(&mut s.harness, "Install from a zip I already have…");
+        wait_for(&mut s.harness, "This zip was not checked against GitHub.");
+        s.harness.get_by_label_contains("is not from FableExt");
+        assert!(s.calls.lock().unwrap().is_empty());
+        let install = s.harness.get_by_label("Install v0.1.0");
+        assert!(install.accesskit_node().is_disabled());
+
+        click(&mut s.harness, "Compare with GitHub");
+        wait_for(&mut s.harness, "This zip matches the checksum published on GitHub.");
+        click(&mut s.harness, "Take the other mod's file out of use");
+        click(&mut s.harness, "Install v0.1.0");
+        wait_for(&mut s.harness, "The other mod's file was kept here");
+        assert_eq!(read_status(&s.game).state, InstalledState::Installed);
+        let kept = fs::read_dir(s.game.join("FableExtMods/_fableext/other-mods"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap();
+        assert_eq!(fs::read(kept.path()).unwrap(), b"MZ camera mod");
+    }
+
+    #[test]
+    fn update_and_go_back_through_the_window() {
+        let mut s = start("v0.1.0-alpha.1", |_| {});
+        s.harness.run();
+        click(&mut s.harness, "Install FableExt…");
+        click(&mut s.harness, "Install from a zip I already have…");
+        wait_for(&mut s.harness, "Install FableExt v0.1.0-alpha.1?");
+        click(&mut s.harness, "Install v0.1.0-alpha.1");
+        wait_for(&mut s.harness, "is in place.");
+
+        // A newer release appears.
+        let zip = runtime_zip(s.game.parent().unwrap(), "v0.1.0-alpha.2");
+        let sums = format!(
+            "{}  fable-ext-v0.1.0-alpha.2-win64-runtime.zip\n",
+            sha256_file_hex(&zip).unwrap()
+        );
+        s.harness.state_mut().set_fableext_backend(Arc::new(FakeGitHub {
+            tag: "v0.1.0-alpha.2",
+            zip,
+            sums: Mutex::new(sums),
+            calls: Arc::clone(&s.calls),
+        }));
+        s.harness.state_mut().open_fableext_setup();
+        s.harness.step();
+        click(&mut s.harness, "Check GitHub for FableExt");
+        wait_for(&mut s.harness, "You have v0.1.0-alpha.1 now.");
+        let available = s.harness.state().fableext_status().update_available;
+        assert_eq!(available.unwrap().to_string(), "v0.1.0-alpha.2");
+        s.harness.get_by_label_contains("• version.dll");
+        click(&mut s.harness, "Download and install v0.1.0-alpha.2");
+        wait_for(&mut s.harness, "FableExt v0.1.0-alpha.2 is in place.");
+
+        s.harness.state_mut().open_fableext_setup();
+        s.harness.step();
+        click(&mut s.harness, "Go back to the previous FableExt version…");
+        s.harness.get_by_label("Go back to FableExt v0.1.0-alpha.1?");
+        click(&mut s.harness, "Go back to this version");
+        wait_for(&mut s.harness, "FableExt v0.1.0-alpha.1 is in place.");
+        assert_eq!(
+            read_status(&s.game).version.unwrap().to_string(),
+            "v0.1.0-alpha.1"
+        );
+    }
+
+    #[test]
+    fn a_running_game_is_reported_in_the_window() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        let mut s = start("v0.1.0", |_| {});
+        s.harness.run();
+        click(&mut s.harness, "Install FableExt…");
+        click(&mut s.harness, "Check GitHub for FableExt");
+        wait_for(&mut s.harness, "Install FableExt v0.1.0?");
+        let _game = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(s.game.join("Fable.exe"))
+            .unwrap();
+        click(&mut s.harness, "Download and install v0.1.0");
+        wait_for(&mut s.harness, "Fable is running.");
+        assert_eq!(*s.calls.lock().unwrap(), ["list"]);
+        assert_eq!(fs::read_dir(&s.game).unwrap().count(), 1);
+    }
+}

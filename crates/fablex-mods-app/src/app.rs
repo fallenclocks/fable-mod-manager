@@ -63,6 +63,7 @@ use crate::updater::{
 use crate::vanilla_restore;
 use crate::win_shell;
 
+mod fableext_dialog;
 mod header;
 mod install_modals;
 mod mods_page;
@@ -313,6 +314,7 @@ pub struct ModsApp {
     pub(crate) updater: UpdaterModalState,
     pub(crate) update_backend: Option<Arc<dyn UpdateBackend>>,
     pub(crate) auto_check_updates: bool,
+    fableext: fableext_dialog::FableExtUi,
     startup_update_check_started: bool,
     update_events_rx: Option<mpsc::Receiver<UpdateWorkerEvent>>,
     update_target_exe_override: Option<PathBuf>,
@@ -453,6 +455,7 @@ impl ModsApp {
             updater: UpdaterModalState::default(),
             update_backend: None,
             auto_check_updates: true,
+            fableext: fableext_dialog::FableExtUi::default(),
             startup_update_check_started: false,
             update_events_rx: None,
             update_target_exe_override: None,
@@ -1394,9 +1397,18 @@ impl ModsApp {
             || self.active_diff_view.is_some()
             || self.active_file_preview.is_some()
             || self.shortcuts_overlay_open
+            || self.fableext.open
     }
 
     pub(crate) fn trigger_launch(&mut self, mode: LaunchMode) {
+        if self.fableext_is_busy() {
+            self.push_toast(
+                true,
+                "Wait until FableExt setup has finished before launching.".to_owned(),
+                None,
+            );
+            return;
+        }
         let Some(game_dir) = self.game_dir.clone() else {
             self.push_toast(
                 true,
@@ -1450,7 +1462,7 @@ impl ModsApp {
                 };
                 if !outcome.proxy_present {
                     msg.push_str(
-                        " Place FableExt's version.dll next to Fable.exe to load mods in-game.",
+                        " Install FableExt next, so the game can load mods.",
                     );
                 }
                 self.push_toast(false, msg, None);

@@ -40,6 +40,7 @@ impl ModsApp {
 
         // Poll background GitHub auto-update checks & verified installs.
         self.poll_update_jobs(&ctx);
+        self.poll_fableext_job(&ctx);
 
         if self.auto_refresh_enabled {
             if self.last_refresh.elapsed() >= Duration::from_secs(2) {
@@ -283,5 +284,6 @@ impl ModsApp {
         self.render_diff_viewer_modal(&ctx, &p);
         self.render_file_preview_modal(&ctx, &p);
         self.render_shortcuts_overlay_modal(&ctx, &p);
+        self.render_fableext_dialog(&ctx, &p);
     }
 }
