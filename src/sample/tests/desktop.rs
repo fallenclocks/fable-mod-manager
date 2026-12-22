@@ -208,6 +208,68 @@ mod gallery {
         }
     }
 
+    /// Everything about source links, and the notice about an install that never finished.
+    fn capture_links(g: &mut Gallery, base: &Path, game: &Path, mode: ThemeMode) {
+        let mods = game.join("FableExtMods");
+        let source = base.join("source/night_sky");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::write(
+            source.join("manifest.json"),
+            r#"{"schema_version":1,"mod_id":"night_sky","name":"Night Sky","version":"1.2.0"}"#,
+        )
+        .unwrap();
+        g.h.state_mut().queue_install_path(source);
+        g.h.run();
+        g.shot("install-dialog");
+        g.click("Install");
+        let link = "https://mods.example.com/fable/night-sky?file=12";
+        let url = fablex_install::SourceUrl::parse(link).unwrap();
+        fablex_install::set_source_url(&mods.join("night_sky"), Some(url)).unwrap();
+        g.click("Refresh");
+        g.click("More for night_sky");
+        g.click("Show details");
+        g.h.get_by_label("Copy link").scroll_to_me();
+        g.h.run();
+        g.shot("link-card");
+        g.click("Edit link");
+        g.shot("link-edit");
+        g.click("Cancel link edit");
+        g.click("Open link…");
+        g.shot("link-open");
+        g.escape();
+
+        fablex_install::save_loadout(&mods, "Evening walk").unwrap();
+        g.click("Loadouts");
+        g.click("Refresh");
+        g.click("Share");
+        g.shot("link-share");
+        g.click("Copy code with links");
+
+        // What a crash leaves: the old copy set aside and the new version not placed.
+        let kept = mods.join("_kept_mods/2026-01-01T00-00-00Z-1-0");
+        std::fs::create_dir_all(&kept).unwrap();
+        std::fs::write(
+            kept.join(".fablex-installing.json"),
+            r#"{"schema_version":1,"mods":["night_sky"]}"#,
+        )
+        .unwrap();
+        std::fs::rename(mods.join("night_sky"), kept.join("night_sky")).unwrap();
+        let mut app = ModsApp::new(Some(game.to_path_buf()), vec![], Box::new(NoShell));
+        app.set_auto_refresh(false);
+        app.set_theme_mode(mode);
+        *g.h.state_mut() = app;
+        g.h.run();
+        g.click("Mods");
+        g.shot("unfinished-install");
+        g.click("Home");
+        g.shot("unfinished-install-home");
+        g.click("Loadouts");
+        g.click("Preview Evening walk");
+        g.h.get_by_label("Open link for night_sky…").scroll_to_me();
+        g.h.run();
+        g.shot("missing-mods");
+    }
+
     fn capture(size: (u32, u32), mode: ThemeMode) {
         let _turn = GRAPHICS.lock().unwrap_or_else(PoisonError::into_inner);
         let base = Scratch::new();
@@ -405,6 +467,8 @@ mod gallery {
         g.shot("remove-dialog");
         g.click("Move to Recycle Bin");
         g.shot("toast-long");
+        g.click("Dismiss");
+        capture_links(&mut g, &base.0, &game, mode);
     }
 
     #[test]

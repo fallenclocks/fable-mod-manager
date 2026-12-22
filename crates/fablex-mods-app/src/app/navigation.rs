@@ -170,6 +170,8 @@ impl ModsApp {
             self.pending_remove = None;
         } else if self.active_install_plan.is_some() {
             self.cancel_install_plan();
+        } else if self.source_links.dialog_open() {
+            self.source_links.close_dialog();
         } else if self.tools.save_backups.dialog_open() {
             self.tools.save_backups.close_dialog();
         } else if self.fableext.open {

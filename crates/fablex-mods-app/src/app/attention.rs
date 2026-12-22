@@ -69,6 +69,16 @@ impl ModsApp {
                 vec![("Check my setup", AttentionAction::Open(ActivePage::Doctor))],
             );
         }
+        // The Mods page shows the whole notice itself.
+        if self.active_page != ActivePage::Mods {
+            if let Some(text) = self.kept_copies_summary() {
+                push(
+                    text,
+                    false,
+                    vec![("Show on Mods", AttentionAction::Open(ActivePage::Mods))],
+                );
+            }
+        }
         for check in checks {
             if check.state == CheckState::Pass || check.id == "conflicts" {
                 continue;

@@ -23,6 +23,7 @@ use fablex_install::{
     save_layout, save_load_order, set_mod_enabled, ArchiveLimits, CategorySeparator, CommitOptions,
     DependencyGraph, InstallOutcome, InstallPlan, LoadOrderPin, Loadout, LoadoutPreview,
     LoadoutUndoSnapshot, ModLayout, ModListEntry, ModListReport, ModLoadState, PlannedPayload,
+    SourceUrl,
 };
 use fablex_scene::{BisectSessionState, ModTrustLevel, Severity};
 
@@ -39,6 +40,7 @@ use crate::history::{self, HistoryEntry, HistoryKind};
 use crate::inspector::InspectorTab;
 use crate::install_diff::{self, ModUpdateDiff};
 use crate::ipc::IpcServer;
+use crate::kept_copies_ui::KeptCopiesState;
 use crate::launcher::{self, LaunchMode};
 use crate::log_viewer::{self, LogEntry, LogFilter, LogLevel};
 use crate::mod_formats::{self, ModFormatTag};
@@ -47,6 +49,7 @@ use crate::mod_insights::{
     UndoEntry,
 };
 use crate::power_tools;
+use crate::source_links_ui::SourceLinksState;
 use crate::theme::{
     self, AccentColor, Icon, Palette, ThemeMode, ToastAction, ToastItem, UiScale, ViewDensity,
 };
@@ -151,6 +154,11 @@ pub trait AppPlatform: std::fmt::Debug {
     fn pick_mod_folder(&mut self) -> Option<PathBuf>;
     /// Opens a local folder or log file in Explorer / default viewer.
     fn open_local_path(&mut self, path: &Path) -> Result<(), String>;
+    /// Opens a checked web address in the player's browser. Called only after the player confirmed
+    /// the full address; never pass one to [`Self::open_local_path`].
+    fn open_web_address(&mut self, _url: &SourceUrl) -> Result<(), String> {
+        Err("Opening web addresses is not available here. Copy the address instead.".to_owned())
+    }
     /// Opens a folder picker for a *Fable* installation or `FableExtMods` folder.
     fn pick_game_folder(&mut self) -> Option<PathBuf> {
         None
@@ -195,6 +203,10 @@ impl AppPlatform for WinShellPlatform {
 
     fn open_local_path(&mut self, path: &Path) -> Result<(), String> {
         win_shell::open_local_path(path)
+    }
+
+    fn open_web_address(&mut self, url: &SourceUrl) -> Result<(), String> {
+        win_shell::open_web_address(url)
     }
 
     fn pick_game_folder(&mut self) -> Option<PathBuf> {
@@ -316,6 +328,8 @@ pub struct ModsApp {
     pub(crate) last_loadout_undo: Option<(String, LoadoutUndoSnapshot)>,
     pub(crate) last_share_code: String,
     pub(crate) import_share_code_input: String,
+    pub(crate) source_links: SourceLinksState,
+    pub(crate) kept_copies: KeptCopiesState,
     // P1: Crash Bisector
     pub(crate) bisect_session: Option<BisectSessionState>,
     // P2: Game-Update Shield & Offline Tools Hub
@@ -460,6 +474,8 @@ impl ModsApp {
             last_loadout_undo: None,
             last_share_code: String::new(),
             import_share_code_input: String::new(),
+            source_links: SourceLinksState::default(),
+            kept_copies: KeptCopiesState::default(),
             bisect_session: None,
             game_update_status: GameUpdateStatus::NoExecutable,
             tools: ToolsModalState::default(),
@@ -1194,6 +1210,8 @@ impl ModsApp {
         self.undo_stack.clear();
         self.loadout_preview = None;
         self.last_loadout_undo = None;
+        self.source_links = SourceLinksState::default();
+        self.kept_copies.rescan();
         self.selected_mod_id = None;
         self.selected_mod_config = None;
         self.bulk_select_mode = false;
@@ -1416,6 +1434,7 @@ impl ModsApp {
                         }
                         PlannedPayload::IdTable(_) => Vec::new(),
                     };
+                    self.source_links.begin_install(&plan.payload);
                     self.active_install_plan = Some(plan);
                 }
                 Err(err) => {
@@ -1445,6 +1464,7 @@ impl ModsApp {
             || self.shortcuts_overlay_open
             || self.tools.save_backups.dialog_open()
             || self.fableext.open
+            || self.source_links.dialog_open()
     }
 
     pub(crate) fn trigger_launch(&mut self, mode: LaunchMode) {

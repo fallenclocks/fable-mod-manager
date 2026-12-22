@@ -227,6 +227,7 @@ impl ModsApp {
             conflict_count: self.conflict_report.all_conflicts.len(),
             recent_log_errors,
         });
+        self.sync_kept_copies();
         let frame = FrameFacts {
             game_running,
             has_ready_mods,
@@ -301,6 +302,8 @@ impl ModsApp {
         self.render_shortcuts_overlay_modal(&ctx, &p);
         self.render_save_restore_modal(&ctx, &p);
         self.render_fableext_dialog(&ctx, &p);
+        self.render_share_links_modal(&ctx, &p);
+        self.render_open_link_modal(&ctx, &p);
         theme::paint_focus_ring(&ctx, &p);
     }
 }

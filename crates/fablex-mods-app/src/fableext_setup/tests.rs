@@ -687,3 +687,44 @@ fn a_foreign_install_txt_and_a_damaged_journal_are_left_alone() {
     assert!(install_tag(&fake, &root, OLD).unwrap_err().contains("damaged"));
     assert_eq!(tree(&root), before);
 }
+
+/// Runs the installer on real packages. Set `FMM_REAL_FABLEEXT_ZIPS` to an older and a newer
+/// runtime zip, separated by `;`. Only temporary folders are written to.
+#[test]
+#[ignore = "needs built FableExt packages"]
+fn real_packages_install_update_and_go_back() {
+    let zips = std::env::var("FMM_REAL_FABLEEXT_ZIPS").expect("FMM_REAL_FABLEEXT_ZIPS is not set");
+    let (old, new) = zips.split_once(';').expect("two zips separated by ;");
+    let (_tmp, root) = game();
+    let before = tree(&root);
+    let install_zip = |zip: &str| {
+        let local = inspect_local_zip(Path::new(zip), &CancelFlag::default()).unwrap();
+        println!("{} -> {:?}, {} files", zip, local.version, local.files.len());
+        let version = local.version.clone();
+        let source = InstallSource::LocalZip(local);
+        quiet(|job| install(None, &root, &source, None, job)).unwrap();
+        let status = read_status(&root);
+        assert_eq!(status.state, InstalledState::Installed);
+        assert_eq!(status.version, Some(version));
+        assert!(!status.bypassed && !status.other_mod_loader);
+        assert_player_files(&root);
+        let sums = parse_sums(&fs::read_to_string(root.join(SUMS_FILE)).unwrap()).unwrap();
+        for (rel, hash) in sums.iter().filter(|(rel, _)| root.join(rel).exists()) {
+            assert_eq!(&sha256_file_hex(&root.join(rel)).unwrap(), hash, "{rel}");
+        }
+        assert!(root.join(LOADER).is_file() && root.join(CORE_DLL).is_file());
+    };
+    let shipped = |root: &Path| {
+        let mut files = tree(root);
+        files.retain(|rel, _| !rel.starts_with("FableExtMods/_fableext"));
+        files
+    };
+
+    install_zip(old);
+    let first = shipped(&root);
+    install_zip(new);
+    assert_ne!(shipped(&root), first);
+    quiet(|job| go_back(&root, job)).unwrap();
+    assert!(shipped(&root) == first, "going back must restore the first version exactly");
+    assert!(before.keys().all(|rel| root.join(rel).exists()));
+}

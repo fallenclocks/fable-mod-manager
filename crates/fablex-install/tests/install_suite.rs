@@ -587,6 +587,54 @@ fn running_game_refuses_install_update_and_remove_until_it_dies() {
     assert!(!mods_dir.join("locked_mod").exists());
 }
 
+/// Play Vanilla starts the game without FableExt, so only the game program itself is in use.
+#[cfg(windows)]
+#[test]
+fn game_started_without_fableext_also_refuses_install_update_and_remove() {
+    let tmp = TempDir::new().unwrap();
+    let mods_dir = tmp.path().join("FableExtMods");
+    fs::create_dir_all(&mods_dir).unwrap();
+    let zip_path = tmp.path().join("m.zip");
+    build_zip(
+        &zip_path,
+        &[(
+            "locked_mod/manifest.json",
+            sample_manifest("locked_mod", "Locked", "1.0.0").as_bytes(),
+            None,
+        )],
+    );
+    let exe = tmp.path().join("Fable.exe");
+    let ping = Path::new(&std::env::var_os("SystemRoot").unwrap()).join("System32/PING.EXE");
+    fs::copy(ping, &exe).unwrap();
+    // The game is installed but closed.
+    assert!(!is_game_running(&mods_dir));
+    let plan = prepare_install(&mods_dir, &zip_path, &ArchiveLimits::default()).unwrap();
+    commit_install(plan, CommitOptions::default()).unwrap();
+    let staged_update = prepare_install(&mods_dir, &zip_path, &ArchiveLimits::default()).unwrap();
+
+    let mut game = std::process::Command::new(&exe)
+        .args(["-n", "60", "127.0.0.1"])
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let running = is_game_running(&mods_dir);
+    let install = prepare_install(&mods_dir, &zip_path, &ArchiveLimits::default());
+    let update = commit_install(staged_update, CommitOptions::default());
+    let remove = remove_mod(&mods_dir, "locked_mod", false);
+    let report = list_mods(&mods_dir).unwrap();
+    game.kill().expect("kill fake game");
+    let _ = game.wait();
+
+    assert!(running);
+    assert!(matches!(install, Err(InstallError::GameRunning)));
+    assert!(matches!(update, Err(InstallError::GameRunning)));
+    assert!(matches!(remove, Err(InstallError::GameRunning)));
+    assert!(report.game_running);
+
+    assert!(!is_game_running(&mods_dir));
+    remove_mod(&mods_dir, "locked_mod", false).unwrap();
+}
+
 #[test]
 fn switches_use_the_list_fableext_reads_and_removal_cleans_it() {
     let tmp = TempDir::new().unwrap();

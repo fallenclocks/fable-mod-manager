@@ -26,7 +26,7 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::archive::{register_path_case_check, validate_entry_path};
 use crate::load_order::utc_rfc3339_now;
-use crate::state::{atomic_write, is_game_running, is_loaded_by_process};
+use crate::state::{atomic_write, is_game_running};
 
 /// Relative directory under `FableExtMods/` storing save snapshots.
 pub const SAVE_BACKUPS_REL_DIR: &str = "_save_backups";
@@ -654,8 +654,6 @@ pub struct RestoreRequest {
     pub mod_data: bool,
     /// Restore game saves to this folder, which the player must have confirmed.
     pub game_saves: Option<PathBuf>,
-    /// Game executables whose running process blocks the restore even without FableExt loaded.
-    pub game_exes: Vec<PathBuf>,
 }
 
 /// What a finished restore did.
@@ -751,9 +749,7 @@ pub fn restore_save_snapshot(request: &RestoreRequest) -> Result<RestoreOutcome,
 }
 
 fn refuse_while_running(request: &RestoreRequest) -> Result<(), String> {
-    if is_game_running(&request.mods_dir)
-        || request.game_exes.iter().any(|exe| is_loaded_by_process(exe))
-    {
+    if is_game_running(&request.mods_dir) {
         return Err("Close Fable before restoring saves. Nothing was changed.".to_owned());
     }
     Ok(())
@@ -1081,7 +1077,6 @@ mod tests {
                 snapshot: snapshot.to_path_buf(),
                 mod_data: true,
                 game_saves: Some(self.saves.clone()),
-                game_exes: Vec::new(),
             }
         }
 
@@ -1392,8 +1387,7 @@ mod tests {
         let core = crate::core_dll_path(&s.mods);
         let exe = s.mods.parent().unwrap().join("Fable.exe");
         fs::create_dir_all(core.parent().unwrap()).unwrap();
-        let mut request = s.request(&snap.path);
-        request.game_exes = vec![exe.clone()];
+        let request = s.request(&snap.path);
         for loaded in [&core, &exe] {
             fs::write(loaded, b"MZ").unwrap();
             let _game = File::options()

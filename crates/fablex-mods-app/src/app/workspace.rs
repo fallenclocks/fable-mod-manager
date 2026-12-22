@@ -49,6 +49,7 @@ impl ModsApp {
         frame: &FrameFacts,
         wide_layout: bool,
     ) {
+        self.render_kept_copies_notice(ui, p);
         if !frame.has_ready_mods {
             theme::page_header(
                 ui,

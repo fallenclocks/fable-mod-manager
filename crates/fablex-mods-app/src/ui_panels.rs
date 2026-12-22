@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use egui::{vec2, Color32, CornerRadius, Margin, RichText, ScrollArea, Sense, Stroke, Ui};
 use fablex_install::{
-    apply_full_loadout, delete_loadout, diff_loadouts, encode_loadout_code,
+    apply_full_loadout, delete_loadout, diff_loadouts,
     export_config_backup_zip, export_portable_modpack_zip, import_loadout_code, list_loadouts,
     preview_loadout, restore_full_snapshot, save_loadout, Loadout, LOADOUT_SCHEMA_VERSION,
 };

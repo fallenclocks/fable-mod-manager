@@ -44,6 +44,8 @@ mod inspector;
 #[cfg(windows)]
 pub mod install_diff;
 #[cfg(windows)]
+mod kept_copies_ui;
+#[cfg(windows)]
 pub mod mod_formats;
 #[cfg(windows)]
 pub mod mod_insights;
@@ -51,6 +53,8 @@ pub mod mod_insights;
 pub mod power_tools;
 #[cfg(windows)]
 mod save_backups_ui;
+#[cfg(windows)]
+mod source_links_ui;
 #[cfg(windows)]
 pub mod support_bundle;
 #[cfg(windows)]

@@ -4,12 +4,13 @@
 //! staging is deleted on every exit path, so a crash, a failed rollback, or a failed recycle
 //! would otherwise take the only old copy with it.
 
-use std::fs;
+use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::error::{InstallError, UnrestoredMod};
+use crate::kept_copies::{remove_if_empty, write_record, INSTALLING_FILE};
 use crate::load_order::utc_rfc3339_now;
 use crate::recycle::move_to_recycle_bin;
 use crate::{PlannedModInstall, INCOMING_DIR};
@@ -17,7 +18,8 @@ use crate::{PlannedModInstall, INCOMING_DIR};
 /// Folder under `FableExtMods/` holding old mod copies that could not go to the Recycle Bin.
 ///
 /// Layout: `_kept_mods/<UTC time>-<pid>-<n>/<mod_id>/`. Starts with `_` so mod discovery ignores
-/// it. Nothing in this crate ever deletes a copy from here; the player decides.
+/// it. Nothing in this crate ever deletes a copy from here; the player decides. Copies stranded by
+/// a crash are listed by [`crate::interrupted_copies`].
 pub const KEPT_MODS_DIR: &str = "_kept_mods";
 
 /// Which folder move is being performed (lets tests fail one precisely).
@@ -70,33 +72,64 @@ pub(crate) fn occupied(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok()
 }
 
-/// One `_kept_mods/<id>/` folder. Dropping it removes the folder only when it is empty.
+/// One `_kept_mods/<id>/` folder. Dropping it removes the folder only when it holds no copy.
 struct KeptDir {
-    root: PathBuf,
     path: PathBuf,
+    /// Held open while an install replaces mods; see [`crate::kept_copies`].
+    record: Option<File>,
 }
 
 impl KeptDir {
     fn create(mods_dir: &Path) -> Result<Self, InstallError> {
         static SEQ: AtomicU64 = AtomicU64::new(0);
-        let root = mods_dir.join(KEPT_MODS_DIR);
         let name = format!(
             "{}-{}-{}",
             utc_rfc3339_now().replace(':', "-"),
             std::process::id(),
             SEQ.fetch_add(1, Ordering::Relaxed)
         );
-        let path = root.join(name);
+        let path = mods_dir.join(KEPT_MODS_DIR).join(name);
         fs::create_dir_all(&path).map_err(|e| InstallError::io(&path, e))?;
-        Ok(Self { root, path })
+        Ok(Self { path, record: None })
+    }
+
+    /// A folder for the old copies of `mods`, recorded as an install in progress.
+    fn for_install(mods_dir: &Path, mods: &[PlannedModInstall]) -> Result<Self, InstallError> {
+        let mut kept = Self::create(mods_dir)?;
+        let replaced = mods.iter().filter(|m| occupied(&m.target_dir));
+        kept.record = Some(write_record(
+            &kept.path,
+            replaced.map(|m| m.manifest.mod_id.clone()),
+        )?);
+        Ok(kept)
+    }
+
+    /// Every new version is in place: copies that stay here are no longer needed by any mod.
+    fn install_finished(&mut self) {
+        self.remove_record();
+    }
+
+    fn remove_record(&mut self) {
+        if let Some(file) = self.record.take() {
+            drop(file); // Windows does not delete a file that is held open
+            let _ = fs::remove_file(self.path.join(INSTALLING_FILE));
+        }
+    }
+
+    fn holds_a_copy(&self) -> bool {
+        fs::read_dir(&self.path).map_or(true, |mut entries| {
+            entries.any(|e| e.map_or(true, |e| e.file_name() != INSTALLING_FILE))
+        })
     }
 }
 
 impl Drop for KeptDir {
     fn drop(&mut self) {
-        // `remove_dir` refuses non-empty folders, so a kept copy can never be deleted here.
-        let _ = fs::remove_dir(&self.path);
-        let _ = fs::remove_dir(&self.root);
+        // A copy that is still here could not be put back, so its record stays with it.
+        if !self.holds_a_copy() {
+            self.remove_record();
+        }
+        remove_if_empty(&self.path);
     }
 }
 
@@ -115,8 +148,8 @@ pub(crate) fn swap_all(
     mods: &[PlannedModInstall],
     ops: &dyn FileOps,
 ) -> Result<Vec<Option<NotRecycled>>, InstallError> {
-    let kept = if mods.iter().any(|m| occupied(&m.target_dir)) {
-        Some(KeptDir::create(mods_dir)?)
+    let mut kept = if mods.iter().any(|m| occupied(&m.target_dir)) {
+        Some(KeptDir::for_install(mods_dir, mods)?)
     } else {
         None
     };
@@ -136,6 +169,9 @@ pub(crate) fn swap_all(
     }
 
     // Every mod is in place, so from here on nothing may fail the install.
+    if let Some(kept) = &mut kept {
+        kept.install_finished();
+    }
     Ok(swaps
         .iter()
         .map(|swap| {

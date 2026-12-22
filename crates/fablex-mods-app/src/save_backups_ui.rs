@@ -14,7 +14,6 @@ use fablex_install::save_backups::{
 
 use crate::app::ModsApp;
 use crate::cosave_guard;
-use crate::discovery::GAME_EXES;
 use crate::mod_insights::format_bytes;
 use crate::theme::{self, Palette};
 
@@ -533,10 +532,6 @@ impl ModsApp {
             };
             let library = dialog.mods_dir;
             let request = RestoreRequest {
-                game_exes: library
-                    .parent()
-                    .map(|game| GAME_EXES.iter().map(|exe| game.join(exe)).collect())
-                    .unwrap_or_default(),
                 mods_dir: library.clone(),
                 snapshot: dialog.snapshot.path,
                 mod_data: dialog.mod_data,

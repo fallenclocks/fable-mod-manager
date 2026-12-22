@@ -666,7 +666,7 @@ fn review_text(
     if preview.bypassed {
         ui.label("FableExt is switched off right now and stays switched off.");
     }
-    ui.label("Close Fable before you continue. A game started without mods cannot always be detected.");
+    ui.label("Close Fable before you continue. The app can't always tell that it is running.");
 }
 
 fn other_mod_choice(

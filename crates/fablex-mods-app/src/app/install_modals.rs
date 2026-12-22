@@ -35,6 +35,7 @@ impl ModsApp {
                     ui.separator();
 
                     let mut blocked_unmanaged = false;
+                    let mut links_ok = true;
                     match &plan.payload {
                         PlannedPayload::IdTable(id) => {
                             ui.label(format!(
@@ -79,6 +80,9 @@ impl ModsApp {
                                         "This mod is already here, but it was not installed by this app. Update it where you installed it, or remove it first.",
                                     );
                                 }
+
+                                links_ok &=
+                                    self.source_links.install_field(ui, p, idx, &item.manifest.name);
 
                                 if let Some(Some(diff)) = self.active_install_diffs.get(idx) {
                                     if !diff.is_empty() {
@@ -162,7 +166,7 @@ impl ModsApp {
                             p,
                             None,
                             "Install",
-                            !blocked_unmanaged,
+                            !blocked_unmanaged && links_ok,
                             "See the message above.",
                         )
                             .clicked()
@@ -180,7 +184,8 @@ impl ModsApp {
             self.cancel_install_plan();
         } else if do_confirm {
             self.active_install_diffs.clear();
-            if let Some(plan) = self.active_install_plan.take() {
+            if let Some(mut plan) = self.active_install_plan.take() {
+                self.source_links.finish_install(&mut plan.payload);
                 let result = commit_install(plan, CommitOptions::default());
                 let warnings = result
                     .as_ref()
@@ -221,6 +226,7 @@ impl ModsApp {
                         self.push_toast(true, err.to_string(), None);
                     }
                 }
+                self.kept_copies.rescan();
                 self.refresh_all();
                 self.advance_install_queue();
             }
@@ -288,6 +294,7 @@ impl ModsApp {
                         };
                         history::record_event(mods_dir, HistoryKind::Remove, event);
                         self.push_toast(is_warning, toast, None);
+                        self.kept_copies.rescan();
                         self.refresh_all();
                     }
                     Err(err) => {
