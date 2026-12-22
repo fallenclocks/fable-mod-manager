@@ -670,6 +670,7 @@ impl ModsApp {
                             None,
                         );
                         self.refresh_all_settings();
+                        self.discard_unsaved_configs();
                         self.reload_selected_mod_config();
                     }
                     Err(err) => {
@@ -691,6 +692,7 @@ impl ModsApp {
                             None,
                         );
                         self.refresh_all_settings();
+                        self.discard_unsaved_configs();
                         self.reload_selected_mod_config();
                     }
                     Err(err) => {

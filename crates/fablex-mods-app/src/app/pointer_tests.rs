@@ -219,3 +219,52 @@ fn a_row_is_one_stop_for_the_tab_key_and_opens_with_enter() {
     w.h.run();
     assert_eq!(w.selected(), "bravo");
 }
+
+#[test]
+fn unsaved_settings_wait_while_the_player_looks_at_another_mod() {
+    use crate::config_editor::ConfigValue;
+    let mut w = window(&["alpha", "bravo"], ViewDensity::Compact, [1280.0, 800.0]);
+    w.click(w.card("alpha").center(), LEFT);
+    w.click(w.rect("Mod settings").center(), LEFT);
+    // Dragging sideways over the number raises it.
+    let speed = w.h.get_by_role(egui::Role::SpinButton).rect().center();
+    w.drag(speed, speed + vec2(40.0, 0.0));
+    let value = |w: &Window| match w.app().selected_mod_config.as_ref().unwrap().fields[0].current_value {
+        ConfigValue::Int(n) => n,
+        _ => panic!("not a number"),
+    };
+    let raised = value(&w);
+    assert!(raised > 1);
+
+    w.click(w.card("bravo").center(), LEFT);
+    assert_eq!(value(&w), 1, "the other mod has its own settings");
+    assert!(!w.app().config_dirty);
+    // The row still says so, and a click there goes back to the change.
+    w.click(w.rect("Unsaved settings").center(), LEFT);
+    assert_eq!(w.selected(), "alpha");
+    assert_eq!(value(&w), raised);
+    assert!(w.app().config_dirty);
+
+    w.click(w.rect("Discard changes").center(), LEFT);
+    assert_eq!(value(&w), 1);
+    assert!(w.h.query_by_label("Unsaved settings").is_none());
+}
+
+#[test]
+fn each_mod_opens_at_the_top_of_its_details() {
+    let mut w = window(&["alpha", "bravo"], ViewDensity::Compact, [1280.0, 500.0]);
+    w.click(w.card("alpha").center(), LEFT);
+    let top = w.rect("Mod notes").top();
+    w.move_to(pos2(1100.0, 420.0));
+    w.h.event(Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, -60.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: Modifiers::NONE,
+        source: egui::MouseWheelSource::Wheel,
+    });
+    w.h.run();
+    assert!(w.rect("Mod notes").top() < top - 20.0);
+    w.click(w.card("bravo").center(), LEFT);
+    assert_eq!(w.rect("Mod notes").top(), top);
+}

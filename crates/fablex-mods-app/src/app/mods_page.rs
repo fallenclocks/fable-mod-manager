@@ -660,6 +660,29 @@ impl ModsApp {
         }
     }
 
+    /// Tells which mods have settings that were changed but not saved.
+    fn render_unsaved_badge(
+        &self,
+        ui: &mut Ui,
+        p: &Palette,
+        entry: &ModListEntry,
+        select_request: &mut Option<(String, Option<InspectorTab>)>,
+    ) {
+        if !self.has_unsaved_config(&entry.mod_id) {
+            return;
+        }
+        let button = egui::Button::new(RichText::new("Unsaved settings").size(12.0).color(p.gold))
+            .fill(p.gold_soft)
+            .stroke(Stroke::NONE);
+        if ui
+            .add(button)
+            .on_hover_text("Open the settings to save or reset them")
+            .clicked()
+        {
+            *select_request = Some((entry.mod_id.clone(), Some(InspectorTab::Settings)));
+        }
+    }
+
     /// The most important problem of a mod, as one button that leads to the fix.
     fn render_row_problem(
         &self,
@@ -950,6 +973,7 @@ impl ModsApp {
                             menu_action = row_menu(ui, p, entry, &row_facts).or(menu_action);
                         });
                         self.render_row_problem(ui, p, entry, select_request, enable_deps_mod);
+                        self.render_unsaved_badge(ui, p, entry, select_request);
                         if is_fav {
                             let (star, response) =
                                 ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
@@ -1143,6 +1167,7 @@ impl ModsApp {
                         }
                     }
 
+                    self.render_unsaved_badge(ui, p, entry, select_request);
                     if has_ooo {
                         theme::badge_pill(ui, "Order warning", p.gold, p.gold_soft);
                     }

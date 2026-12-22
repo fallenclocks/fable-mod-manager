@@ -39,9 +39,41 @@ impl ModsApp {
         }
     }
 
-    pub(crate) fn reload_selected_mod_config(&mut self) {
+    /// Forgets every settings change that was not saved.
+    pub(crate) fn discard_unsaved_configs(&mut self) {
         self.selected_mod_config = None;
         self.config_dirty = false;
+        self.unsaved_configs.clear();
+    }
+
+    pub(crate) fn has_unsaved_config(&self, mod_id: &str) -> bool {
+        self.unsaved_configs.contains_key(mod_id)
+            || (self.config_dirty
+                && self
+                    .selected_mod_config
+                    .as_ref()
+                    .is_some_and(|doc| doc.mod_id == mod_id))
+    }
+
+    /// Reads the settings of the selected mod. Changes made to another mod's settings wait in
+    /// `unsaved_configs` until that mod is chosen again.
+    pub(crate) fn reload_selected_mod_config(&mut self) {
+        let previous = self.selected_mod_config.take();
+        let was_dirty = std::mem::take(&mut self.config_dirty);
+        if let Some(doc) = previous.filter(|doc| {
+            was_dirty && self.selected_mod_id.as_ref() != Some(&doc.mod_id)
+        }) {
+            self.unsaved_configs.insert(doc.mod_id.clone(), doc);
+        }
+        if let Some(doc) = self
+            .selected_mod_id
+            .as_ref()
+            .and_then(|id| self.unsaved_configs.remove(id))
+        {
+            self.selected_mod_config = Some(doc);
+            self.config_dirty = true;
+            return;
+        }
         let (Some(mods_dir), Some(mod_id)) =
             (self.mods_dir.as_deref(), self.selected_mod_id.as_deref())
         else {
@@ -328,7 +360,7 @@ impl ModsApp {
             .unwrap_or_default();
 
         ScrollArea::vertical()
-            .id_salt("inspector_overview")
+            .id_salt(("inspector_overview", &entry.mod_id))
             .show(ui, |ui| {
                 // Status & metadata card
                 theme::card_frame(p, false, 11)
@@ -891,6 +923,7 @@ impl ModsApp {
 
         let mut do_save = false;
         let mut do_reset_all = false;
+        let mut do_discard = false;
         let mut open_override = false;
         let mut any_changed = false;
 
@@ -948,7 +981,7 @@ impl ModsApp {
         }
 
         ScrollArea::vertical()
-            .id_salt("inspector_settings")
+            .id_salt(("inspector_settings", &entry.mod_id))
             .max_height((ui.available_height() - 48.0).max(120.0))
             .show(ui, |ui| {
                 if groups.is_empty() && total_fields > 0 {
@@ -1066,6 +1099,9 @@ impl ModsApp {
             {
                 do_save = true;
             }
+            if self.config_dirty && ui.button("Discard changes").clicked() {
+                do_discard = true;
+            }
             if ui
                 .add_enabled(
                     doc.has_overrides(),
@@ -1082,6 +1118,10 @@ impl ModsApp {
 
         if any_changed {
             self.config_dirty = true;
+        }
+        if do_discard {
+            self.config_dirty = false;
+            self.reload_selected_mod_config();
         }
         if do_reset_all {
             if let Some(ref mut doc) = self.selected_mod_config {
@@ -1139,7 +1179,7 @@ impl ModsApp {
         let mut compare_req: Option<(String, String, String)> = None;
 
         ScrollArea::vertical()
-            .id_salt("inspector_conflicts")
+            .id_salt(("inspector_conflicts", &entry.mod_id))
             .show(ui, |ui| {
                 if summary.conflicts.is_empty() {
                     theme::card_frame(p, false, 11)
@@ -1348,7 +1388,7 @@ impl ModsApp {
         let mut do_refresh_logs = false;
         let mut preview_rel: Option<String> = None;
         ScrollArea::vertical()
-            .id_salt("inspector_files_logs")
+            .id_salt(("inspector_files_logs", &entry.mod_id))
             .show(ui, |ui| {
                 theme::card_frame(p, false, 11)
                     .inner_margin(Margin::same(12))

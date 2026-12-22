@@ -299,6 +299,8 @@ pub struct ModsApp {
     pub(crate) command_palette_selected: usize,
     pub(crate) config_search_query: String,
     pub(crate) config_dirty: bool,
+    /// Settings that were changed but not saved before another mod was chosen.
+    pub(crate) unsaved_configs: BTreeMap<String, ModConfigDocument>,
     pub(crate) shortcuts_overlay_open: bool,
     pub(crate) active_diff_view: Option<FileDiffResult>,
     pub(crate) active_file_preview: Option<TextPreview>,
@@ -457,6 +459,7 @@ impl ModsApp {
             command_palette_selected: 0,
             config_search_query: String::new(),
             config_dirty: false,
+            unsaved_configs: BTreeMap::new(),
             shortcuts_overlay_open: false,
             active_diff_view: None,
             active_file_preview: None,
@@ -1268,7 +1271,7 @@ impl ModsApp {
         self.source_links = SourceLinksState::default();
         self.kept_copies.rescan();
         self.selected_mod_id = None;
-        self.selected_mod_config = None;
+        self.discard_unsaved_configs();
         self.bulk_select_mode = false;
         self.bulk_selected.clear();
         self.mod_filter = ModListFilter::All;
@@ -1309,7 +1312,7 @@ impl ModsApp {
         self.undo_stack.clear();
         self.history_entries.clear();
         self.selected_mod_id = None;
-        self.selected_mod_config = None;
+        self.discard_unsaved_configs();
         self.refresh_all();
         self.request_game_search(SearchGoal::Offer);
     }
