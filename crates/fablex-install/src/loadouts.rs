@@ -451,7 +451,7 @@ pub fn encode_loadout_code(loadout: &Loadout) -> Result<String, InstallError> {
     normalized.schema_version = LOADOUT_SCHEMA_VERSION;
     let json = serde_json::to_vec(&normalized)?;
     if json.len() > MAX_SHARE_CODE_BYTES {
-        return Err(InstallError::InvalidLoadoutName(
+        return Err(InstallError::InvalidShareCode(
             "Loadout exceeds maximum share code size (256 KiB).".to_owned(),
         ));
     }
@@ -485,13 +485,13 @@ pub fn decode_share_code(code: &str) -> Result<DecodedShareCode, InstallError> {
 
     let trimmed = code.trim();
     let payload = trimmed.strip_prefix(SHARE_CODE_PREFIX).ok_or_else(|| {
-        InstallError::InvalidLoadoutName(
-            "Share code must start with 'FMM1:'.".to_owned(),
+        InstallError::InvalidShareCode(
+            "This is not a share code. Share codes start with 'FMM1:'.".to_owned(),
         )
     })?;
-    let bytes = base64url_decode(payload).map_err(InstallError::InvalidLoadoutName)?;
+    let bytes = base64url_decode(payload).map_err(InstallError::InvalidShareCode)?;
     if bytes.len() > MAX_SHARE_CODE_BYTES {
-        return Err(InstallError::InvalidLoadoutName(
+        return Err(InstallError::InvalidShareCode(
             "Share code payload exceeds maximum allowed size.".to_owned(),
         ));
     }
@@ -501,21 +501,21 @@ pub fn decode_share_code(code: &str) -> Result<DecodedShareCode, InstallError> {
 
     for id in &loadout.off {
         if validate_mod_id(id).is_err() {
-            return Err(InstallError::InvalidLoadoutName(format!(
+            return Err(InstallError::InvalidShareCode(format!(
                 "Share code contains invalid mod_id '{id}'."
             )));
         }
     }
     for id in &loadout.load_order {
         if validate_mod_id(id).is_err() {
-            return Err(InstallError::InvalidLoadoutName(format!(
+            return Err(InstallError::InvalidShareCode(format!(
                 "Share code contains invalid load-order mod_id '{id}'."
             )));
         }
     }
     for id in loadout.configs.keys() {
         if validate_mod_id(id).is_err() {
-            return Err(InstallError::InvalidLoadoutName(format!(
+            return Err(InstallError::InvalidShareCode(format!(
                 "Share code contains invalid config mod_id '{id}'."
             )));
         }

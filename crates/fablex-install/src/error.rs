@@ -82,6 +82,9 @@ pub enum InstallError {
     /// Loadout name is empty, too long, or contains control characters.
     #[error("Invalid loadout name: {0}")]
     InvalidLoadoutName(String),
+    /// A share code that cannot be read, or a loadout that does not fit in one.
+    #[error("{0}")]
+    InvalidShareCode(String),
     /// State or marker JSON failed to serialize.
     #[error("JSON error: {0}")]
     Json(#[from] serde_json::Error),

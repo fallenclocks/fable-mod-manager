@@ -508,6 +508,20 @@ fn a_double_click_on_play_starts_the_game_once() {
 }
 
 #[test]
+fn a_wrong_share_code_is_not_called_a_wrong_name() {
+    let mut w = window(&["alpha"], ViewDensity::Compact, [1280.0, 800.0]);
+    w.click(w.rect("Loadouts").center(), LEFT);
+    let field = w.h.get_by_role_and_label(egui::Role::TextInput, "Import share code");
+    let field = field.rect().center();
+    w.click(field, LEFT);
+    w.h.event(Event::Text("nonsense".to_owned()));
+    w.h.run();
+    w.click(w.rect("Add loadout").center(), LEFT);
+    let message = "This is not a share code. Share codes start with 'FMM1:'.";
+    assert!(w.h.query_by_label(message).is_some());
+}
+
+#[test]
 fn a_deleted_or_overwritten_loadout_comes_back_with_undo() {
     let mut w = window(&["alpha", "bravo"], ViewDensity::Compact, [1280.0, 800.0]);
     w.click(w.rect("Loadouts").center(), LEFT);
