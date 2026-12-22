@@ -28,6 +28,7 @@ impl ModsApp {
         let mut do_copy_plain = false;
         let mut do_backup_zip = false;
         let mut do_export_modpack = false;
+        let mut link_action = None;
         let active_match_name = self.active_matching_loadout_name();
 
         ScrollArea::vertical()
@@ -220,9 +221,11 @@ impl ModsApp {
                             );
                             ui.add_space(4.0);
                             if preview.is_empty() {
-                                ui.label(
-                                    "No switch, order, or config changes needed — current setup already matches this loadout.",
-                                );
+                                ui.label(if preview.missing_mods.is_empty() {
+                                    "No switch, order, or config changes needed — current setup already matches this loadout."
+                                } else {
+                                    "No switch, order, or config changes needed for the mods you have."
+                                });
                             } else {
                                 if !preview.switch_on.is_empty() {
                                     ui.colored_label(
@@ -258,15 +261,7 @@ impl ModsApp {
                                     );
                                 }
                             }
-                            if !preview.missing_mods.is_empty() {
-                                ui.colored_label(
-                                    p.coral,
-                                    format!(
-                                        "Missing pinned mods: {}",
-                                        preview.missing_mods.join(", ")
-                                    ),
-                                );
-                            }
+                            link_action = self.source_links.render_missing_mods(ui, p, preview);
                             if !preview.version_mismatches.is_empty() {
                                 let details: Vec<String> = preview
                                     .version_mismatches
@@ -426,9 +421,10 @@ impl ModsApp {
                         ui.add_space(6.0);
                         if !self.last_share_code.is_empty() {
                             ui.horizontal_wrapped(|ui| {
-                                ui.label("Exported code:");
+                                let lbl = ui.label("Exported code:");
                                 let mut ro = self.last_share_code.clone();
-                                ui.add(egui::TextEdit::singleline(&mut ro).desired_width(300.0));
+                                ui.add(egui::TextEdit::singleline(&mut ro).desired_width(300.0))
+                                    .labelled_by(lbl.id);
                                 if ui.small_button("Copy share code").clicked() {
                                     ui.ctx().copy_text(self.last_share_code.clone());
                                     self.push_toast(
@@ -490,6 +486,10 @@ impl ModsApp {
                             &mut self.modpack_include_mods,
                             "Include sandboxed mod folders in portable .fmmpack.zip (native DLLs excluded for safety)",
                         );
+                        ui.checkbox(
+                            &mut self.source_links.include_in_pack,
+                            "Include links to where mods came from in the modpack",
+                        );
                     });
             });
 
@@ -529,7 +529,7 @@ impl ModsApp {
             let pack_name = active_match_name
                 .as_deref()
                 .unwrap_or("Albion Modpack");
-            match export_portable_modpack_zip(&mods_dir, pack_name, self.modpack_include_mods) {
+            match export_portable_modpack_zip(&mods_dir, pack_name, self.modpack_include_mods, self.source_links.include_in_pack) {
                 Ok(path) => {
                     self.push_toast(
                         false,
@@ -555,25 +555,20 @@ impl ModsApp {
         }
 
         if let Some(target) = share_target {
-            match encode_loadout_code(&target) {
-                Ok(code) => {
-                    ui.ctx().copy_text(code.clone());
-                    self.last_share_code = code;
-                    self.push_toast(
-                        false,
-                        format!("Generated and copied share code for '{}'.", target.name),
-                        None,
-                    );
-                }
-                Err(err) => {
-                    self.push_toast(true, err.to_string(), None);
-                }
-            }
+            self.share_loadout(ui.ctx(), target);
+        }
+
+        if let Some(action) = link_action {
+            self.apply_loadout_link_action(ui.ctx(), action);
         }
 
         if do_import_code {
             match import_loadout_code(&mods_dir, &self.import_share_code_input) {
-                Ok(imported) => {
+                Ok(decoded) => {
+                    let imported = decoded.loadout;
+                    let left_out = self
+                        .source_links
+                        .note_import(&imported.name, decoded.dropped_links);
                     self.import_share_code_input.clear();
                     self.loadouts = list_loadouts(&mods_dir);
                     let installed_ids: Vec<String> = self
@@ -586,7 +581,7 @@ impl ModsApp {
                     self.push_toast(
                         false,
                         format!(
-                            "Imported loadout '{}'. Review preview before applying.",
+                            "Imported loadout '{}'. Review preview before applying.{left_out}",
                             imported.name
                         ),
                         None,
@@ -644,6 +639,7 @@ impl ModsApp {
                     load_order: preview.target_load_order,
                     pinned_versions: preview.pinned_versions,
                     configs: preview.target_configs,
+                    source_links: preview.source_links,
                 };
                 match apply_full_loadout(&mods_dir, &loadout, &installed_ids) {
                     Ok(snapshot) => {

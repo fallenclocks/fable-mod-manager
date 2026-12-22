@@ -10,6 +10,7 @@ use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use fablex_install::SourceUrl;
 use egui::{FontData, FontDefinitions, FontFamily};
 use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE};
@@ -220,6 +221,32 @@ pub fn open_local_path(path: &Path) -> Result<(), String> {
     };
     if (res.0 as usize) <= 32 {
         return Err(format!("Windows could not open '{}'.", path.display()));
+    }
+    Ok(())
+}
+
+/// Opens a checked web address in the default browser.
+///
+/// The address is handed to the shell as the object to open, with no parameters and no command
+/// line of our own. [`SourceUrl`] guarantees `https` and no quotes, spaces or backslashes, so the
+/// browser's registered command cannot be extended by it either.
+#[allow(unsafe_code)]
+pub fn open_web_address(url: &SourceUrl) -> Result<(), String> {
+    let verb = to_wide_null(OsStr::new("open"));
+    let target = to_wide_null(OsStr::new(url.as_str()));
+    // SAFETY: Both `verb` and `target` are NUL-terminated UTF-16 strings alive across the call.
+    let res = unsafe {
+        ShellExecuteW(
+            None,
+            PCWSTR(verb.as_ptr()),
+            PCWSTR(target.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if (res.0 as usize) <= 32 {
+        return Err("Windows could not open your browser. Copy the address instead.".to_owned());
     }
     Ok(())
 }

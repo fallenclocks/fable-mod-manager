@@ -9,11 +9,13 @@
 
 pub mod archive;
 pub mod error;
+mod kept_copies;
 pub mod load_order;
 pub mod loadouts;
 pub mod marker;
 pub mod recycle;
 pub mod save_backups;
+pub mod source_link;
 pub mod state;
 mod transaction;
 
@@ -38,6 +40,7 @@ pub use archive::{
     DEFAULT_RATIO_MIN_BYTES,
 };
 pub use error::{InstallError, UnrestoredMod};
+pub use kept_copies::{forget_copy, interrupted_copies, put_back_kept_copy, InterruptedCopy};
 pub use load_order::{
     clear_load_order, compute_dependency_graph, enable_with_dependencies, inspect_mod_dependencies,
     load_layout, load_order_path, read_load_order_ids, save_layout, save_load_order,
@@ -45,10 +48,10 @@ pub use load_order::{
     LoadOrderRule, ModLayout, LAYOUT_FILE, LAYOUT_SCHEMA_VERSION,
 };
 pub use loadouts::{
-    apply_full_loadout, apply_loadout, decode_loadout_code, delete_loadout, diff_loadouts,
+    apply_full_loadout, apply_loadout, decode_loadout_code, decode_share_code, delete_loadout, diff_loadouts,
     encode_loadout_code, export_config_backup_zip, export_portable_modpack_zip,
     find_matching_loadout, import_loadout_code, list_loadouts, loadouts_dir, preview_loadout,
-    restore_full_snapshot, restore_mods_state, save_loadout, write_loadout_file, Loadout,
+    restore_full_snapshot, restore_mods_state, save_loadout, write_loadout_file, DecodedShareCode, Loadout,
     LoadoutDiff, LoadoutPreview, LoadoutUndoSnapshot, LOADOUTS_REL_DIR, LOADOUT_SCHEMA_VERSION,
     SHARE_CODE_PREFIX,
 };
@@ -57,6 +60,9 @@ pub use marker::{
     INSTALL_MARKER_SCHEMA_VERSION,
 };
 pub use recycle::move_to_recycle_bin;
+pub use source_link::{
+    links_to_share, set_source_url, DroppedLink, SourceUrl, SourceUrlError, MAX_SOURCE_URL_BYTES,
+};
 pub use transaction::{clean_incoming, IncomingCleanup, KEPT_MODS_DIR};
 pub use state::{
     core_dll_path, is_game_running, load_mods_state, mods_state_path, save_mods_state, ModsState,
@@ -133,6 +139,9 @@ pub struct PlannedModInstall {
     pub already_installed: bool,
     /// `true` if `target_dir` exists AND carries `.fablex-install.json`.
     pub existing_has_marker: bool,
+    /// Link to write into the install record. Starts as the replaced version's link, so an update
+    /// keeps it unless the caller changes this field before [`commit_install`].
+    pub source_url: Option<SourceUrl>,
 }
 
 /// Preview metadata for a standalone ID table staged for installation.
@@ -350,8 +359,8 @@ pub fn prepare_install(
 
                 let target_dir = mods_dir.join(&manifest.mod_id);
                 let already_installed = target_dir.exists();
-                let existing_has_marker =
-                    already_installed && read_install_marker(&target_dir).is_some();
+                let existing_marker = read_install_marker(&target_dir);
+                let existing_has_marker = existing_marker.is_some();
                 let existing_version = if already_installed {
                     ModManifest::from_file_with_options(
                         &target_dir.join("manifest.json"),
@@ -375,6 +384,7 @@ pub fn prepare_install(
                     existing_version,
                     already_installed,
                     existing_has_marker,
+                    source_url: existing_marker.and_then(|m| m.source_url),
                 });
             }
 
@@ -494,8 +504,9 @@ fn commit_install_with(
 
             // Everything that can fail inside staging happens before any installed mod is touched.
             for item in mods {
-                let marker =
+                let mut marker =
                     InstallMarker::new(&item.manifest.mod_id, &item.archive_name, &item.sha256);
+                marker.source_url.clone_from(&item.source_url);
                 write_install_marker(&item.staged_dir, &marker)?;
             }
 
@@ -906,6 +917,7 @@ fn remove_mod_with(
 
     let (kept_copy, warning) =
         split_not_recycled(transaction::take_out(mods_dir, mod_id, &target_dir, ops)?);
+    kept_copies::forget_mod(mods_dir, mod_id);
 
     // If the mod was switched off in `disabled_mods.toml`, clean up its entry so reinstalling it
     // later starts switched on.

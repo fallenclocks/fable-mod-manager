@@ -9,8 +9,9 @@ use tempfile::TempDir;
 
 use super::{clean_incoming, FileOps, MoveStep, RealOps, KEPT_MODS_DIR};
 use crate::error::InstallError;
+use crate::kept_copies::{put_back_with, INSTALLING_FILE};
 use crate::{
-    commit_install_with, list_mods, prepare_install, remove_mod_with, ArchiveLimits, CommitOptions,
+    commit_install_with, core_dll_path, forget_copy, interrupted_copies, list_mods, prepare_install, remove_mod_with, ArchiveLimits, CommitOptions,
     InstallOutcome,
 };
 
@@ -44,7 +45,8 @@ impl FileOps for FaultyOps {
 }
 
 struct Fixture {
-    _tmp: TempDir,
+    /// `None` in the child process of the kill test, which must not delete the folder.
+    _tmp: Option<TempDir>,
     mods_dir: PathBuf,
     root: PathBuf,
 }
@@ -57,7 +59,7 @@ impl Fixture {
         let mods_dir = root.join("FableExtMods");
         fs::create_dir_all(&mods_dir).unwrap();
         let fx = Self {
-            _tmp: tmp,
+            _tmp: Some(tmp),
             mods_dir,
             root,
         };
@@ -314,6 +316,225 @@ fn crash_between_renames_leaves_the_old_copy_where_no_cleanup_deletes_it() {
         clean_incoming(&fx.mods_dir).unwrap();
         assert_eq!(fx.copies_of(id, "1.0.0").len(), 1, "{id}: old copy lost");
     }
+}
+
+/// Leaves `FableExtMods/` as a crash does while `at` is being replaced.
+fn crash(fx: &Fixture, at: &'static str) {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        fx.install(&IDS, "2.0.0", &CrashAt(at))
+    }))
+    .unwrap_err();
+}
+
+#[test]
+fn crash_leaves_an_offer_only_for_the_mod_that_is_missing() {
+    for id in IDS {
+        let fx = Fixture::new(&IDS);
+        crash(&fx, id);
+        let offers = interrupted_copies(&fx.mods_dir);
+        assert_eq!(offers.len(), 1, "{id}: {offers:?}");
+        let copy = &offers[0];
+        assert_eq!(copy.mod_id, id);
+        assert_eq!(
+            (copy.name.as_deref(), copy.version.as_deref()),
+            (Some(id), Some("1.0.0"))
+        );
+        assert_eq!(fx.copies_of(id, "1.0.0"), vec![copy.path.clone()]);
+
+        put_back_with(&fx.mods_dir, copy, &FaultyOps::default()).unwrap();
+        assert_eq!(fx.installed_content(id), Some(content(id, "1.0.0")));
+        assert_eq!(interrupted_copies(&fx.mods_dir), []);
+        // Copies of the mods replaced before the crash are still there.
+        for other in IDS.into_iter().take_while(|o| *o != id) {
+            assert_eq!(fx.copies_of(other, "1.0.0").len(), 1, "{id}: {other}");
+        }
+    }
+}
+
+/// Ends the process the way a crash or `taskkill` does: nothing is cleaned up.
+struct AbortAt(&'static str);
+
+impl FileOps for AbortAt {
+    fn rename(&self, step: MoveStep, mod_id: &str, from: &Path, to: &Path) -> io::Result<()> {
+        if step == MoveStep::Place && mod_id == self.0 {
+            std::process::abort();
+        }
+        fs::rename(from, to)
+    }
+
+    fn recycle(&self, _mod_id: &str, _path: &Path) -> Result<(), InstallError> {
+        unreachable!("aborted before recycling")
+    }
+}
+
+#[test]
+fn a_killed_process_leaves_an_offer_that_can_be_put_back() {
+    const ROOT: &str = "FABLEX_TEST_ABORT_IN";
+    if let Some(root) = std::env::var_os(ROOT).map(PathBuf::from) {
+        let child = Fixture {
+            _tmp: None,
+            mods_dir: root.join("FableExtMods"),
+            root,
+        };
+        let _ = child.install(&IDS, "2.0.0", &AbortAt("mod_b"));
+        unreachable!("the install should have aborted");
+    }
+
+    let fx = Fixture::new(&IDS);
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "transaction::tests::a_killed_process_leaves_an_offer_that_can_be_put_back",
+        ])
+        .env(ROOT, &fx.root)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    // The staging folder is still there, so nothing ran after the abort.
+    assert_eq!(
+        fs::read_dir(fx.mods_dir.join("_incoming")).unwrap().count(),
+        1
+    );
+
+    let offers = interrupted_copies(&fx.mods_dir);
+    assert_eq!(offers.len(), 1, "{offers:?}");
+    assert_eq!(offers[0].mod_id, "mod_b");
+    put_back_with(&fx.mods_dir, &offers[0], &RealOps).unwrap();
+    assert_eq!(
+        fx.installed_content("mod_b"),
+        Some(content("mod_b", "1.0.0"))
+    );
+}
+
+#[test]
+fn put_back_refuses_an_occupied_place_a_running_game_and_a_failed_move() {
+    let fx = Fixture::new(&IDS);
+    crash(&fx, "mod_b");
+    let copy = interrupted_copies(&fx.mods_dir).remove(0);
+    let target = fx.mods_dir.join("mod_b");
+
+    // Even an empty folder counts: a rename could silently replace it.
+    fs::create_dir(&target).unwrap();
+    let before = fx.snapshot();
+    let err = put_back_with(&fx.mods_dir, &copy, &RealOps).unwrap_err();
+    assert!(matches!(err, InstallError::PlaceTaken(_)), "{err}");
+    assert_eq!(fx.snapshot(), before);
+    fs::remove_dir(&target).unwrap();
+
+    let ops = FaultyOps {
+        fail_moves: vec![(MoveStep::Restore, "mod_b")],
+        ..FaultyOps::default()
+    };
+    let before = fx.snapshot();
+    put_back_with(&fx.mods_dir, &copy, &ops).unwrap_err();
+    assert_eq!(fx.snapshot(), before);
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dll = core_dll_path(&fx.mods_dir);
+        fs::create_dir_all(dll.parent().unwrap()).unwrap();
+        fs::write(&dll, b"MZ").unwrap();
+        let before = fx.snapshot();
+        let game = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&dll)
+            .unwrap();
+        let err = put_back_with(&fx.mods_dir, &copy, &RealOps).unwrap_err();
+        assert!(matches!(err, InstallError::GameRunning), "{err}");
+        drop(game);
+        assert_eq!(fx.snapshot(), before);
+    }
+
+    // Something that is not a stranded copy is not moved into the library.
+    let mut other = copy.clone();
+    other.path = fx.root.clone();
+    put_back_with(&fx.mods_dir, &other, &RealOps).unwrap_err();
+    put_back_with(&fx.mods_dir, &copy, &RealOps).unwrap();
+}
+
+#[test]
+fn copies_kept_for_other_reasons_are_never_offered() {
+    // An update whose old version could not be recycled, followed by a deliberate removal.
+    let fx = Fixture::new(&IDS);
+    let ops = FaultyOps {
+        fail_recycle: IDS.to_vec(),
+        ..FaultyOps::default()
+    };
+    fx.install(&IDS, "2.0.0", &ops).unwrap();
+    remove_mod_with(&fx.mods_dir, "mod_a", false, &FaultyOps::default()).unwrap();
+    // A removal that fell back to `_kept_mods/`.
+    remove_mod_with(&fx.mods_dir, "mod_b", false, &ops).unwrap();
+    assert_eq!(fx.copies_of("mod_a", "1.0.0").len(), 1);
+    assert_eq!(fx.copies_of("mod_b", "2.0.0").len(), 1);
+    assert_eq!(interrupted_copies(&fx.mods_dir), []);
+
+    // Replaced before the crash, then removed on purpose.
+    let fx = Fixture::new(&IDS);
+    crash(&fx, "mod_b");
+    remove_mod_with(&fx.mods_dir, "mod_a", false, &FaultyOps::default()).unwrap();
+    let offers = interrupted_copies(&fx.mods_dir);
+    assert_eq!(offers.len(), 1);
+    assert_eq!(offers[0].mod_id, "mod_b");
+    assert_eq!(fx.copies_of("mod_a", "1.0.0").len(), 1);
+}
+
+#[test]
+fn a_forgotten_copy_stays_on_disk_but_is_not_offered_again() {
+    let fx = Fixture::new(&IDS);
+    crash(&fx, "mod_b");
+    let copy = interrupted_copies(&fx.mods_dir).remove(0);
+    forget_copy(&copy).unwrap();
+    assert_eq!(interrupted_copies(&fx.mods_dir), []);
+    assert_eq!(fx.copies_of("mod_b", "1.0.0"), [copy.path]);
+}
+
+#[test]
+fn a_failed_rollback_leaves_an_offer_too() {
+    let fx = Fixture::new(&IDS);
+    let ops = FaultyOps {
+        fail_moves: vec![(MoveStep::Place, "mod_c"), (MoveStep::Restore, "mod_a")],
+        ..FaultyOps::default()
+    };
+    fx.install(&IDS, "2.0.0", &ops).unwrap_err();
+    let offers = interrupted_copies(&fx.mods_dir);
+    assert_eq!(offers.len(), 1);
+    assert_eq!(offers[0].mod_id, "mod_a");
+}
+
+/// Looks at the library from outside while `mod_b` is out of its place.
+#[cfg(windows)]
+struct LookDuringInstall(PathBuf);
+
+#[cfg(windows)]
+impl FileOps for LookDuringInstall {
+    fn rename(&self, step: MoveStep, mod_id: &str, from: &Path, to: &Path) -> io::Result<()> {
+        if step == MoveStep::Place && mod_id == "mod_b" {
+            assert!(!self.0.join("mod_b").exists());
+            assert_eq!(interrupted_copies(&self.0), []);
+        }
+        fs::rename(from, to)
+    }
+
+    fn recycle(&self, _mod_id: &str, _path: &Path) -> Result<(), InstallError> {
+        let kept = self.0.join(KEPT_MODS_DIR);
+        for folder in fs::read_dir(kept).unwrap() {
+            assert!(!folder.unwrap().path().join(INSTALLING_FILE).exists());
+        }
+        Err(InstallError::NotRecycled {
+            path: PathBuf::new(),
+            reason: "test".to_owned(),
+        })
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_running_install_is_not_mistaken_for_an_interrupted_one() {
+    let fx = Fixture::new(&IDS);
+    fx.install(&IDS, "2.0.0", &LookDuringInstall(fx.mods_dir.clone()))
+        .unwrap();
 }
 
 #[test]
