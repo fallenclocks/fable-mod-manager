@@ -15,9 +15,7 @@ impl ModsApp {
 
         let game_dir = self.game_dir.clone();
         let mods_dir = self.mods_dir.clone();
-        let bypassed = game_dir
-            .as_deref()
-            .is_some_and(launcher::is_vanilla_bypassed);
+        let bypassed = self.game_files.bypassed;
         let game_running = self.is_game_running();
 
         let mut set_theme: Option<ThemeMode> = None;
@@ -589,6 +587,7 @@ impl ModsApp {
         }
         if clean_staging {
             if let Some(ref dir) = mods_dir {
+                self.release_library_files();
                 match mod_insights::clean_incoming_staging(dir) {
                     Ok(done) => {
                         let mut msg = format!(

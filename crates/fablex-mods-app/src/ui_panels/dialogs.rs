@@ -8,9 +8,7 @@ impl ModsApp {
             return;
         }
         let game_dir = self.game_dir.clone();
-        let bypassed = game_dir
-            .as_deref()
-            .is_some_and(launcher::is_vanilla_bypassed);
+        let bypassed = self.game_files.bypassed;
         let mut close = false;
         let mut restore_proxy = false;
 
@@ -71,7 +69,7 @@ impl ModsApp {
                             "Mods are back on.".to_owned(),
                             None,
                         );
-                        self.refresh_all();
+                        self.refresh_switches();
                     }
                     Ok(false) => {}
                     Err(err) => {

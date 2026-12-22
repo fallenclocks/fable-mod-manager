@@ -150,6 +150,10 @@ impl ModsApp {
             return;
         };
         let name = display_name(&copy).to_owned();
+        if !matches!(choice, Choice::OpenFolder) {
+            // Moves folders, or changes which ones the app keeps.
+            self.release_library_files();
+        }
         match choice {
             Choice::PutBack => match put_back_kept_copy(&mods_dir, &copy) {
                 Ok(()) => {

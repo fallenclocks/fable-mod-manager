@@ -143,7 +143,7 @@ impl ModsApp {
         match launcher::prepare_launch_mode(&dir, LaunchMode::Modded) {
             Ok(_) => {
                 self.push_toast(false, "Mods are back on.".to_owned(), None);
-                self.refresh_all();
+                self.refresh_switches();
             }
             Err(err) => {
                 self.push_toast(true, format!("Could not turn mods back on: {err}"), None);
@@ -156,13 +156,17 @@ impl ModsApp {
             return;
         };
         match update_shield::acknowledge_game_update(game_dir, mods_dir) {
-            Ok(_) => {
+            Ok(record) => {
+                self.game_update_status = record
+                    .map_or_else(GameUpdateStatus::default, |r| GameUpdateStatus::Unchanged {
+                        sha256: r.sha256,
+                    });
                 self.push_toast(
                     false,
                     "Okay. You will be told the next time the game updates.".to_owned(),
                     None,
                 );
-                self.refresh_all();
+                self.refresh_switches();
             }
             Err(err) => {
                 self.push_toast(true, format!("Could not save that choice: {err}"), None);

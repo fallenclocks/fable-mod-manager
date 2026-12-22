@@ -25,9 +25,10 @@ pub struct GameHashRecord {
 }
 
 /// Result of checking `Fable.exe` against the previously recorded baseline.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum GameUpdateStatus {
     /// No `Fable.exe` is present in this directory (for example sample library).
+    #[default]
     NoExecutable,
     /// First scan recorded the current `Fable.exe` hash as the baseline.
     BaselineRecorded {
@@ -50,6 +51,15 @@ pub enum GameUpdateStatus {
     },
 }
 
+/// What [`inspect_game_exe`] found.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GameHashCheck {
+    /// How the executable compares with the recorded baseline.
+    pub status: GameUpdateStatus,
+    /// The baseline to store with [`save_baseline`], when none was recorded yet.
+    pub new_baseline: Option<GameHashRecord>,
+}
+
 /// Path to `FableExtMods/_runtime/fmm-game-hash.json`.
 #[must_use]
 pub fn hash_record_path(mods_dir: &Path) -> PathBuf {
@@ -57,39 +67,64 @@ pub fn hash_record_path(mods_dir: &Path) -> PathBuf {
 }
 
 /// Inspects `game_dir` for `Fable.exe` and compares its SHA-256 against the baseline stored under
-/// `mods_dir/_runtime/fmm-game-hash.json`.
+/// `mods_dir/_runtime/fmm-game-hash.json`. Records the baseline when there is none yet.
 pub fn check_game_update(game_dir: &Path, mods_dir: &Path) -> io::Result<GameUpdateStatus> {
+    let check = inspect_game_exe(game_dir, mods_dir, &mut sha256_file_hex)?;
+    if let Some(ref baseline) = check.new_baseline {
+        save_baseline(mods_dir, baseline)?;
+    }
+    Ok(check.status)
+}
+
+/// Like [`check_game_update`], but writes nothing and hashes the executable with `hash`.
+pub fn inspect_game_exe(
+    game_dir: &Path,
+    mods_dir: &Path,
+    hash: &mut dyn FnMut(&Path) -> io::Result<String>,
+) -> io::Result<GameHashCheck> {
     let Some((exe_name, exe_path)) = find_game_exe(game_dir) else {
-        return Ok(GameUpdateStatus::NoExecutable);
+        return Ok(GameHashCheck::default());
     };
     let meta = fs::metadata(&exe_path)?;
-    let current_sha256 = sha256_file_hex(&exe_path)?;
+    let current_sha256 = hash(&exe_path)?;
     let record_path = hash_record_path(mods_dir);
 
     if let Ok(raw) = fs::read_to_string(&record_path) {
         if let Ok(prev) = serde_json::from_str::<GameHashRecord>(&raw) {
             if prev.sha256.eq_ignore_ascii_case(&current_sha256) {
-                return Ok(GameUpdateStatus::Unchanged {
-                    sha256: current_sha256,
+                return Ok(GameHashCheck {
+                    status: GameUpdateStatus::Unchanged {
+                        sha256: current_sha256,
+                    },
+                    new_baseline: None,
                 });
             }
-            return Ok(GameUpdateStatus::GameUpdated {
-                exe_name,
-                previous_sha256: prev.sha256,
-                current_sha256,
+            return Ok(GameHashCheck {
+                status: GameUpdateStatus::GameUpdated {
+                    exe_name,
+                    previous_sha256: prev.sha256,
+                    current_sha256,
+                },
+                new_baseline: None,
             });
         }
     }
 
-    let baseline = GameHashRecord {
-        exe_name,
-        sha256: current_sha256.clone(),
-        size_bytes: meta.len(),
-    };
-    write_record(&record_path, &baseline)?;
-    Ok(GameUpdateStatus::BaselineRecorded {
-        sha256: current_sha256,
+    Ok(GameHashCheck {
+        new_baseline: Some(GameHashRecord {
+            exe_name,
+            sha256: current_sha256.clone(),
+            size_bytes: meta.len(),
+        }),
+        status: GameUpdateStatus::BaselineRecorded {
+            sha256: current_sha256,
+        },
     })
+}
+
+/// Stores `record` as the executable the player last accepted.
+pub fn save_baseline(mods_dir: &Path, record: &GameHashRecord) -> io::Result<()> {
+    write_record(&hash_record_path(mods_dir), record)
 }
 
 /// Updates the stored `Fable.exe` baseline to the current executable after the player refreshes
@@ -105,7 +140,7 @@ pub fn acknowledge_game_update(game_dir: &Path, mods_dir: &Path) -> io::Result<O
         sha256,
         size_bytes: meta.len(),
     };
-    write_record(&hash_record_path(mods_dir), &record)?;
+    save_baseline(mods_dir, &record)?;
     Ok(Some(record))
 }
 

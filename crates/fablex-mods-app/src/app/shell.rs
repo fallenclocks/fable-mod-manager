@@ -44,14 +44,7 @@ impl ModsApp {
         self.poll_save_jobs(&ctx);
         self.poll_fableext_job(&ctx);
 
-        if self.auto_refresh_enabled {
-            if self.last_refresh.elapsed() >= Duration::from_secs(2) {
-                self.refresh_all();
-                ctx.request_repaint_after(Duration::from_secs(2));
-            } else if self.ipc_server.is_some() {
-                ctx.request_repaint_after(Duration::from_millis(500));
-            }
-        }
+        self.collect_background_scan();
 
         // Escape closes the dialog on top, or the mod details that fill a small window.
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !self.close_top_dialog() {
@@ -196,10 +189,7 @@ impl ModsApp {
 
         let game_running = self.is_game_running();
         let has_ready_mods = self.has_ready_mods_dir();
-        let has_exe = self
-            .game_dir
-            .as_deref()
-            .is_some_and(bootstrap::has_game_executable);
+        let has_exe = self.game_files.has_exe;
         let can_launch_vanilla = !self.in_sample_mode
             && !game_running
             && self.game_dir.is_some()
@@ -212,9 +202,10 @@ impl ModsApp {
             .iter()
             .filter(|e| e.level == LogLevel::Error)
             .count();
-        let fableext = self.fableext_root().map(|_| self.fableext_status());
+        let fableext = self.game_files.can_install.then(|| self.fableext_status());
         let readiness_checks = evaluate_launch_readiness(&ReadinessInput {
-            game_dir: self.game_dir.as_deref(),
+            has_exe,
+            bypassed: self.game_files.bypassed,
             install_status: &self.install_status,
             fableext: fableext.as_ref(),
             in_sample_mode: self.in_sample_mode,
@@ -305,5 +296,8 @@ impl ModsApp {
         self.render_share_links_modal(&ctx, &p);
         self.render_open_link_modal(&ctx, &p);
         theme::paint_focus_ring(&ctx, &p);
+
+        // Last, so a scan asked for by an edit in this frame starts right away.
+        self.start_background_scan(&ctx);
     }
 }

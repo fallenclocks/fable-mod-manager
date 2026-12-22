@@ -324,6 +324,9 @@ impl ModsApp {
         if self.tools.save_backups.job.is_some() {
             return;
         }
+        if restoring {
+            self.release_library_files();
+        }
         let (tx, rx) = mpsc::channel();
         self.tools.save_backups.message = None;
         self.tools.save_backups.job = Some(SaveJob {
@@ -394,6 +397,7 @@ impl ModsApp {
                 "The save backup stopped unexpectedly. Check your saves before playing.".to_owned(),
             ),
         };
+        self.library_edited();
         if self.mods_dir.as_deref() == Some(library.as_path()) {
             self.tools.save_snapshots = list_save_snapshots(&library);
             self.tools.cosaves = cosave_guard::scan_cosave_vault(&library);
@@ -546,5 +550,43 @@ impl ModsApp {
                 SaveJobResult::Restored(restore_save_snapshot(&request))
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use tempfile::TempDir;
+
+    use super::*;
+    use crate::app::scan_tests::{frame, make_library, open_app, Gate};
+
+    #[test]
+    fn snapshot_made_during_a_scan_stays_listed() {
+        let tmp = TempDir::new().unwrap();
+        make_library(tmp.path(), &["mod_a"]);
+        let mods_dir = tmp.path().join("FableExtMods");
+        fs::create_dir_all(mods_dir.join("_cosave_vault")).unwrap();
+        fs::write(mods_dir.join("_cosave_vault/slot.fxcs"), b"save").unwrap();
+        let mut app = open_app(tmp.path());
+        let gate = Gate::install(&mut app);
+
+        let woken = frame(&mut app);
+        gate.wait_until_read();
+        let ctx = egui::Context::default();
+        let dir = mods_dir.clone();
+        app.start_save_job(&ctx, &mods_dir, false, move || {
+            SaveJobResult::Created(create_save_snapshot(&dir, "Before boss", None))
+        });
+        while app.tools.save_backups.job.is_some() {
+            app.poll_save_jobs(&ctx);
+            std::thread::yield_now();
+        }
+        assert_eq!(app.tools.save_snapshots.len(), 1);
+
+        gate.finish(&woken);
+        frame(&mut app);
+        assert_eq!(app.tools.save_snapshots.len(), 1, "the older scan saw none");
     }
 }

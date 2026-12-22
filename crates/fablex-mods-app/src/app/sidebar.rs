@@ -130,7 +130,7 @@ impl ModsApp {
         match utility {
             Some("Toggle sidebar") => self.sidebar_collapsed_override = Some(expanded),
             Some("Open mods folder") => self.open_mods_folder(),
-            Some("Refresh") => self.refresh_all(),
+            Some("Refresh") => self.refresh_and_rehash(),
             Some(_) => self.toggle_theme(),
             None => {}
         }

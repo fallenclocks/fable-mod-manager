@@ -21,7 +21,6 @@ pub(super) struct FableExtUi {
     previous: Option<PreviousVersion>,
     job: Option<Job>,
     status: FableExtStatus,
-    fingerprint: Option<(PathBuf, setup::StatusFingerprint)>,
     /// Newest release seen the last time the player checked.
     latest: Option<FableExtRelease>,
 }
@@ -40,6 +39,8 @@ struct Job {
     cancel: CancelFlag,
     label: &'static str,
     can_cancel: bool,
+    /// Whether this job replaces files, rather than only looking.
+    writes: bool,
 }
 
 enum JobEvent {
@@ -81,7 +82,7 @@ impl ModsApp {
         self.fableext.screen = Screen::Overview;
         self.fableext.error = None;
         self.fableext.other_mod = None;
-        self.refresh_fableext_status();
+        self.check_fableext_status();
         self.fableext.root = self.fableext_root();
         self.fableext.previous = self
             .fableext
@@ -125,26 +126,40 @@ impl ModsApp {
         setup::game_root(self.game_dir.as_deref()?)
     }
 
-    /// Re-reads the installed version, but only when one of the files involved changed.
-    pub(super) fn refresh_fableext_status(&mut self) {
-        let Some(root) = self.fableext_root() else {
-            self.fableext.status = FableExtStatus::default();
-            self.fableext.fingerprint = None;
-            return;
-        };
-        let fingerprint = Some((root.clone(), setup::status_fingerprint(&root)));
-        if self.fableext.fingerprint != fingerprint {
-            self.fableext.status = setup::read_status(&root);
-            self.fableext.fingerprint = fingerprint;
-        }
+    /// Whether FableExt's files are being replaced right now, so nothing else may open them.
+    pub(super) fn fableext_is_writing(&self) -> bool {
+        self.fableext.job.as_ref().is_some_and(|job| job.writes)
+    }
+
+    /// Reads and hashes the installed files for real, never from remembered hashes.
+    fn check_fableext_status(&mut self) {
+        self.fableext.status = self
+            .fableext_root()
+            .map(|root| setup::read_status(&root))
+            .unwrap_or_default();
+    }
+
+    /// Takes over what a library scan found.
+    pub(super) fn apply_fableext_status(&mut self, status: FableExtStatus) {
+        self.fableext.status = status;
+    }
+
+    /// Call when a job may have replaced FableExt's files, whether or not it succeeded.
+    fn fableext_files_changed(&mut self) {
+        self.refresh_all();
+        self.check_fableext_status();
     }
 
     fn start_fableext_job(
         &mut self,
         ctx: &egui::Context,
         label: &'static str,
+        writes: bool,
         work: impl FnOnce(&CancelFlag, &dyn Fn(Progress)) -> JobEvent + Send + 'static,
     ) {
+        if writes {
+            self.release_library_files();
+        }
         let (tx, events) = mpsc::channel();
         let cancel = CancelFlag::default();
         self.fableext.error = None;
@@ -153,6 +168,7 @@ impl ModsApp {
             cancel: cancel.clone(),
             label,
             can_cancel: true,
+            writes,
         });
         let ctx = ctx.clone();
         std::thread::spawn(move || {
@@ -190,7 +206,7 @@ impl ModsApp {
                         "The work stopped unexpectedly. Reopen this window to see the current state."
                             .to_owned(),
                     );
-                    self.refresh_all();
+                    self.fableext_files_changed();
                     return;
                 }
             }
@@ -228,20 +244,20 @@ impl ModsApp {
                     let _ = bootstrap::bootstrap_layout(root);
                 }
                 self.fableext.screen = Screen::Done(text);
-                self.refresh_all();
+                self.fableext_files_changed();
                 self.advance_install_queue();
             }
             JobEvent::Repaired(Ok(())) => {
                 self.fableext.screen =
                     Screen::Done("The previous files are back in place.".to_owned());
-                self.refresh_all();
+                self.fableext_files_changed();
             }
             JobEvent::Found(Err(err))
             | JobEvent::Zip(Err(err))
             | JobEvent::Changed(Err(err))
             | JobEvent::Repaired(Err(err)) => {
                 self.fableext.error = Some(err);
-                self.refresh_all();
+                self.fableext_files_changed();
             }
         }
     }
@@ -515,7 +531,7 @@ impl ModsApp {
             Action::CheckGitHub => {
                 let Some(backend) = backend else { return };
                 let installed = self.fableext.status.version.clone();
-                self.start_fableext_job(ctx, "Asking GitHub for releases…", move |cancel, _| {
+                self.start_fableext_job(ctx, "Asking GitHub for releases…", false, move |cancel, _| {
                     JobEvent::Found(setup::find_release(&*backend, installed.as_ref(), cancel))
                 });
             }
@@ -524,13 +540,13 @@ impl ModsApp {
                 else {
                     return;
                 };
-                self.start_fableext_job(ctx, "Checking the zip…", move |cancel, _| {
+                self.start_fableext_job(ctx, "Checking the zip…", false, move |cancel, _| {
                     JobEvent::Zip(setup::inspect_local_zip(&path, cancel))
                 });
             }
             Action::CompareZip(zip) => {
                 let Some(backend) = backend else { return };
-                self.start_fableext_job(ctx, "Comparing with GitHub…", move |cancel, _| {
+                self.start_fableext_job(ctx, "Comparing with GitHub…", false, move |cancel, _| {
                     JobEvent::Zip(setup::compare_with_github(&*backend, &zip, cancel))
                 });
             }
@@ -539,7 +555,7 @@ impl ModsApp {
                     return;
                 };
                 let (source, choice) = (source.clone(), self.fableext.other_mod);
-                self.start_fableext_job(ctx, "Starting…", move |cancel, progress| {
+                self.start_fableext_job(ctx, "Starting…", true, move |cancel, progress| {
                     let job = JobControl { cancel, progress };
                     JobEvent::Changed(setup::install(
                         backend.as_deref(),
@@ -551,12 +567,12 @@ impl ModsApp {
                 });
             }
             Action::GoBack => {
-                self.start_fableext_job(ctx, "Starting…", move |cancel, progress| {
+                self.start_fableext_job(ctx, "Starting…", true, move |cancel, progress| {
                     JobEvent::Changed(setup::go_back(&root, &JobControl { cancel, progress }))
                 });
             }
             Action::Repair => {
-                self.start_fableext_job(ctx, "Putting the previous files back…", move |_, progress| {
+                self.start_fableext_job(ctx, "Putting the previous files back…", true, move |_, progress| {
                     progress(Progress::Replacing);
                     JobEvent::Repaired(setup::repair_interrupted(&root))
                 });
@@ -697,4 +713,58 @@ fn other_mod_choice(
         Some(OtherModChoice::Replace),
         "Take the other mod's file out of use",
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::sync::atomic::Ordering;
+
+    use tempfile::TempDir;
+
+    use super::super::scan_tests::{frame, make_library, open_app, Gate, BROKEN};
+    use super::*;
+
+    #[test]
+    fn replacing_fableext_holds_scans_back_and_drops_older_results() {
+        let tmp = TempDir::new().unwrap();
+        let game = tmp.path().to_path_buf();
+        make_library(&game, &["mod_a"]);
+        fs::write(game.join("Fable.exe"), b"game").unwrap();
+        let mut app = open_app(&game);
+        let gate = Gate::install(&mut app);
+        assert_eq!(app.fableext_status().state, InstalledState::NotInstalled);
+
+        // The scan has already seen "not installed" when the job starts.
+        let woken = frame(&mut app);
+        gate.wait_until_read();
+        gate.finish(&woken);
+        let ctx = egui::Context::default();
+        let (go, wait) = mpsc::channel();
+        app.start_fableext_job(&ctx, "Replacing", true, move |_, _| {
+            wait.recv_timeout(BROKEN).unwrap();
+            let bin = game.join("FableExtMods/_bin");
+            fs::create_dir_all(&bin).unwrap();
+            fs::write(bin.join("fablex_core.dll"), b"core").unwrap();
+            JobEvent::Repaired(Ok(()))
+        });
+        for _ in 0..3 {
+            frame(&mut app);
+        }
+        assert_eq!(gate.scans.load(Ordering::SeqCst), 1, "no scan beside the job");
+
+        go.send(()).unwrap();
+        while app.fableext_is_busy() {
+            app.poll_fableext_job(&ctx);
+            std::thread::yield_now();
+        }
+        assert_eq!(app.fableext_status().state, InstalledState::Incomplete);
+        let woken = frame(&mut app);
+        assert_eq!(app.fableext_status().state, InstalledState::Incomplete);
+        gate.wait_until_read();
+        gate.finish(&woken);
+        frame(&mut app);
+        assert_eq!(app.fableext_status().state, InstalledState::Incomplete);
+        assert_eq!(gate.scans.load(Ordering::SeqCst), 2);
+    }
 }

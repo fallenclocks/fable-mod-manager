@@ -4,7 +4,7 @@
 use egui::{vec2, Color32, CornerRadius, Margin, RichText, ScrollArea, Sense, Stroke, Ui};
 use fablex_cli::codes;
 use fablex_install::{
-    enable_with_dependencies, inspect_mod_dependencies, save_layout, LoadOrderPin, LoadOrderRule,
+    enable_with_dependencies, LoadOrderPin, LoadOrderRule,
     ModListEntry,
 };
 
@@ -281,11 +281,7 @@ impl ModsApp {
         let mut remove_after_rule: Option<String> = None;
         let mut link_action = None;
 
-        let deps = self
-            .mods_dir
-            .as_deref()
-            .map(|d| inspect_mod_dependencies(d, &entry.mod_id))
-            .unwrap_or_default();
+        let deps = self.dependency_status(&entry.mod_id);
         let requires_list = self
             .dependency_graph
             .requires
@@ -778,9 +774,7 @@ impl ModsApp {
             } else {
                 self.mod_layout.notes.insert(entry.mod_id.clone(), updated);
             }
-            if let Some(ref mods_dir) = self.mods_dir {
-                let _ = save_layout(mods_dir, &self.mod_layout);
-            }
+            self.save_mod_layout();
         }
 
         if let Some(new_cat) = category_change {
@@ -794,9 +788,7 @@ impl ModsApp {
                     self.mod_layout.mod_categories.remove(&entry.mod_id);
                 }
             }
-            if let Some(ref mods_dir) = self.mods_dir {
-                let _ = save_layout(mods_dir, &self.mod_layout);
-            }
+            self.save_mod_layout();
         }
 
         if let Some(new_pin) = pin_change {
@@ -810,9 +802,7 @@ impl ModsApp {
                     self.mod_layout.pinned_positions.remove(&entry.mod_id);
                 }
             }
-            if let Some(ref mods_dir) = self.mods_dir {
-                let _ = save_layout(mods_dir, &self.mod_layout);
-            }
+            self.save_mod_layout();
         }
         if let Some(after_id) = add_after_rule {
             let exists = self
@@ -825,18 +815,14 @@ impl ModsApp {
                     mod_id: entry.mod_id.clone(),
                     after_mod_id: after_id,
                 });
-                if let Some(ref mods_dir) = self.mods_dir {
-                    let _ = save_layout(mods_dir, &self.mod_layout);
-                }
+                self.save_mod_layout();
             }
         }
         if let Some(after_id) = remove_after_rule {
             self.mod_layout
                 .after_rules
                 .retain(|r| !(r.mod_id == entry.mod_id && r.after_mod_id == after_id));
-            if let Some(ref mods_dir) = self.mods_dir {
-                let _ = save_layout(mods_dir, &self.mod_layout);
-            }
+            self.save_mod_layout();
         }
 
         if enable_deps_clicked {
@@ -851,7 +837,7 @@ impl ModsApp {
                             ),
                             None,
                         );
-                        self.refresh_all();
+                        self.refresh_switches();
                     }
                     Err(err) => {
                         self.push_toast(true, err.to_string(), None);
@@ -1119,8 +1105,9 @@ impl ModsApp {
                             "Settings for {} saved. They apply the next time you start the game.",
                             doc.mod_id
                         );
+                        let saved_id = doc.mod_id.clone();
                         self.push_toast(false, msg, None);
-                        self.refresh_all();
+                        self.refresh_mod_settings(&saved_id);
                     }
                     Err(err) => {
                         self.push_toast(true, format!("Could not save settings: {err}"), None);
@@ -1313,7 +1300,7 @@ impl ModsApp {
                         format!("The file '{rel}' in {} is now ignored.", entry.mod_id),
                         None,
                     );
-                    self.refresh_all();
+                    self.refresh_mod_files(&entry.mod_id);
                 }
                 Err(err) => {
                     self.push_toast(true, format!("Could not ignore the file: {err}"), None);
@@ -1328,7 +1315,7 @@ impl ModsApp {
                         format!("Restored '{rel}' in {}.", entry.mod_id),
                         None,
                     );
-                    self.refresh_all();
+                    self.refresh_mod_files(&entry.mod_id);
                 }
                 Err(err) => {
                     self.push_toast(true, format!("Could not restore file: {err}"), None);

@@ -421,10 +421,18 @@ impl Version {
 
 /// Compute lowercase hex SHA-256 digest of a file using streaming 64 KiB reads.
 pub fn sha256_file_hex(path: &Path) -> io::Result<String> {
+    sha256_file_hex_until(path, &|| false)
+}
+
+/// Like [`sha256_file_hex`], but gives up with [`ErrorKind::Interrupted`] once `stop` says so.
+pub(crate) fn sha256_file_hex_until(path: &Path, stop: &dyn Fn() -> bool) -> io::Result<String> {
     let mut file = File::open(path)?;
     let mut hasher = Sha256::new();
     let mut buf = [0u8; 64 * 1024];
     loop {
+        if stop() {
+            return Err(ErrorKind::Interrupted.into());
+        }
         let n = file.read(&mut buf)?;
         if n == 0 {
             break;

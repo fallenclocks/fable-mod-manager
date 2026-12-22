@@ -383,13 +383,16 @@ impl ModsApp {
                 } else {
                     "Removed the link."
                 };
-                match set_source_url(&entry.path, url) {
-                    Ok(()) => self.push_toast(false, saved.to_owned(), None),
+                match set_source_url(&entry.path, url.clone()) {
+                    Ok(()) => {
+                        self.push_toast(false, saved.to_owned(), None);
+                        self.refresh_mod_link(&entry.mod_id, url);
+                    }
                     Err(err) => {
                         self.push_toast(true, format!("Could not save the link: {err}"), None);
+                        self.refresh_all();
                     }
                 }
-                self.refresh_all();
             }
             other => self.open_or_copy_link(ctx, other, LinkOrigin::Player),
         }

@@ -23,6 +23,7 @@ use std::cmp::Ordering as CmpOrdering;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -582,33 +583,18 @@ pub fn game_root(game_dir: &Path) -> Option<PathBuf> {
     bootstrap::has_game_executable(root).then(|| root.to_path_buf())
 }
 
-/// Size and date of each file [`read_status`] looks at.
-pub(crate) type StatusFingerprint = Vec<Option<(u64, SystemTime)>>;
-
-/// Files whose size or date changes whenever [`read_status`] could give another answer.
-pub(crate) fn status_fingerprint(root: &Path) -> StatusFingerprint {
-    [
-        LOADER,
-        LOADER_PARKED,
-        "winhttp.dll",
-        CORE_DLL,
-        SUMS_FILE,
-        INSTALL_NOTES,
-        RECORD_FILE,
-        "FableExtMods/_fableext/pending.json",
-        "FableExtMods/_runtime/fmm-vanilla-restore.json",
-    ]
-    .iter()
-    .map(|rel| {
-        let meta = fs::metadata(root.join(rel)).ok()?;
-        Some((meta.len(), meta.modified().ok()?))
-    })
-    .collect()
-}
-
 /// Works out what is installed in `root` from the files on disk.
 #[must_use]
 pub fn read_status(root: &Path) -> FableExtStatus {
+    read_status_with(root, &mut sha256_file_hex)
+}
+
+/// Like [`read_status`], but hashes the core DLL with `hash`.
+#[must_use]
+pub fn read_status_with(
+    root: &Path,
+    hash: &mut dyn FnMut(&Path) -> io::Result<String>,
+) -> FableExtStatus {
     let loaders = Loaders::read(root).ok();
     let has_core = root.join(CORE_DLL).is_file();
     let has_loader = loaders
@@ -625,7 +611,7 @@ pub fn read_status(root: &Path) -> FableExtStatus {
     };
     FableExtStatus {
         state,
-        version: has_core.then(|| installed_version(root)).flatten(),
+        version: has_core.then(|| installed_version(root, hash)).flatten(),
         bypassed: has_core && loaders.is_some_and(Loaders::bypassed),
         update_available: None,
         other_mod_loader: loaders.is_some_and(|l| l.active == Slot::OtherMod),
@@ -639,8 +625,11 @@ fn has_fallback_loader(root: &Path) -> bool {
 
 /// The app's own record counts while it still describes the core file on disk. For an install made
 /// by hand, `INSTALL.txt` counts while the core file matches the checksums shipped with it.
-fn installed_version(root: &Path) -> Option<ReleaseVersion> {
-    let core = sha256_file_hex(&root.join(CORE_DLL)).ok()?;
+fn installed_version(
+    root: &Path,
+    hash: &mut dyn FnMut(&Path) -> io::Result<String>,
+) -> Option<ReleaseVersion> {
+    let core = hash(&root.join(CORE_DLL)).ok()?;
     let record = fs::read(root.join(RECORD_FILE))
         .ok()
         .and_then(|raw| serde_json::from_slice::<InstallRecord>(&raw).ok());
@@ -1020,7 +1009,7 @@ fn install_with_hooks(
         ));
     }
 
-    let from = installed_version(root);
+    let from = installed_version(root, &mut sha256_file_hex);
     let mut journal = Journal::new(&run_dir.name);
     journal.from_version = from.as_ref().map(ToString::to_string);
     journal.to_version = Some(version.to_string());
@@ -1202,7 +1191,7 @@ fn go_back_with_hooks(
 
     let run_dir = RunDir::create(root)?;
     let mut journal = Journal::new(&run_dir.name);
-    journal.from_version = installed_version(root).map(|v| v.to_string());
+    journal.from_version = installed_version(root, &mut sha256_file_hex).map(|v| v.to_string());
     journal.to_version = version.as_ref().map(ToString::to_string);
     let mut expected = BTreeMap::new();
     let mut expect = |target: &str, source: &str| -> Result<(), String> {

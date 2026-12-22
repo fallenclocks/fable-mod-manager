@@ -14,9 +14,8 @@ use fablex_install::{
     IncomingCleanup, ModListEntry, ModsState, INCOMING_DIR, MODS_STATE_SCHEMA_VERSION,
 };
 
-use crate::bootstrap::{self, InstallStatus};
+use crate::bootstrap::InstallStatus;
 use crate::fableext_setup::{FableExtStatus, InstalledState};
-use crate::launcher;
 use crate::log_viewer::{LogEntry, LogLevel};
 use crate::update_shield::GameUpdateStatus;
 
@@ -215,8 +214,10 @@ pub struct ReadinessCheck {
 /// Input parameters for [`evaluate_launch_readiness`].
 #[derive(Debug, Clone)]
 pub struct ReadinessInput<'a> {
-    /// Active game root directory.
-    pub game_dir: Option<&'a Path>,
+    /// Whether `Fable.exe` is in the game folder.
+    pub has_exe: bool,
+    /// Whether the loader is parked after a launch without mods.
+    pub bypassed: bool,
     /// Current bootstrap install status.
     pub install_status: &'a InstallStatus,
     /// What the FableExt setup found, or `None` when the folder has no game to look at.
@@ -270,7 +271,7 @@ pub fn evaluate_launch_readiness(input: &ReadinessInput<'_>) -> Vec<ReadinessChe
     let mut checks = Vec::with_capacity(6);
 
     // 1. Game executable / launcher
-    let has_exe = input.game_dir.is_some_and(bootstrap::has_game_executable);
+    let has_exe = input.has_exe;
     if input.in_sample_mode {
         checks.push(ReadinessCheck {
             id: "exe",
@@ -321,7 +322,7 @@ pub fn evaluate_launch_readiness(input: &ReadinessInput<'_>) -> Vec<ReadinessChe
             state: CheckState::Fail,
         });
     } else if input.fableext.is_some_and(|f| f.bypassed)
-        || input.game_dir.is_some_and(launcher::is_vanilla_bypassed)
+        || input.bypassed
     {
         checks.push(ReadinessCheck {
             id: "proxy",
@@ -534,8 +535,8 @@ fn dir_size_bytes(path: &Path) -> u64 {
             continue;
         };
         for entry in entries.flatten() {
-            let p = entry.path();
-            let Ok(m) = fs::symlink_metadata(&p) else {
+            // On Windows this comes with the listing, without opening each file.
+            let Ok(m) = entry.metadata() else {
                 continue;
             };
             if is_reparse_meta(&m) {
@@ -544,7 +545,7 @@ fn dir_size_bytes(path: &Path) -> u64 {
             if m.is_file() {
                 total = total.saturating_add(m.len());
             } else if m.is_dir() {
-                stack.push(p);
+                stack.push(entry.path());
             }
         }
     }
@@ -660,7 +661,8 @@ mod tests {
     fn only_a_real_and_active_fableext_counts_as_ready() {
         let check = |fableext: &FableExtStatus| {
             let checks = evaluate_launch_readiness(&ReadinessInput {
-                game_dir: None,
+                has_exe: false,
+                bypassed: false,
                 // A version.dll exists, whoever it belongs to.
                 install_status: &InstallStatus::ModdedReady,
                 fableext: Some(fableext),

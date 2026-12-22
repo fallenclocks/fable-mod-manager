@@ -18,7 +18,7 @@ impl ModsApp {
             SetupStep {
                 title: "Find your game",
                 detail: "Choose the folder that contains Fable.exe.",
-                done: self.fableext_root().is_some(),
+                done: self.game_files.can_install,
             },
             SetupStep {
                 title: "Install FableExt",
@@ -50,7 +50,7 @@ impl ModsApp {
 
     /// Whether mods cannot load here. `false` when there is no `Fable.exe` to look next to.
     pub(super) fn fableext_missing(&self) -> bool {
-        self.fableext_root().is_some() && !self.fableext_installed()
+        self.game_files.can_install && !self.fableext_installed()
     }
 
     /// A launch from this app is in the change history. A game log means FableExt ran.
@@ -166,11 +166,7 @@ impl ModsApp {
                 }
             }
             _ => {
-                let has_exe = self.launch_use_steam
-                    || self
-                        .game_dir
-                        .as_deref()
-                        .is_some_and(bootstrap::has_game_executable);
+                let has_exe = self.launch_use_steam || self.game_files.has_exe;
                 if theme::primary_button(
                     ui,
                     p,

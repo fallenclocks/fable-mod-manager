@@ -5,6 +5,8 @@ use super::*;
 impl ModsApp {
     /// Drops the mod waiting for confirmation and moves on to the next one.
     pub(super) fn cancel_install_plan(&mut self) {
+        // Dropping the plan deletes its unpacked files.
+        self.release_library_files();
         self.active_install_plan = None;
         self.active_install_diffs.clear();
         self.advance_install_queue();
@@ -187,6 +189,7 @@ impl ModsApp {
             self.active_install_diffs.clear();
             if let Some(mut plan) = self.active_install_plan.take() {
                 self.source_links.finish_install(&mut plan.payload);
+                self.release_library_files();
                 let result = commit_install(plan, CommitOptions::default());
                 let warnings = result
                     .as_ref()
@@ -279,6 +282,7 @@ impl ModsApp {
         } else if do_confirm {
             self.pending_remove = None;
             if let Some(ref mods_dir) = self.mods_dir.clone() {
+                self.release_library_files();
                 match remove_mod(mods_dir, &mod_id, false) {
                     Ok(removed) => {
                         let is_warning = removed.warning.is_some();

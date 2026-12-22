@@ -141,9 +141,7 @@ impl ModsApp {
                                         self.mod_layout.separators.push(sep);
                                     }
                                 }
-                                if let Some(ref dir) = self.mods_dir {
-                                    let _ = save_layout(dir, &self.mod_layout);
-                                }
+                                self.save_mod_layout();
                             }
                             let lbl = ui.label("New category");
                             ui.add(
@@ -186,9 +184,7 @@ impl ModsApp {
                                             collapsed: false,
                                             color: Some(self.new_category_color.clone()),
                                         });
-                                        if let Some(ref dir) = self.mods_dir {
-                                            let _ = save_layout(dir, &self.mod_layout);
-                                        }
+                                        self.save_mod_layout();
                                     }
                                     self.new_category_input.clear();
                                 }
@@ -264,7 +260,7 @@ impl ModsApp {
                             label: "resetting load order".to_owned(),
                         }),
                     );
-                    self.refresh_all();
+                    self.refresh_switches();
                 }
             }
         }
@@ -591,9 +587,7 @@ impl ModsApp {
         if let Some(sep_idx) = toggle_separator_idx {
             if let Some(sep) = self.mod_layout.separators.get_mut(sep_idx) {
                 sep.collapsed = !sep.collapsed;
-                if let Some(ref dir) = self.mods_dir {
-                    let _ = save_layout(dir, &self.mod_layout);
-                }
+                self.save_mod_layout();
             }
         }
         if let Some(sep_idx) = cycle_separator_color_idx {
@@ -605,9 +599,7 @@ impl ModsApp {
                     .unwrap_or(0);
                 let next = theme::CATEGORY_COLOR_KEYS[(pos + 1) % theme::CATEGORY_COLOR_KEYS.len()];
                 sep.color = Some(next.to_owned());
-                if let Some(ref dir) = self.mods_dir {
-                    let _ = save_layout(dir, &self.mod_layout);
-                }
+                self.save_mod_layout();
             }
         }
         if let Some((ids, en, lbl)) = category_batch_action {
@@ -645,7 +637,7 @@ impl ModsApp {
                             format!("Switched on: {}.", enabled.join(", ")),
                             None,
                         );
-                        self.refresh_all();
+                        self.refresh_switches();
                     }
                     Err(err) => self.push_toast(true, err.to_string(), None),
                 }

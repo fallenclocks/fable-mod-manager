@@ -446,7 +446,7 @@ impl ModsApp {
                             format!("The file '{rel_path}' in {mod_id} is now ignored."),
                             None,
                         );
-                        self.refresh_all();
+                        self.refresh_mod_files(&mod_id);
                     }
                     Err(err) => {
                         self.push_toast(true, format!("Could not ignore the file: {err}"), None);

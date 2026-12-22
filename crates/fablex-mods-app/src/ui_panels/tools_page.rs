@@ -515,7 +515,7 @@ impl ModsApp {
                             ),
                             None,
                         );
-                        self.refresh_all();
+                        self.refresh_switches();
                         self.tools.cosaves = cosave_guard::scan_cosave_vault(&mods_dir);
                     }
                     Err(err) => self.push_toast(true, err, None),
@@ -554,7 +554,7 @@ impl ModsApp {
                             ),
                             None,
                         );
-                        self.refresh_all();
+                        self.refresh_switches();
                     }
                     Err(err) => self.push_toast(true, err, None),
                 }
@@ -587,7 +587,7 @@ impl ModsApp {
                     None,
                 );
             }
-            self.refresh_all();
+            self.refresh_switches();
         }
         if clear_f10_all {
             if let Err(err) =
@@ -599,7 +599,7 @@ impl ModsApp {
                     None,
                 );
             }
-            self.refresh_all();
+            self.refresh_switches();
         }
 
         if gen_bundle {
