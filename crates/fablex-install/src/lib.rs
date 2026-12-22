@@ -15,6 +15,7 @@ pub mod marker;
 pub mod recycle;
 pub mod save_backups;
 pub mod state;
+mod transaction;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -35,7 +36,7 @@ pub use archive::{
     extract_zip_prefix, peek_zip_manifest_json, write_zip_entries, ArchiveLimits, DEFAULT_MAX_COMPRESSION_RATIO, DEFAULT_MAX_ENTRIES, DEFAULT_MAX_UNPACKED_BYTES,
     DEFAULT_RATIO_MIN_BYTES,
 };
-pub use error::InstallError;
+pub use error::{InstallError, UnrestoredMod};
 pub use load_order::{
     clear_load_order, compute_dependency_graph, enable_with_dependencies, inspect_mod_dependencies,
     load_layout, load_order_path, read_load_order_ids, save_layout, save_load_order,
@@ -55,10 +56,13 @@ pub use marker::{
     INSTALL_MARKER_SCHEMA_VERSION,
 };
 pub use recycle::move_to_recycle_bin;
+pub use transaction::{clean_incoming, IncomingCleanup, KEPT_MODS_DIR};
 pub use state::{
     core_dll_path, is_game_running, load_mods_state, mods_state_path, save_mods_state, ModsState,
     CORE_DLL_REL, MODS_STATE_FILE, MODS_STATE_SCHEMA_VERSION,
 };
+
+use transaction::{FileOps, NotRecycled, RealOps};
 
 /// Canonical workspace crate name for `fablex-install`.
 pub const CRATE_NAME: &str = "fablex-install";
@@ -217,6 +221,12 @@ pub struct InstalledModRecord {
     pub target_dir: PathBuf,
     /// Trust label (`#281`).
     pub trust_level: ModTrustLevel,
+    /// Where the replaced version was kept because it could not go to the Recycle Bin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_copy: Option<PathBuf>,
+    /// Message for the player when the replaced version did not go to the Recycle Bin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
 }
 
 /// Summary returned after [`commit_install`] succeeds.
@@ -235,6 +245,24 @@ pub enum InstallOutcome {
         /// Number of known builds.
         build_count: usize,
     },
+}
+
+impl InstallOutcome {
+    /// Problems the player should know about even though the install succeeded.
+    #[must_use]
+    pub fn warnings(&self) -> Vec<&str> {
+        match self {
+            Self::Mods(records) => records
+                .iter()
+                .filter_map(|r| r.warning.as_deref())
+                .collect(),
+            Self::IdTable { .. } => Vec::new(),
+        }
+    }
+}
+
+fn split_not_recycled(old_copy: Option<NotRecycled>) -> (Option<PathBuf>, Option<String>) {
+    old_copy.map_or((None, None), |c| (c.kept_copy, Some(c.warning)))
 }
 
 /// Unpacks/copies `source` (`.zip`, directory, or `fablex-ids.json`) into
@@ -406,11 +434,25 @@ fn preview_scene_check(mods_dir: &Path, planned: &[PlannedModInstall]) -> CheckR
 /// Commits a previously staged [`InstallPlan`] into `FableExtMods/`.
 ///
 /// Refuses if the game is running (`_bin/fablex_core.dll` is loaded) or if any existing target mod
-/// lacks `.fablex-install.json` and `options.force` is `false`. Replaced mod folders are sent
-/// to the Recycle Bin (`move_to_recycle_bin`) while preserving `_config/<mod_id>.toml`.
+/// lacks `.fablex-install.json` and `options.force` is `false`. `_config/<mod_id>.toml` is kept.
+///
+/// All mods are installed or none: when one cannot be placed, the ones already placed are undone.
+/// If that also fails, [`InstallError::RollbackIncomplete`] names where each old copy is.
+///
+/// Replaced mod folders then go to the Recycle Bin. When that fails the install still succeeds,
+/// the old copy stays under [`KEPT_MODS_DIR`], and [`InstallOutcome::warnings`] says where.
 pub fn commit_install(
     plan: InstallPlan,
     options: CommitOptions,
+) -> Result<InstallOutcome, InstallError> {
+    commit_install_with(plan, options, &RealOps)
+}
+
+/// [`commit_install`] on top of replaceable filesystem actions.
+fn commit_install_with(
+    plan: InstallPlan,
+    options: CommitOptions,
+    ops: &dyn FileOps,
 ) -> Result<InstallOutcome, InstallError> {
     if is_game_running(&plan.mods_dir) {
         return Err(InstallError::GameRunning);
@@ -434,7 +476,7 @@ pub fn commit_install(
         PlannedPayload::Mods { mods, .. } => {
             // Check marker provenance on EVERY target before modifying any folder.
             for item in mods {
-                if item.target_dir.exists()
+                if transaction::occupied(&item.target_dir)
                     && read_install_marker(&item.target_dir).is_none()
                     && !options.force
                 {
@@ -449,45 +491,31 @@ pub fn commit_install(
                 return Err(InstallError::InjectedBeforeRename);
             }
 
-            let backup_root = plan._staging.path().join("backup");
-            fs::create_dir_all(&backup_root).map_err(|e| InstallError::io(&backup_root, e))?;
-
-            let mut outcomes = Vec::with_capacity(mods.len());
+            // Everything that can fail inside staging happens before any installed mod is touched.
             for item in mods {
                 let marker =
                     InstallMarker::new(&item.manifest.mod_id, &item.archive_name, &item.sha256);
                 write_install_marker(&item.staged_dir, &marker)?;
-
-                let mut backup_path: Option<PathBuf> = None;
-                if item.target_dir.exists() {
-                    let b = backup_root.join(&item.manifest.mod_id);
-                    fs::rename(&item.target_dir, &b)
-                        .map_err(|e| InstallError::io(&item.target_dir, e))?;
-                    backup_path = Some(b);
-                }
-
-                if let Err(err) = fs::rename(&item.staged_dir, &item.target_dir) {
-                    // Roll back the backup immediately so the old mod remains intact.
-                    if let Some(ref b) = backup_path {
-                        let _ = fs::rename(b, &item.target_dir);
-                    }
-                    return Err(InstallError::io(&item.target_dir, err));
-                }
-
-                if let Some(b) = backup_path {
-                    // Move old version to Recycle Bin (best-effort rollback safety already achieved).
-                    move_to_recycle_bin(&b)?;
-                }
-
-                outcomes.push(InstalledModRecord {
-                    mod_id: item.manifest.mod_id.clone(),
-                    name: item.manifest.name.clone(),
-                    version: item.manifest.version.clone(),
-                    replaced_version: item.existing_version.clone(),
-                    target_dir: item.target_dir.clone(),
-                    trust_level: item.trust_level,
-                });
             }
+
+            let old_copies = transaction::swap_all(&plan.mods_dir, mods, ops)?;
+            let outcomes = mods
+                .iter()
+                .zip(old_copies)
+                .map(|(item, old_copy)| {
+                    let (kept_copy, warning) = split_not_recycled(old_copy);
+                    InstalledModRecord {
+                        mod_id: item.manifest.mod_id.clone(),
+                        name: item.manifest.name.clone(),
+                        version: item.manifest.version.clone(),
+                        replaced_version: item.existing_version.clone(),
+                        target_dir: item.target_dir.clone(),
+                        trust_level: item.trust_level,
+                        kept_copy,
+                        warning,
+                    }
+                })
+                .collect();
 
             Ok(InstallOutcome::Mods(outcomes))
         }
@@ -825,12 +853,19 @@ pub fn set_mod_enabled(mods_dir: &Path, mod_id: &str, enabled: bool) -> Result<b
 pub struct RemoveOutcome {
     /// Removed `mod_id`.
     pub mod_id: String,
-    /// Directory path that was sent to the Recycle Bin.
+    /// Directory path the mod was removed from.
     pub removed_dir: PathBuf,
+    /// Where the mod was kept because it could not go to the Recycle Bin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_copy: Option<PathBuf>,
+    /// Message for the player when the mod did not go to the Recycle Bin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
 }
 
-/// Removes an installed mod folder by moving it to the Recycle Bin (`move_to_recycle_bin`),
-/// preserving `_config/<mod_id>.toml`.
+/// Removes an installed mod folder by moving it to the Recycle Bin, preserving
+/// `_config/<mod_id>.toml`. When it cannot be recycled it is moved to [`KEPT_MODS_DIR`] and
+/// [`RemoveOutcome::warning`] says so. On error the mod is still installed.
 ///
 /// Refuses while the game is running (`_bin/fablex_core.dll` is loaded) and refuses folders without
 /// `.fablex-install.json` unless `force` is `true`.
@@ -838,6 +873,16 @@ pub fn remove_mod(
     mods_dir: &Path,
     mod_id: &str,
     force: bool,
+) -> Result<RemoveOutcome, InstallError> {
+    remove_mod_with(mods_dir, mod_id, force, &RealOps)
+}
+
+/// [`remove_mod`] on top of replaceable filesystem actions.
+fn remove_mod_with(
+    mods_dir: &Path,
+    mod_id: &str,
+    force: bool,
+    ops: &dyn FileOps,
 ) -> Result<RemoveOutcome, InstallError> {
     if is_game_running(mods_dir) {
         return Err(InstallError::GameRunning);
@@ -858,7 +903,8 @@ pub fn remove_mod(
         });
     }
 
-    move_to_recycle_bin(&target_dir)?;
+    let (kept_copy, warning) =
+        split_not_recycled(transaction::take_out(mods_dir, mod_id, &target_dir, ops)?);
 
     // If the mod was switched off in `disabled_mods.toml`, clean up its entry so reinstalling it
     // later starts switched on.
@@ -872,5 +918,7 @@ pub fn remove_mod(
     Ok(RemoveOutcome {
         mod_id: mod_id.to_owned(),
         removed_dir: target_dir,
+        kept_copy,
+        warning,
     })
 }

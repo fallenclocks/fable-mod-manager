@@ -183,6 +183,59 @@ fn mod_list_switch_unmanaged_guard_and_confirm_install_via_accessibility_tree() 
     let _beta_switch = harness.get_by_label("Beta Mod (mod_beta)");
 }
 
+/// A linked mod folder is never recycled, which reaches the "old copy kept" path without injection.
+#[cfg(windows)]
+#[test]
+fn update_and_removal_say_where_an_old_copy_that_was_not_recycled_is() {
+    let tmp = TempDir::new().unwrap();
+    let game_dir = tmp.path().join("Fable");
+    let mods_dir = game_dir.join("FableExtMods");
+    fs::create_dir_all(&mods_dir).unwrap();
+    for (id, name) in [("mod_alpha", "Alpha Mod"), ("mod_beta", "Beta Mod")] {
+        let zip = tmp.path().join(format!("{id}.zip"));
+        build_mod_zip(&zip, id, name, "1.0.0");
+        let plan = prepare_install(&mods_dir, &zip, &ArchiveLimits::default()).unwrap();
+        commit_install(plan, CommitOptions::default()).unwrap();
+        let real = tmp.path().join(id);
+        fs::rename(mods_dir.join(id), &real).unwrap();
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .args([&mods_dir.join(id), &real])
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+    }
+    let alpha_v2 = tmp.path().join("alpha2.zip");
+    build_mod_zip(&alpha_v2, "mod_alpha", "Alpha Mod", "2.0.0");
+
+    let platform = MockPlatform {
+        next_archive: Some(alpha_v2),
+        ..Default::default()
+    };
+    let mut harness = make_harness(game_dir, platform);
+    harness.run();
+
+    harness.get_by_label("Remove mod_beta").click();
+    harness.run();
+    harness.get_by_label("Confirm remove").click();
+    harness.run();
+    harness.get_by_label_contains("Removed 'mod_beta'. The old copy of 'mod_beta' could not go to the Recycle Bin, so it was kept at");
+    assert!(!mods_dir.join("mod_beta").exists());
+
+    harness.get_by_label("Install mod…").click();
+    harness.run();
+    harness.get_by_label("Confirm install").click();
+    harness.run();
+    harness.get_by_label_contains("Alpha Mod updated v1.0.0 -> v2.0.0. The old copy of 'mod_alpha' could not go to the Recycle Bin, so it was kept at");
+
+    for id in ["mod_alpha", "mod_beta"] {
+        assert!(tmp.path().join(id).join("manifest.json").is_file(), "{id}");
+        assert!(fs::read_dir(mods_dir.join("_kept_mods"))
+            .unwrap()
+            .any(|e| e.unwrap().path().join(id).join("manifest.json").is_file()));
+    }
+}
+
 #[test]
 fn running_game_banner_disables_install_and_remove_while_keeping_switches_enabled() {
     let tmp = TempDir::new().unwrap();

@@ -1118,6 +1118,9 @@ impl ModsApp {
                         outcome.cleaned_staging_entries
                     ));
                 }
+                for copy in &outcome.rescued_mod_copies {
+                    notes.push(format!("kept an old mod copy at {}", copy.display()));
+                }
                 let detail = if notes.is_empty() {
                     "snapshot saved".to_owned()
                 } else {
