@@ -2487,6 +2487,135 @@ mod fableext_setup {
         );
     }
 
+    /// A clean first run at both window sizes: find the game, install FableExt, add a mod, switch
+    /// it, play. Background scans are on, as in the real app. Every control is clicked where it is
+    /// drawn, after checking that it is inside the window.
+    #[test]
+    fn a_new_player_can_go_from_first_run_to_playing_in_both_window_sizes() {
+        for size in [[1024.0, 680.0], [640.0, 400.0]] {
+            let tmp = TempDir::new().unwrap();
+            let game = tmp.path().join("Fable");
+            fs::create_dir_all(&game).unwrap();
+            fs::write(game.join("Fable.exe"), b"MZ").unwrap();
+            let archive = tmp.path().join("first.zip");
+            build_mod_zip(&archive, "first_mod", "First Mod", "1.0.0");
+            let platform = NewPlayer {
+                game: game.clone(),
+                archive,
+                runtime: runtime_zip(tmp.path(), "v0.1.0"),
+                launches: Arc::default(),
+            };
+            let launches = Arc::clone(&platform.launches);
+            let requests = Arc::new(Mutex::new(0));
+            let mut app = ModsApp::new(None, Vec::new(), Box::new(platform));
+            app.set_update_backend(Arc::new(CountingBackend(Arc::clone(&requests))));
+            let mut h = harness_of(app, size);
+
+            wait_for(&mut h, "Welcome to Fable Mod Manager");
+            press(&mut h, "No thanks");
+            wait_for(&mut h, "Set up mods (0 of 4 done)");
+            press(&mut h, "Choose game folder…");
+
+            wait_for(&mut h, "Set up mods (1 of 4 done)");
+            press(&mut h, "Install FableExt…");
+            wait_for(&mut h, "FableExt is not installed.");
+            press(&mut h, "Install from a zip I already have…");
+            wait_for(&mut h, "Install FableExt v0.1.0?");
+            press(&mut h, "Install v0.1.0");
+            wait_for(&mut h, "FableExt v0.1.0 is in place.");
+            press(&mut h, "Close FableExt setup");
+
+            wait_for(&mut h, "Set up mods (2 of 4 done)");
+            press(&mut h, "Add your first mod");
+            // The menu stays open when the scan that is running ends and the page changes with it.
+            wait_until_scanned(&mut h);
+            press(&mut h, "From a zip file…");
+            wait_for(&mut h, "First Mod (first_mod)");
+            press(&mut h, "Install");
+            assert!(game.join("FableExtMods/first_mod/manifest.json").is_file());
+
+            press(&mut h, "Home");
+            wait_for(&mut h, "Set up mods (3 of 4 done)");
+            press(&mut h, "Play now");
+            assert_eq!(*launches.lock().unwrap(), [LaunchMode::Modded]);
+
+            press(&mut h, "Mods");
+            let off = || {
+                fablex_install::load_mods_state(&game.join("FableExtMods"))
+                    .0
+                    .off
+                    .contains("first_mod")
+            };
+            assert!(!off());
+            press(&mut h, "First Mod (first_mod)");
+            assert!(off(), "the switch is saved");
+            press(&mut h, "Home");
+            assert!(h.query_all_by_label_contains("Set up mods").next().is_none());
+            assert_eq!(*requests.lock().unwrap(), 0, "nobody was contacted");
+        }
+    }
+
+    fn wait_until_scanned(h: &mut Harness<'static, ModsApp>) {
+        for _ in 0..500 {
+            h.step();
+            if !h.state().is_scanning() {
+                h.run_steps(4);
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("the scan never ended");
+    }
+
+    /// Scrolls to a control, checks that all of it is inside the window, and clicks it.
+    fn press(h: &mut Harness<'static, ModsApp>, label: &str) {
+        h.run_steps(4);
+        h.get_all_by_label(label).last().unwrap().scroll_to_me();
+        h.run_steps(8);
+        let node = h.get_all_by_label(label).last().unwrap();
+        let (screen, rect) = (h.ctx.content_rect(), node.rect());
+        assert!(screen.contains_rect(rect), "'{label}' at {rect:?} in {screen:?}");
+        node.click();
+        h.run_steps(4);
+    }
+
+    /// Picks the player's game folder, mod and FableExt zip, and notes how the game was started.
+    #[derive(Debug)]
+    struct NewPlayer {
+        game: PathBuf,
+        archive: PathBuf,
+        runtime: PathBuf,
+        launches: Arc<Mutex<Vec<LaunchMode>>>,
+    }
+
+    impl AppPlatform for NewPlayer {
+        fn pick_mod_archive(&mut self) -> Option<PathBuf> {
+            Some(self.archive.clone())
+        }
+        fn pick_mod_folder(&mut self) -> Option<PathBuf> {
+            None
+        }
+        fn pick_game_folder(&mut self) -> Option<PathBuf> {
+            Some(self.game.clone())
+        }
+        fn pick_any_file(&mut self, _: &str) -> Option<PathBuf> {
+            Some(self.runtime.clone())
+        }
+        fn open_local_path(&mut self, _: &Path) -> Result<(), String> {
+            Ok(())
+        }
+        fn launch_game(
+            &mut self,
+            _: &Path,
+            mode: LaunchMode,
+            _: bool,
+            _: &[String],
+        ) -> Result<(), String> {
+            self.launches.lock().unwrap().push(mode);
+            Ok(())
+        }
+    }
+
     #[test]
     fn a_running_game_is_reported_in_the_window() {
         use std::os::windows::fs::OpenOptionsExt as _;
