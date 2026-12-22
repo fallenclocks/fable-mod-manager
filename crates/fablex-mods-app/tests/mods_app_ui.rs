@@ -1725,7 +1725,7 @@ fn save_backups_say_what_is_missing_and_restore_only_to_a_confirmed_folder() {
     let mut harness = save_guard_harness(&game_dir, platform);
     wait_for_text(&mut harness, "Game saves are not included. To include them");
     harness.get_by_label("Create save snapshot").click();
-    wait_for_text(&mut harness, "Game saves: not included");
+    wait_for_text(&mut harness, "The game's own saves are not in this snapshot");
 
     // 2. A chosen folder is included, and an unreadable file is named.
     harness.get_by_label("Choose game saves folder…").click();

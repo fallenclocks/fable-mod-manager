@@ -115,6 +115,14 @@ fn render_problems(ui: &mut Ui, p: &Palette, id: &str, problems: &[SnapshotProbl
 /// One plain sentence on how far the snapshot can be trusted.
 fn describe_state(snap: &SaveSnapshotInfo, p: &Palette) -> (String, Color32) {
     match &snap.state {
+        SnapshotState::Complete
+            if snap.game_saves_folder.is_none() && snap.kind == SnapshotKind::Manual =>
+        {
+            (
+                "Mod save data is complete. The game's own saves are not in this snapshot.".to_owned(),
+                p.gold,
+            )
+        }
         SnapshotState::Complete => ("Complete".to_owned(), p.accent_highlight),
         SnapshotState::Incomplete => (
             format!(
