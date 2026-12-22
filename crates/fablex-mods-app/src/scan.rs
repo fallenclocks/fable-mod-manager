@@ -484,6 +484,11 @@ impl Scanner {
         }
     }
 
+    /// Changes with every edit: equal numbers mean that nothing was edited in between.
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation
+    }
+
     /// Whether a scan is running or waiting to start.
     pub(crate) fn is_busy(&self) -> bool {
         self.active.is_some() || self.queued.is_some()

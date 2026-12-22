@@ -39,7 +39,8 @@ impl ModsApp {
                                     // Which steps are left is only known once the search ends.
                                     setup::looking_for_game(ui, p);
                                     ui.add_space(8.0);
-                                    if ui.button("Choose game folder…").clicked() {
+                                    let choose = egui::Button::new("Choose game folder…");
+                                    if ui.add_enabled(!self.is_opening_folder(), choose).clicked() {
                                         self.pick_and_open_game_folder();
                                     }
                                 } else {

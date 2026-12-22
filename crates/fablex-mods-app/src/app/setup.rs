@@ -12,10 +12,7 @@ pub(super) struct SetupStep {
 
 /// Says that a search for the game is under way.
 pub(super) fn looking_for_game(ui: &mut Ui, p: &Palette) {
-    ui.horizontal(|ui| {
-        ui.add(egui::Spinner::new().size(16.0).color(p.accent_highlight));
-        ui.label(RichText::new("Looking for Fable…").color(p.text_primary));
-    });
+    theme::working(ui, p, "Looking for Fable…");
 }
 
 impl ModsApp {
@@ -151,7 +148,8 @@ impl ModsApp {
                     {
                         self.open_fableext_setup();
                     }
-                    if ui.button("Choose another folder…").clicked() {
+                    let choose = egui::Button::new("Choose another folder…");
+                    if ui.add_enabled(!self.is_opening_folder(), choose).clicked() {
                         self.pick_and_open_game_folder();
                     }
                 });
@@ -193,10 +191,12 @@ impl ModsApp {
 
     fn render_find_game_actions(&mut self, ui: &mut Ui, p: &Palette) {
         let mut open = None;
+        let opening = self.is_opening_folder();
         for item in &self.discovered_installs {
             ui.horizontal_wrapped(|ui| {
+                let use_copy = egui::Button::new(format!("Use the {} copy", item.store.label()));
                 if ui
-                    .button(format!("Use the {} copy", item.store.label()))
+                    .add_enabled(!opening, use_copy)
                     .on_hover_text(item.path.display().to_string())
                     .clicked()
                 {
@@ -219,7 +219,16 @@ impl ModsApp {
             looking_for_game(ui, p);
         }
         ui.horizontal_wrapped(|ui| {
-            if theme::primary_button(ui, p, None, "Choose game folder…", true, "").clicked() {
+            if theme::primary_button(
+                ui,
+                p,
+                None,
+                "Choose game folder…",
+                !opening,
+                "Already opening a folder.",
+            )
+            .clicked()
+            {
                 self.pick_and_open_game_folder();
             }
             if ui
@@ -232,7 +241,7 @@ impl ModsApp {
             }
         });
         if let Some(dir) = open {
-            self.open_game_dir(dir, false);
+            self.open_found_copy(dir);
         }
     }
 }

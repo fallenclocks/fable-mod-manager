@@ -7,11 +7,10 @@
 //! Opening or closing a folder drops a search that is still running: what the player picked always
 //! wins.
 
-use std::panic::{catch_unwind, AssertUnwindSafe};
-
+use super::background::Job;
 use super::*;
 use crate::hash_cache::HashCache;
-use crate::scan::{panic_text, read_folder, FolderRead, ScanInputs};
+use crate::scan::{read_folder, FolderRead, ScanInputs};
 
 /// Finds the installed copies of the game, best first. Runs on a worker thread.
 pub type GameFinder = Arc<dyn Fn() -> Vec<DiscoveredInstall> + Send + Sync>;
@@ -56,7 +55,7 @@ struct Found {
 #[derive(Default)]
 pub(super) struct GameSearch {
     queued: Option<SearchGoal>,
-    active: Option<(SearchKind, mpsc::Receiver<Result<Found, String>>)>,
+    active: Option<(SearchKind, Job<Found>)>,
 }
 
 impl GameSearch {
@@ -151,48 +150,38 @@ impl ModsApp {
             let kind = goal.kind();
             let found = search(goal, &self.platform.game_finder(), &self.scanner.hashes());
             self.apply_game_search(kind, Ok(found));
-        } else if let Some((kind, done)) = active {
-            let found = done.recv().unwrap_or_else(|_| Err(STOPPED.to_owned()));
-            self.apply_game_search(kind, found);
+        } else if let Some((kind, job)) = active {
+            self.apply_game_search(kind, job.wait());
         }
     }
 
     /// Start of a frame: shows the result of a search that has ended.
     pub(super) fn collect_game_search(&mut self) {
-        let Some((kind, done)) = &self.game_search.active else {
+        if self.is_opening_folder() {
+            // The player has chosen. This is only needed if that folder turns out to be wrong.
+            return;
+        }
+        let Some((kind, job)) = &self.game_search.active else {
             return;
         };
         let kind = *kind;
-        let found = match done.try_recv() {
-            Err(mpsc::TryRecvError::Empty) => return,
-            Err(mpsc::TryRecvError::Disconnected) => Err(STOPPED.to_owned()),
-            Ok(found) => found,
+        let Some(found) = job.poll() else {
+            return;
         };
         self.game_search.active = None;
         self.apply_game_search(kind, found);
     }
 
-    /// End of a frame: starts the search that is due. The thread is never joined, as it writes
-    /// nothing and may be waiting for a drive.
+    /// End of a frame: starts the search that is due.
     pub(super) fn start_game_search(&mut self, ctx: &egui::Context) {
         let Some(goal) = self.game_search.queued.take() else {
             return;
         };
         let kind = goal.kind();
         let (find, hashes) = (self.platform.game_finder(), self.scanner.hashes());
-        let (tx, done) = mpsc::channel();
-        let ctx = ctx.clone();
-        let started = std::thread::Builder::new()
-            .name("game-search".to_owned())
-            .spawn(move || {
-                let found = catch_unwind(AssertUnwindSafe(|| search(goal, &find, &hashes)))
-                    .map_err(|panic| panic_text(panic.as_ref()));
-                let _ = tx.send(found);
-                ctx.request_repaint();
-            });
-        match started {
-            Ok(_) => self.game_search.active = Some((kind, done)),
-            Err(err) => self.apply_game_search(kind, Err(err.to_string())),
+        match Job::start("game-search", ctx, move || search(goal, &find, &hashes)) {
+            Ok(job) => self.game_search.active = Some((kind, job)),
+            Err(err) => self.apply_game_search(kind, Err(err)),
         }
     }
 
@@ -232,6 +221,3 @@ impl ModsApp {
         }
     }
 }
-
-/// Shown when a worker ended without an answer.
-const STOPPED: &str = "the search stopped";

@@ -12,12 +12,14 @@ impl ModsApp {
             Some(Section::Fix.label()),
         );
 
+        let checking = self.is_checking_setup();
         let text = self.doctor_report_text.clone().unwrap_or_default();
         let mut do_rerun = false;
 
         ui.horizontal_wrapped(|ui| {
             if ui
-                .add(
+                .add_enabled(
+                    !text.is_empty(),
                     egui::Button::new(RichText::new("Copy report").strong().color(p.on_accent))
                         .fill(p.accent),
                 )
@@ -26,7 +28,10 @@ impl ModsApp {
                 ui.ctx().copy_text(text.clone());
                 self.push_toast(false, "Report copied.".to_owned(), None);
             }
-            if ui.button("Check again").clicked() {
+            if ui
+                .add_enabled(!checking, egui::Button::new("Check again"))
+                .clicked()
+            {
                 do_rerun = true;
             }
         });
@@ -39,6 +44,10 @@ impl ModsApp {
             .inner_margin(Margin::same(12))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
+                if checking {
+                    theme::working(ui, p, "Checking your setup…");
+                    return;
+                }
                 ScrollArea::both()
                     .id_salt("doctor_page_scroll")
                     .show(ui, |ui| {
@@ -47,11 +56,10 @@ impl ModsApp {
             });
 
         if do_rerun {
-            self.run_doctor_now();
+            self.request_setup_check();
         }
         if close {
             self.navigate_to_page(Section::Fix.page());
-            self.doctor_report_text = None;
         }
     }
 }

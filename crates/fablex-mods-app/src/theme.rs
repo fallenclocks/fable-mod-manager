@@ -1358,6 +1358,14 @@ pub(crate) fn sidebar_nav_button(
     .inner
 }
 
+/// Says that something is being worked on in the background.
+pub(crate) fn working(ui: &mut Ui, p: &Palette, text: &str) {
+    ui.horizontal(|ui| {
+        ui.add(egui::Spinner::new().size(16.0).color(p.accent_highlight));
+        ui.label(egui::RichText::new(text).color(p.text_primary));
+    });
+}
+
 /// Renders a crisp primary accent button with an optional vector icon and exact AccessKit label.
 pub(crate) fn primary_button(
     ui: &mut Ui,

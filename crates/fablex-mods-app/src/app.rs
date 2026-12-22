@@ -62,7 +62,10 @@ use crate::updater::{
 use crate::vanilla_restore;
 use crate::win_shell;
 
+#[cfg(test)]
+mod action_benchmark;
 mod attention;
+mod background;
 mod fableext_dialog;
 mod game_search;
 #[cfg(test)]
@@ -71,10 +74,14 @@ mod header;
 mod install_modals;
 mod mods_page;
 mod navigation;
+mod open_folder;
 mod refresh;
 #[cfg(test)]
 pub(crate) mod scan_tests;
 mod setup;
+mod setup_check;
+#[cfg(test)]
+mod slow_job_tests;
 mod shell;
 mod sidebar;
 mod welcome;
@@ -254,6 +261,8 @@ pub struct ModsApp {
     pub(crate) in_sample_mode: bool,
     discovered_installs: Vec<DiscoveredInstall>,
     game_search: GameSearch,
+    folder_opening: open_folder::FolderOpening,
+    setup_check: setup_check::SetupCheck,
     pub(crate) report: Option<ModListReport>,
     pub(crate) id_table_status: String,
     pending_sources: VecDeque<PathBuf>,
@@ -413,6 +422,8 @@ impl ModsApp {
             in_sample_mode: false,
             discovered_installs: Vec::new(),
             game_search,
+            folder_opening: open_folder::FolderOpening::default(),
+            setup_check: setup_check::SetupCheck::default(),
             report: None,
             id_table_status: "Checking...".to_owned(),
             pending_sources: VecDeque::from(initial_install_paths),
@@ -624,7 +635,9 @@ impl ModsApp {
         if enabled {
             return;
         }
+        self.finish_folder_opening();
         self.finish_game_search();
+        self.finish_setup_check();
         if self.scanner.is_busy() {
             self.scanner.stop();
             self.refresh_all();
@@ -989,6 +1002,9 @@ impl ModsApp {
 
     pub(crate) fn navigate_to_page(&mut self, page: ActivePage) {
         self.active_page = page;
+        if page != ActivePage::Doctor {
+            self.drop_setup_check();
+        }
         match page {
             ActivePage::Loadouts => {
                 if let Some(ref dir) = self.mods_dir {
@@ -1022,7 +1038,7 @@ impl ModsApp {
                 }
             }
             ActivePage::Doctor => {
-                self.run_doctor_now();
+                self.request_setup_check();
             }
             ActivePage::Home
             | ActivePage::FixProblem
@@ -1221,11 +1237,23 @@ impl ModsApp {
         }
     }
 
-    /// Switches the active game directory (real installation or sample practice library).
+    /// Opens a game folder (real installation or sample practice library) and reads it on the
+    /// calling thread. A folder the player chooses is read by a worker instead, see
+    /// [`ModsApp::is_opening_folder`].
     pub fn open_game_dir(&mut self, dir: PathBuf, is_sample: bool) {
+        self.switch_folder(&dir, is_sample);
+        self.refresh_all();
+        self.active_page = self.start_page();
+        self.advance_install_queue();
+    }
+
+    /// Makes `dir` the open folder and forgets everything about the one before.
+    fn switch_folder(&mut self, dir: &Path, is_sample: bool) {
+        self.drop_folder_opening();
         self.drop_game_search();
-        self.mods_dir = derive_mods_dir(Some(&dir));
-        self.game_dir = Some(dir.clone());
+        self.drop_setup_check();
+        self.mods_dir = derive_mods_dir(Some(dir));
+        self.game_dir = Some(dir.to_path_buf());
         self.in_sample_mode = is_sample;
         self.active_install_plan = None;
         self.active_install_diffs.clear();
@@ -1251,12 +1279,9 @@ impl ModsApp {
         self.clear_library_details();
         if !is_sample {
             if let Some(cb) = self.on_game_dir_changed.as_mut() {
-                cb(&dir);
+                cb(dir);
             }
         }
-        self.refresh_all();
-        self.active_page = self.start_page();
-        self.advance_install_queue();
     }
 
     /// The library when there is one, otherwise Home with the setup steps.
@@ -1270,6 +1295,8 @@ impl ModsApp {
 
     /// Leaves the current game or sample library and returns to the welcome screen.
     fn close_game_dir(&mut self) {
+        self.drop_folder_opening();
+        self.drop_setup_check();
         self.game_dir = None;
         self.mods_dir = None;
         self.in_sample_mode = false;
@@ -1436,7 +1463,7 @@ impl ModsApp {
             self.pending_sources.clear();
             return;
         };
-        if !mods_dir.is_dir() {
+        if !mods_dir.is_dir() || self.is_opening_folder() {
             return;
         }
         if !self.pending_sources.is_empty() {
@@ -1570,25 +1597,6 @@ impl ModsApp {
         }
     }
 
-    pub(crate) fn pick_and_open_game_folder(&mut self) {
-        if let Some(picked) = self.platform.pick_game_folder() {
-            let is_mods_dir = picked
-                .file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.eq_ignore_ascii_case("FableExtMods"))
-                && picked.is_dir();
-            if is_mods_dir || discovery::is_valid_game_or_vanilla(&picked) {
-                self.open_game_dir(picked, false);
-            } else {
-                self.push_toast(
-                    true,
-                    "That folder does not contain Fable.exe. Choose the folder the game is installed in.".to_owned(),
-                    None,
-                );
-            }
-        }
-    }
-
     fn fix_all_disabled_deps(&mut self) {
         let Some(ref mods_dir) = self.mods_dir.clone() else {
             return;
@@ -1610,18 +1618,6 @@ impl ModsApp {
             );
             self.refresh_switches();
         }
-    }
-
-    pub(crate) fn run_doctor_now(&mut self) {
-        let doc = run_doctor(&DoctorOptions {
-            game_dir: self.game_dir.clone(),
-            mods_dir: self.mods_dir.clone(),
-            exe: None,
-            mod_manager: Some(ModManager::Auto),
-            no_hash: false,
-            reset_asset_strikes: false,
-        });
-        self.doctor_report_text = Some(format_report_text(&doc));
     }
 }
 

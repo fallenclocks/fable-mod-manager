@@ -44,7 +44,9 @@ impl ModsApp {
         self.poll_save_jobs(&ctx);
         self.poll_fableext_job(&ctx);
 
+        self.collect_folder_opening();
         self.collect_game_search();
+        self.collect_setup_check();
         self.collect_background_scan();
 
         // Escape closes the dialog on top, or the mod details that fill a small window.
@@ -231,6 +233,7 @@ impl ModsApp {
 
         self.render_header(ui, p, &frame);
         self.render_update_question(ui, p);
+        self.render_opening_folder(ui, p);
         self.render_attention_line(ui, p, &frame);
 
         // The latest message has its own bar, so it never covers a control.
@@ -299,7 +302,9 @@ impl ModsApp {
         theme::paint_focus_ring(&ctx, &p);
 
         // Last, so a scan asked for by an edit in this frame starts right away.
+        self.start_folder_opening(&ctx);
         self.start_game_search(&ctx);
+        self.start_setup_check(&ctx);
         self.start_background_scan(&ctx);
     }
 }

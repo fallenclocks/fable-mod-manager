@@ -199,6 +199,7 @@ impl ModsApp {
     pub(crate) fn release_library_files(&mut self) {
         self.scanner.invalidate();
         self.scanner.wait_until_idle(SCAN_RELEASE_TIMEOUT);
+        self.wait_for_setup_check(SCAN_RELEASE_TIMEOUT);
     }
 
     /// Writes categories, notes, pins and favorites to disk.

@@ -279,7 +279,8 @@ impl ModsApp {
                                 (None, _) => "No game folder chosen".to_owned(),
                             };
                             ui.label(RichText::new(path).color(p.text_secondary));
-                            if ui.button("Change folder…").clicked() {
+                            let change = egui::Button::new("Change folder…");
+                            if ui.add_enabled(!self.is_opening_folder(), change).clicked() {
                                 change_folder = true;
                             }
                         });
