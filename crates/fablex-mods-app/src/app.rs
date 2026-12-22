@@ -154,6 +154,10 @@ pub trait AppPlatform: std::fmt::Debug {
     fn pick_any_file(&mut self, _title: &str) -> Option<PathBuf> {
         None
     }
+    /// Opens a folder picker for the folder holding the game's own saves.
+    fn pick_save_folder(&mut self, _title: &str) -> Option<PathBuf> {
+        None
+    }
     /// Launches *Fable* in the requested [`LaunchMode`].
     fn launch_game(
         &mut self,
@@ -194,6 +198,10 @@ impl AppPlatform for WinShellPlatform {
 
     fn pick_any_file(&mut self, title: &str) -> Option<PathBuf> {
         win_shell::pick_any_file(title)
+    }
+
+    fn pick_save_folder(&mut self, title: &str) -> Option<PathBuf> {
+        win_shell::pick_save_folder(title)
     }
 
     fn launch_game(
@@ -1394,9 +1402,18 @@ impl ModsApp {
             || self.active_diff_view.is_some()
             || self.active_file_preview.is_some()
             || self.shortcuts_overlay_open
+            || self.tools.save_backups.dialog_open()
     }
 
     pub(crate) fn trigger_launch(&mut self, mode: LaunchMode) {
+        if self.tools.save_backups.is_restoring() {
+            self.push_toast(
+                true,
+                "Wait for the save restore to finish before launching Fable.".to_owned(),
+                None,
+            );
+            return;
+        }
         let Some(game_dir) = self.game_dir.clone() else {
             self.push_toast(
                 true,

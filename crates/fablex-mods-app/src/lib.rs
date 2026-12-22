@@ -48,6 +48,8 @@ pub mod mod_insights;
 #[cfg(windows)]
 pub mod power_tools;
 #[cfg(windows)]
+mod save_backups_ui;
+#[cfg(windows)]
 pub mod support_bundle;
 #[cfg(windows)]
 mod theme;

@@ -111,6 +111,13 @@ pub fn pick_game_folder() -> Option<PathBuf> {
     run_file_dialog(true, "Choose your Fable game folder", None)
 }
 
+/// Opens a native Windows folder picker for the folder holding the game's own saves.
+#[allow(unsafe_code)]
+#[must_use]
+pub fn pick_save_folder(title: &str) -> Option<PathBuf> {
+    run_file_dialog(true, title, None)
+}
+
 /// Opens a native Windows file picker for update packages or `.sha256` manifests.
 #[allow(unsafe_code)]
 #[must_use]

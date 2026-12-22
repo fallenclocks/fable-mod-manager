@@ -3,7 +3,6 @@
 //! - Change History & Time Machine (`render_tools_history_tab`)
 //! - Security & Mod Integrity Auditor (`render_tools_security_tab`)
 //! - Mod Scaffolding & Packaging Wizard (`render_tools_mod_creator_tab`)
-//! - Save Snapshot & Backup Manager section (`render_save_snapshots_section`)
 //! - Color-coded Conflict Diff Viewer modal (`render_diff_viewer_modal`)
 //! - Read-only Text/Script File Preview modal (`render_file_preview_modal`)
 //! - Apple-style `?` Keyboard Shortcuts overlay (`render_shortcuts_overlay_modal`)
@@ -45,123 +44,6 @@ impl ModsApp {
             })
             .unwrap_or_default();
         self.tools.scanned_downloads = power_tools::scan_downloads_dir(&scan_dir, &installed);
-    }
-
-    pub(crate) fn render_save_snapshots_section(
-        &mut self,
-        ui: &mut Ui,
-        p: &Palette,
-        mods_dir: &Path,
-    ) {
-        let mut create_snap = false;
-        let mut restore_path: Option<PathBuf> = None;
-
-        ui.add_space(10.0);
-        theme::card_frame(p, false, 12)
-            .inner_margin(Margin::same(14))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.label(
-                    RichText::new("Save Snapshot & Backup Manager")
-                        .size(14.5)
-                        .strong()
-                        .color(p.text_primary),
-                );
-                ui.label(
-                    RichText::new(
-                        "Create named .zip backups of _cosave_vault/ before testing risky mods and restore in one click.",
-                    )
-                    .size(12.0)
-                    .color(p.text_secondary),
-                );
-                ui.add_space(6.0);
-                ui.horizontal_wrapped(|ui| {
-                    let lbl = ui.label("Snapshot label");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.tools.save_snapshot_name)
-                            .desired_width(210.0)
-                            .hint_text("e.g. Before Combat Overhaul"),
-                    )
-                    .labelled_by(lbl.id);
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                RichText::new("Create save snapshot")
-                                    .strong()
-                                    .color(Color32::WHITE),
-                            )
-                            .fill(p.accent)
-                            .stroke(Stroke::NONE)
-                            .corner_radius(CornerRadius::same(8)),
-                        )
-                        .clicked()
-                    {
-                        create_snap = true;
-                    }
-                });
-
-                if !self.tools.save_snapshots.is_empty() {
-                    ui.add_space(8.0);
-                    ui.separator();
-                    ui.add_space(6.0);
-                    for snap in &self.tools.save_snapshots {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(
-                                RichText::new(&snap.file_name)
-                                    .monospace()
-                                    .strong()
-                                    .color(p.text_primary),
-                            );
-                            theme::badge_pill(
-                                ui,
-                                &format!(
-                                    "{} file(s) · {}",
-                                    snap.file_count,
-                                    format_bytes(snap.size_bytes)
-                                ),
-                                p.text_secondary,
-                                p.bg_input,
-                            );
-                            if ui
-                                .small_button(format!("Restore {}", snap.file_name))
-                                .clicked()
-                            {
-                                restore_path = Some(snap.path.clone());
-                            }
-                        });
-                        ui.add_space(3.0);
-                    }
-                }
-            });
-
-        if create_snap {
-            match power_tools::create_save_snapshot(mods_dir, &self.tools.save_snapshot_name, None)
-            {
-                Ok(path) => {
-                    self.tools.save_snapshot_name.clear();
-                    self.tools.save_snapshots = power_tools::list_save_snapshots(mods_dir);
-                    self.push_toast(
-                        false,
-                        format!("Saved co-save snapshot to {}.", path.display()),
-                        None,
-                    );
-                }
-                Err(err) => self.push_toast(true, err, None),
-            }
-        }
-        if let Some(zip_path) = restore_path {
-            match power_tools::restore_save_snapshot(mods_dir, &zip_path) {
-                Ok(n) => {
-                    self.tools.cosaves = crate::cosave_guard::scan_cosave_vault(mods_dir);
-                    self.push_toast(
-                        false,
-                        format!("Restored {n} co-save file(s) from snapshot."),
-                        None,
-                    );
-                }
-                Err(err) => self.push_toast(true, format!("Restore failed: {err}"), None),
-            }
-        }
     }
 
     pub(crate) fn render_tools_downloads_tab(

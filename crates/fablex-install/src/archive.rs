@@ -980,15 +980,6 @@ pub fn peek_zip_manifest_json(zip_path: &Path) -> Option<String> {
     None
 }
 
-/// Returns the number of entries inside a `.zip` archive (or `0` if unreadable).
-#[must_use]
-pub fn count_zip_entries(zip_path: &Path) -> usize {
-    File::open(zip_path)
-        .ok()
-        .and_then(|f| ZipArchive::new(f).ok())
-        .map_or(0, |a| a.len())
-}
-
 /// Writes a list of `(archive_entry_path, bytes)` pairs into a new deflated `.zip` archive.
 pub fn write_zip_entries(zip_path: &Path, entries: &[(String, Vec<u8>)]) -> Result<(), InstallError> {
     use zip::write::SimpleFileOptions;
