@@ -463,23 +463,6 @@ impl ModsApp {
                             if let Some(from) = &snap.game_saves_folder {
                                 ui.label(format!("They were backed up from: {from}"));
                             }
-                            match &dialog.destination {
-                                Some(to) => {
-                                    ui.strong(format!("They will be restored to: {}", to.display()));
-                                    let differs = snap.game_saves_folder.as_ref().is_some_and(|from| {
-                                        !from.eq_ignore_ascii_case(&to.display().to_string())
-                                    });
-                                    if differs {
-                                        ui.colored_label(
-                                            p.gold,
-                                            "This is not the folder they were backed up from.",
-                                        );
-                                    }
-                                }
-                                None => {
-                                    ui.colored_label(p.gold, "Choose the folder to restore them to.");
-                                }
-                            }
                             choose = ui.button("Choose restore folder…").clicked();
                             if let Some(err) = &dialog.folder_error {
                                 ui.colored_label(p.coral, err);
@@ -491,6 +474,28 @@ impl ModsApp {
                     ui.add_space(8.0);
                     ui.label("Files being replaced are first copied to a new safety snapshot. If that fails, nothing is changed.");
                     ui.label("Files that exist now but are not in this snapshot are kept, not deleted.");
+                });
+                theme::dialog_footer(ui, |ui| {
+                    let snap = &dialog.snapshot;
+                    if snap.game_save_files > 0 && dialog.game_saves {
+                        match &dialog.destination {
+                            Some(to) => {
+                                ui.strong(format!("They will be restored to: {}", to.display()));
+                                let differs = snap.game_saves_folder.as_ref().is_some_and(|from| {
+                                    !from.eq_ignore_ascii_case(&to.display().to_string())
+                                });
+                                if differs {
+                                    ui.colored_label(
+                                        p.gold,
+                                        "This is not the folder they were backed up from.",
+                                    );
+                                }
+                            }
+                            None => {
+                                ui.colored_label(p.gold, "Choose the folder to restore them to.");
+                            }
+                        }
+                    }
                     if game_running {
                         ui.colored_label(p.coral, "Close Fable before restoring saves.");
                     }

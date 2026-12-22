@@ -24,10 +24,12 @@ impl ModsApp {
             .order(egui::Order::Foreground)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
+                let mut blocked_unmanaged = false;
+                let mut links_ok = true;
+                let Some(ref plan) = self.active_install_plan else {
+                    return;
+                };
                 theme::dialog_body(ui, |ui| {
-                    let Some(ref plan) = self.active_install_plan else {
-                        return;
-                    };
                     ui.label(
                         RichText::new(format!("From: {}", plan.source_path().display()))
                             .size(12.0)
@@ -35,8 +37,6 @@ impl ModsApp {
                     );
                     ui.separator();
 
-                    let mut blocked_unmanaged = false;
-                    let mut links_ok = true;
                     match &plan.payload {
                         PlannedPayload::IdTable(id) => {
                             ui.label(format!(
@@ -69,10 +69,7 @@ impl ModsApp {
                                     render_trust_badge(ui, p, item.trust_level);
                                 });
                                 if item.has_native_files {
-                                    ui.colored_label(
-                                        p.gold,
-                                        "This mod contains a DLL. It can do anything on your PC that the game can. Install it only if you trust the author.",
-                                    );
+                                    ui.colored_label(p.gold, "Contains a DLL");
                                 }
                                 if item.already_installed && !item.existing_has_marker {
                                     blocked_unmanaged = true;
@@ -160,7 +157,10 @@ impl ModsApp {
                         }
                     }
 
-                    ui.add_space(8.0);
+                });
+                theme::dialog_footer(ui, |ui| {
+                    // Nobody has to scroll to reach the button, so what matters most is next to it.
+                    render_install_warnings(ui, p, &plan.payload);
                     ui.horizontal(|ui| {
                         if theme::primary_button(
                             ui,
@@ -251,7 +251,8 @@ impl ModsApp {
                     ui.label(format!(
                         "Move '{name}' ({mod_id}) to the Recycle Bin?\nIts settings are kept."
                     ));
-                    ui.add_space(10.0);
+                });
+                theme::dialog_footer(ui, |ui| {
                     ui.horizontal(|ui| {
                         if ui
                             .add(
@@ -304,5 +305,45 @@ impl ModsApp {
                 }
             }
         }
+    }
+}
+
+/// What the player must have seen before installing, however long the details are.
+fn render_install_warnings(ui: &mut Ui, p: &Palette, payload: &PlannedPayload) {
+    let PlannedPayload::Mods { mods, check_report } = payload else {
+        return;
+    };
+    let native = mods.iter().filter(|m| m.has_native_files).count();
+    if native > 0 {
+        ui.colored_label(
+            p.gold,
+            match (native, mods.len()) {
+                (1, 1) => "This mod contains a DLL. It can do anything on your PC that the game can. Install it only if you trust the author.".to_owned(),
+                (_, all) => format!("DLL files are in {native} of these {all} mods. They can do anything on your PC that the game can. Install them only if you trust the authors."),
+            },
+        );
+    }
+    let blocked: Vec<&str> = mods
+        .iter()
+        .filter(|m| m.already_installed && !m.existing_has_marker)
+        .map(|m| m.manifest.name.as_str())
+        .collect();
+    if let [first, rest @ ..] = blocked.as_slice() {
+        let more = if rest.is_empty() {
+            String::new()
+        } else {
+            format!(" and {} more", rest.len())
+        };
+        ui.colored_label(
+            p.coral,
+            format!("Can't install: '{first}'{more} was not installed by this app."),
+        );
+    }
+    let errors = check_report.summary.errors;
+    if errors > 0 {
+        ui.colored_label(
+            p.gold,
+            format!("The check found {errors} problem(s). They are listed above."),
+        );
     }
 }

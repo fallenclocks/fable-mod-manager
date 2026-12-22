@@ -493,7 +493,8 @@ impl ModsApp {
                         &mut dialog.include_links,
                         format!("Include {}", plural_links(links.len())),
                     );
-                    ui.add_space(8.0);
+                });
+                theme::dialog_footer(ui, |ui| {
                     ui.horizontal(|ui| {
                         let label = if dialog.include_links {
                             "Copy code with links"
@@ -543,7 +544,8 @@ impl ModsApp {
                         .id_salt("open_link_address")
                         .max_height(list_height(ui, 180.0))
                         .show(ui, |ui| address_label(ui, p, &prompt.url));
-                    ui.add_space(6.0);
+                });
+                theme::dialog_footer(ui, |ui| {
                     ui.colored_label(p.gold, prompt.origin.text());
                     if prompt.copied {
                         ui.label(small("Address copied.", p.text_secondary));

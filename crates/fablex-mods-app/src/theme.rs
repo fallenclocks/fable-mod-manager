@@ -708,13 +708,39 @@ pub(crate) fn checkbox(
 }
 
 /// The content of a dialog. It scrolls when the window is too low to show all of it.
+/// Buttons belong in [`dialog_footer`], drawn right after this.
 pub(crate) fn dialog_body(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
     let height = (ui.ctx().content_rect().height() - 120.0).max(120.0);
     // The window may be as tall as this, not only as tall as its default size.
     ui.set_max_height(height);
+    let footer = ui
+        .data(|d| d.get_temp::<f32>(footer_height_id(ui)))
+        .unwrap_or_default();
+    let body_height = (height - footer).max(48.0);
     egui::ScrollArea::vertical()
-        .max_height(height)
+        .max_height(body_height)
+        // Without this the body starts too low to read and grows a little every frame.
+        .min_scrolled_height(body_height)
         .show(ui, content);
+}
+
+/// The part of a dialog that never scrolls: its buttons, and what must be seen before using them.
+pub(crate) fn dialog_footer(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+    let top = ui.cursor().top();
+    ui.separator();
+    ui.scope(content);
+    // The body leaves this much room the next time it is drawn.
+    let height = ui.min_rect().bottom() - top + ui.spacing().item_spacing.y;
+    let id = footer_height_id(ui);
+    let before = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or_default();
+    if (before - height).abs() > 0.5 {
+        ui.data_mut(|d| d.insert_temp(id, height));
+        ui.ctx().request_discard("dialog footer height changed");
+    }
+}
+
+fn footer_height_id(ui: &Ui) -> egui::Id {
+    ui.layer_id().id.with("dialog_footer_height")
 }
 
 /// Shows the latest message in its own bar at the bottom, so it never covers a control.

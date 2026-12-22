@@ -222,6 +222,19 @@ mod gallery {
         g.h.run();
         g.shot("install-dialog");
         g.click("Install");
+        // A mod with a DLL. The warning must stay next to the buttons.
+        let native = base.join("source/better_camera");
+        std::fs::create_dir_all(native.join("plugins")).unwrap();
+        std::fs::write(native.join("plugins/better_camera.dll"), b"MZ").unwrap();
+        std::fs::write(
+            native.join("manifest.json"),
+            r#"{"schema_version":1,"mod_id":"better_camera","name":"Better Camera","version":"2.0.0"}"#,
+        )
+        .unwrap();
+        g.h.state_mut().queue_install_path(native);
+        g.h.run();
+        g.shot("install-dll");
+        g.click("Cancel");
         let link = "https://mods.example.com/fable/night-sky?file=12";
         let url = fablex_install::SourceUrl::parse(link).unwrap();
         fablex_install::set_source_url(&mods.join("night_sky"), Some(url)).unwrap();
