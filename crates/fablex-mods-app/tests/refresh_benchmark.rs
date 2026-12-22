@@ -6,8 +6,8 @@
 //! cargo test --release -p fablex-mods-app --locked --test refresh_benchmark -- --ignored --nocapture
 //! ```
 //!
-//! Every number is time spent inside `ModsApp::new` or `ModsApp::render`, so it is exactly how long
-//! the window could not respond. The generated files are in the operating system's file cache;
+//! Except for the two "background scan" lines, every number is time spent inside `ModsApp::new` or
+//! `ModsApp::render`, so it is exactly how long the window could not respond. The generated files are in the operating system's file cache;
 //! "cold" means a new app that has not looked at the library yet, not a cold disk.
 
 #![cfg(windows)]
@@ -157,6 +157,16 @@ fn first_mod_off(harness: &Harness<'static, ModsApp>) -> Option<bool> {
     harness.state().report().map(|r| r.mods[0].player_off)
 }
 
+/// Draws frames until no background scan is running and returns how long that took.
+fn wait_for_scan(harness: &mut Harness<'static, ModsApp>) -> Duration {
+    let start = Instant::now();
+    while harness.state().is_scanning() {
+        harness.step();
+        std::thread::sleep(Duration::from_millis(8));
+    }
+    start.elapsed()
+}
+
 /// Draws frames for `span` and returns how long each took on the UI thread.
 fn run_frames(
     harness: &mut Harness<'static, ModsApp>,
@@ -182,6 +192,8 @@ fn ui_thread_time_for_a_200_mod_library() {
     let mut startup = Vec::new();
     let mut cold_worst = Vec::new();
     let mut idle = Vec::new();
+    let mut cold_scan = Vec::new();
+    let mut warm_scan = Vec::new();
     let mut warm_worst = Vec::new();
     let mut edits = Vec::new();
 
@@ -193,10 +205,15 @@ fn ui_thread_time_for_a_200_mod_library() {
         assert_eq!(app.report().map(|r| r.mods.len()), Some(MOD_COUNT));
 
         let mut harness = harness_for(app, &frames);
+        let scan_start = Instant::now();
         // The first frames lay out fonts and all rows; they are not refresh work.
         harness.step();
         harness.step();
-        let first = run_frames(&mut harness, &frames, Duration::from_millis(2300));
+        frames.lock().unwrap().clear();
+        wait_for_scan(&mut harness);
+        cold_scan.push(scan_start.elapsed());
+        let mut first = std::mem::take(&mut *frames.lock().unwrap());
+        first.extend(run_frames(&mut harness, &frames, Duration::from_millis(2300)));
         cold_worst.extend(first.iter().max());
 
         if run + 1 == COLD_RUNS {
@@ -215,7 +232,7 @@ fn ui_thread_time_for_a_200_mod_library() {
                 harness.step();
                 assert_ne!(first_mod_off(&harness), off_before, "the switch must show at once");
                 edits.extend(frames.lock().unwrap().iter().max());
-                run_frames(&mut harness, &frames, Duration::from_millis(400));
+                warm_scan.push(wait_for_scan(&mut harness));
             }
         }
     }
@@ -231,5 +248,7 @@ fn ui_thread_time_for_a_200_mod_library() {
     println!("worst frame, first refresh interval   {}", summary(&cold_worst));
     println!("worst frame, later refresh intervals  {}", summary(&warm_worst));
     println!("frame that switches a mod on or off   {}", summary(&edits));
+    println!("background scan, nothing hashed yet    {}", summary(&cold_scan));
+    println!("background scan after an edit          {}", summary(&warm_scan));
     println!("typical frame (median per interval)   {}", summary(&idle));
 }
