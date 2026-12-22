@@ -1,0 +1,702 @@
+//! The Loadouts page.
+
+use super::*;
+
+impl ModsApp {
+    pub(crate) fn render_loadouts_page(&mut self, ui: &mut Ui, p: &Palette) {
+        let Some(mods_dir) = self.mods_dir.clone() else {
+            self.active_page = ActivePage::Mods;
+            return;
+        };
+
+        let mut close = theme::page_header(
+            ui,
+            p,
+            "Loadouts & Share Codes",
+            "Snapshot mod switches, load order, pinned versions, and configs with diff preview, Markdown export, and one-click undo.",
+            "Close loadouts",
+        );
+        let mut do_save = false;
+        let mut do_undo = false;
+        let mut preview_target: Option<Loadout> = None;
+        let mut share_target: Option<Loadout> = None;
+        let mut delete_target: Option<String> = None;
+        let mut do_apply = false;
+        let mut clear_preview = false;
+        let mut do_import_code = false;
+        let mut do_copy_markdown = false;
+        let mut do_copy_plain = false;
+        let mut do_backup_zip = false;
+        let mut do_export_modpack = false;
+        let active_match_name = self.active_matching_loadout_name();
+
+        ScrollArea::vertical()
+            .id_salt("loadouts_page_scroll")
+            .show(ui, |ui| {
+                // Save current setup card
+                theme::card_frame(p, false, 12)
+                    .inner_margin(Margin::same(14))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal_wrapped(|ui| {
+                            let lbl = ui.label(
+                                RichText::new("Loadout name")
+                                    .strong()
+                                    .color(p.text_primary),
+                            );
+                            let edit = ui
+                                .add(
+                                    egui::TextEdit::singleline(&mut self.loadout_name_input)
+                                        .desired_width(240.0)
+                                        .hint_text("e.g. Exploration"),
+                                )
+                                .labelled_by(lbl.id);
+                            if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                                do_save = true;
+                            }
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        RichText::new("Save loadout")
+                                            .strong()
+                                            .color(Color32::WHITE),
+                                    )
+                                    .fill(p.accent),
+                                )
+                                .clicked()
+                            {
+                                do_save = true;
+                            }
+                        });
+                    });
+
+                if let Some((ref last_name, _)) = self.last_loadout_undo {
+                    ui.add_space(8.0);
+                    egui::Frame::new()
+                        .fill(p.gold_soft)
+                        .stroke(Stroke::new(1.0, p.gold.linear_multiply(0.45)))
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::same(10))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal_wrapped(|ui| {
+                                ui.colored_label(p.gold, format!("Last applied: {last_name}"));
+                                if ui.button("Undo last loadout").clicked() {
+                                    do_undo = true;
+                                }
+                            });
+                        });
+                }
+
+                ui.add_space(10.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        RichText::new(format!("Saved loadouts ({})", self.loadouts.len()))
+                            .size(13.0)
+                            .strong()
+                            .color(p.text_secondary),
+                    );
+                    if let Some(ref matched) = active_match_name {
+                        theme::badge_pill(
+                            ui,
+                            &format!("Matches active: {matched}"),
+                            p.accent_highlight,
+                            p.accent_soft,
+                        );
+                    } else if !self.loadouts.is_empty() {
+                        theme::badge_pill(ui, "Current setup modified", p.gold, p.gold_soft);
+                    }
+                });
+                ui.add_space(6.0);
+
+                if self.loadouts.is_empty() {
+                    egui::Frame::new()
+                        .fill(p.bg_card)
+                        .stroke(Stroke::new(1.0, p.border_subtle))
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::same(14))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(
+                                RichText::new(
+                                    "No loadouts saved yet. Enter a name above and click Save loadout.",
+                                )
+                                .color(p.text_muted),
+                            );
+                        });
+                } else {
+                    for lo in &self.loadouts {
+                        theme::card_frame(p, false, 11)
+                            .inner_margin(Margin::symmetric(14, 9))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(&lo.name)
+                                            .size(14.0)
+                                            .strong()
+                                            .color(p.text_primary),
+                                    );
+                                    let cfg_note = if lo.configs.is_empty() {
+                                        String::new()
+                                    } else {
+                                        format!(" · {} cfg", lo.configs.len())
+                                    };
+                                    theme::badge_pill(
+                                        ui,
+                                        &format!("{} off{cfg_note}", lo.off.len()),
+                                        p.text_secondary,
+                                        p.bg_deep,
+                                    );
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            ui.spacing_mut().item_spacing.x = 6.0;
+                                            if theme::icon_button(
+                                                ui,
+                                                p,
+                                                Icon::Trash,
+                                                25.0,
+                                                &format!("Delete {}", lo.name),
+                                                &format!("Delete loadout '{}'", lo.name),
+                                                false,
+                                                true,
+                                                true,
+                                            )
+                                            .clicked()
+                                            {
+                                                delete_target = Some(lo.name.clone());
+                                            }
+                                            if ui
+                                                .small_button("Share")
+                                                .on_hover_text(format!(
+                                                    "Copy FMM1 share code for '{}'",
+                                                    lo.name
+                                                ))
+                                                .clicked()
+                                            {
+                                                share_target = Some(lo.clone());
+                                            }
+                                            if ui
+                                                .add(
+                                                    egui::Button::new(
+                                                        RichText::new(format!(
+                                                            "Preview {}",
+                                                            lo.name
+                                                        ))
+                                                        .size(12.5)
+                                                        .strong()
+                                                        .color(p.accent_highlight),
+                                                    )
+                                                    .fill(p.accent_soft)
+                                                    .stroke(Stroke::new(1.0, p.accent)),
+                                                )
+                                                .clicked()
+                                            {
+                                                preview_target = Some(lo.clone());
+                                            }
+                                        },
+                                    );
+                                });
+                            });
+                        ui.add_space(5.0);
+                    }
+                }
+
+                if let Some(ref preview) = self.loadout_preview {
+                    ui.add_space(8.0);
+                    egui::Frame::new()
+                        .fill(p.bg_card_selected)
+                        .stroke(Stroke::new(1.5, p.accent))
+                        .corner_radius(CornerRadius::same(9))
+                        .inner_margin(Margin::same(12))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(
+                                RichText::new(format!("Preview: {}", preview.name))
+                                    .size(15.0)
+                                    .strong()
+                                    .color(p.text_primary),
+                            );
+                            ui.add_space(4.0);
+                            if preview.is_empty() {
+                                ui.label(
+                                    "No switch, order, or config changes needed — current setup already matches this loadout.",
+                                );
+                            } else {
+                                if !preview.switch_on.is_empty() {
+                                    ui.colored_label(
+                                        p.accent_highlight,
+                                        format!("Switch on ({})", preview.switch_on.len()),
+                                    );
+                                    ui.weak(preview.switch_on.join(", "));
+                                }
+                                if !preview.switch_off.is_empty() {
+                                    ui.colored_label(
+                                        p.gold,
+                                        format!("Switch off ({})", preview.switch_off.len()),
+                                    );
+                                    ui.weak(preview.switch_off.join(", "));
+                                }
+                                if preview.order_changed {
+                                    ui.colored_label(
+                                        p.accent_highlight,
+                                        format!(
+                                            "Load order will update ({} mods)",
+                                            preview.target_load_order.len()
+                                        ),
+                                    );
+                                }
+                                if !preview.config_changes.is_empty() {
+                                    ui.colored_label(
+                                        p.accent_highlight,
+                                        format!(
+                                            "Config overrides to update ({}): {}",
+                                            preview.config_changes.len(),
+                                            preview.config_changes.join(", ")
+                                        ),
+                                    );
+                                }
+                            }
+                            if !preview.missing_mods.is_empty() {
+                                ui.colored_label(
+                                    p.coral,
+                                    format!(
+                                        "Missing pinned mods: {}",
+                                        preview.missing_mods.join(", ")
+                                    ),
+                                );
+                            }
+                            if !preview.version_mismatches.is_empty() {
+                                let details: Vec<String> = preview
+                                    .version_mismatches
+                                    .iter()
+                                    .map(|(id, pin, cur)| {
+                                        format!("{id} (pinned v{pin}, installed v{cur})")
+                                    })
+                                    .collect();
+                                ui.colored_label(
+                                    p.gold,
+                                    format!("Version differences: {}", details.join(", ")),
+                                );
+                            }
+                            ui.add_space(8.0);
+                            ui.horizontal(|ui| {
+                                if ui
+                                    .add(
+                                        egui::Button::new(
+                                            RichText::new("Apply loadout")
+                                                .strong()
+                                                .color(Color32::WHITE),
+                                        )
+                                        .fill(p.accent),
+                                    )
+                                    .clicked()
+                                {
+                                    do_apply = true;
+                                }
+                                if ui.button("Cancel preview").clicked() {
+                                    clear_preview = true;
+                                }
+                            });
+                        });
+                }
+
+                // Compare Two Loadouts side-by-side when 2+ loadouts exist
+                if self.loadouts.len() >= 2 {
+                    if self.loadout_compare_left >= self.loadouts.len() {
+                        self.loadout_compare_left = 0;
+                    }
+                    if self.loadout_compare_right >= self.loadouts.len() {
+                        self.loadout_compare_right = 1.min(self.loadouts.len() - 1);
+                    }
+                    if self.loadout_compare_left == self.loadout_compare_right {
+                        self.loadout_compare_right =
+                            (self.loadout_compare_left + 1) % self.loadouts.len();
+                    }
+                    ui.add_space(10.0);
+                    theme::card_frame(p, false, 12)
+                        .inner_margin(Margin::same(14))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(
+                                RichText::new("Compare Two Loadouts")
+                                    .strong()
+                                    .color(p.text_primary),
+                            );
+                            ui.add_space(6.0);
+                            ui.horizontal_wrapped(|ui| {
+                                let left_name = self.loadouts[self.loadout_compare_left].name.clone();
+                                egui::ComboBox::from_label("Compare A")
+                                    .selected_text(left_name)
+                                    .show_ui(ui, |ui| {
+                                        for (i, lo) in self.loadouts.iter().enumerate() {
+                                            ui.selectable_value(
+                                                &mut self.loadout_compare_left,
+                                                i,
+                                                &lo.name,
+                                            );
+                                        }
+                                    });
+                                let right_name =
+                                    self.loadouts[self.loadout_compare_right].name.clone();
+                                egui::ComboBox::from_label("Compare B")
+                                    .selected_text(right_name)
+                                    .show_ui(ui, |ui| {
+                                        for (i, lo) in self.loadouts.iter().enumerate() {
+                                            ui.selectable_value(
+                                                &mut self.loadout_compare_right,
+                                                i,
+                                                &lo.name,
+                                            );
+                                        }
+                                    });
+                            });
+                            let installed_ids: Vec<String> = self
+                                .report
+                                .as_ref()
+                                .map(|r| r.mods.iter().map(|m| m.mod_id.clone()).collect())
+                                .unwrap_or_default();
+                            let d = diff_loadouts(
+                                &self.loadouts[self.loadout_compare_left],
+                                &self.loadouts[self.loadout_compare_right],
+                                &installed_ids,
+                            );
+                            ui.add_space(6.0);
+                            if d.is_identical() {
+                                ui.colored_label(
+                                    p.accent_highlight,
+                                    "Both loadouts have identical switches, order, configs, and pinned versions.",
+                                );
+                            } else {
+                                if !d.only_enabled_in_left.is_empty() {
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "Enabled only in {}: {}",
+                                            d.left_name,
+                                            d.only_enabled_in_left.join(", ")
+                                        ))
+                                        .size(12.0)
+                                        .color(p.accent_highlight),
+                                    );
+                                }
+                                if !d.only_enabled_in_right.is_empty() {
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "Enabled only in {}: {}",
+                                            d.right_name,
+                                            d.only_enabled_in_right.join(", ")
+                                        ))
+                                        .size(12.0)
+                                        .color(p.gold),
+                                    );
+                                }
+                                if d.order_changed {
+                                    ui.label(
+                                        RichText::new("Explicit load order differs between loadouts.")
+                                            .size(12.0)
+                                            .color(p.text_secondary),
+                                    );
+                                }
+                                if !d.config_diffs.is_empty() {
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "Config differences: {}",
+                                            d.config_diffs.join(", ")
+                                        ))
+                                        .size(12.0)
+                                        .color(p.blue),
+                                    );
+                                }
+                            }
+                        });
+                }
+
+                // Share / Import & Export section
+                ui.add_space(10.0);
+                theme::card_frame(p, false, 12)
+                    .inner_margin(Margin::same(14))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(
+                            RichText::new("Share, Export & Backup")
+                                .strong()
+                                .color(p.text_primary),
+                        );
+                        ui.add_space(6.0);
+                        if !self.last_share_code.is_empty() {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label("Exported code:");
+                                let mut ro = self.last_share_code.clone();
+                                ui.add(egui::TextEdit::singleline(&mut ro).desired_width(300.0));
+                                if ui.small_button("Copy share code").clicked() {
+                                    ui.ctx().copy_text(self.last_share_code.clone());
+                                    self.push_toast(
+                                        false,
+                                        "Copied loadout share code to clipboard.".to_owned(),
+                                        None,
+                                    );
+                                }
+                            });
+                            ui.add_space(4.0);
+                        }
+                        ui.horizontal_wrapped(|ui| {
+                            let lbl = ui.label("Import share code");
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.import_share_code_input)
+                                    .desired_width(280.0)
+                                    .hint_text("Paste FMM1:... code"),
+                            )
+                            .labelled_by(lbl.id);
+                            if ui.button("Import code").clicked() {
+                                do_import_code = true;
+                            }
+                        });
+                        ui.add_space(8.0);
+                        ui.separator();
+                        ui.add_space(6.0);
+                        ui.horizontal_wrapped(|ui| {
+                            if ui
+                                .button("Copy Markdown modlist")
+                                .on_hover_text("Copy active load order as a Markdown table for Discord or Nexus")
+                                .clicked()
+                            {
+                                do_copy_markdown = true;
+                            }
+                            if ui
+                                .button("Copy Plain Text modlist")
+                                .on_hover_text("Copy active load order as plain text (+ / -)")
+                                .clicked()
+                            {
+                                do_copy_plain = true;
+                            }
+                            if ui
+                                .button("Backup configs (.zip)")
+                                .on_hover_text("Archive _config/, _loadouts/, and fablex_load_order.json into FableExtMods/_backups/")
+                                .clicked()
+                            {
+                                do_backup_zip = true;
+                            }
+                            if ui
+                                .button("Export Modpack (.fmmpack.zip)")
+                                .on_hover_text("Export a portable bundle with loadout manifest, FMM1 share code, configs, and optional sandboxed mod folders")
+                                .clicked()
+                            {
+                                do_export_modpack = true;
+                            }
+                        });
+                        ui.add_space(4.0);
+                        ui.checkbox(
+                            &mut self.modpack_include_mods,
+                            "Include sandboxed mod folders in portable .fmmpack.zip (native DLLs excluded for safety)",
+                        );
+                    });
+            });
+
+        if do_copy_markdown {
+            let entries = self.ordered_mod_entries();
+            let text = mod_insights::export_modlist_markdown(&entries, false);
+            ui.ctx().copy_text(text);
+            self.push_toast(
+                false,
+                "Copied Markdown modlist table to clipboard.".to_owned(),
+                None,
+            );
+        }
+        if do_copy_plain {
+            let entries = self.ordered_mod_entries();
+            let text = mod_insights::export_modlist_plain(&entries, false);
+            ui.ctx().copy_text(text);
+            self.push_toast(
+                false,
+                "Copied plain-text modlist to clipboard.".to_owned(),
+                None,
+            );
+        }
+        if do_backup_zip {
+            match export_config_backup_zip(&mods_dir) {
+                Ok(path) => {
+                    self.push_toast(
+                        false,
+                        format!("Saved config & loadout backup to {}.", path.display()),
+                        None,
+                    );
+                }
+                Err(err) => self.push_toast(true, format!("Backup failed: {err}"), None),
+            }
+        }
+        if do_export_modpack {
+            let pack_name = active_match_name
+                .as_deref()
+                .unwrap_or("Albion Modpack");
+            match export_portable_modpack_zip(&mods_dir, pack_name, self.modpack_include_mods) {
+                Ok(path) => {
+                    self.push_toast(
+                        false,
+                        format!("Exported portable modpack to {}.", path.display()),
+                        None,
+                    );
+                }
+                Err(err) => self.push_toast(true, format!("Modpack export failed: {err}"), None),
+            }
+        }
+
+        if do_save {
+            match save_loadout(&mods_dir, &self.loadout_name_input) {
+                Ok(saved) => {
+                    self.loadout_name_input.clear();
+                    self.loadouts = list_loadouts(&mods_dir);
+                    self.push_toast(false, format!("Saved loadout '{}'.", saved.name), None);
+                }
+                Err(err) => {
+                    self.push_toast(true, err.to_string(), None);
+                }
+            }
+        }
+
+        if let Some(target) = share_target {
+            match encode_loadout_code(&target) {
+                Ok(code) => {
+                    ui.ctx().copy_text(code.clone());
+                    self.last_share_code = code;
+                    self.push_toast(
+                        false,
+                        format!("Generated and copied share code for '{}'.", target.name),
+                        None,
+                    );
+                }
+                Err(err) => {
+                    self.push_toast(true, err.to_string(), None);
+                }
+            }
+        }
+
+        if do_import_code {
+            match import_loadout_code(&mods_dir, &self.import_share_code_input) {
+                Ok(imported) => {
+                    self.import_share_code_input.clear();
+                    self.loadouts = list_loadouts(&mods_dir);
+                    let installed_ids: Vec<String> = self
+                        .report
+                        .as_ref()
+                        .map(|r| r.mods.iter().map(|m| m.mod_id.clone()).collect())
+                        .unwrap_or_default();
+                    self.loadout_preview =
+                        Some(preview_loadout(&mods_dir, &imported, &installed_ids));
+                    self.push_toast(
+                        false,
+                        format!(
+                            "Imported loadout '{}'. Review preview before applying.",
+                            imported.name
+                        ),
+                        None,
+                    );
+                }
+                Err(err) => {
+                    self.push_toast(true, err.to_string(), None);
+                }
+            }
+        }
+
+        if let Some(target) = preview_target {
+            let installed_ids: Vec<String> = self
+                .report
+                .as_ref()
+                .map(|r| r.mods.iter().map(|m| m.mod_id.clone()).collect())
+                .unwrap_or_default();
+            self.loadout_preview = Some(preview_loadout(&mods_dir, &target, &installed_ids));
+        }
+
+        if let Some(name) = delete_target {
+            match delete_loadout(&mods_dir, &name) {
+                Ok(_) => {
+                    if self
+                        .loadout_preview
+                        .as_ref()
+                        .is_some_and(|p| p.name.eq_ignore_ascii_case(&name))
+                    {
+                        self.loadout_preview = None;
+                    }
+                    self.loadouts = list_loadouts(&mods_dir);
+                    self.push_toast(false, format!("Deleted loadout '{name}'."), None);
+                }
+                Err(err) => {
+                    self.push_toast(true, err.to_string(), None);
+                }
+            }
+        }
+
+        if clear_preview {
+            self.loadout_preview = None;
+        }
+
+        if do_apply {
+            if let Some(preview) = self.loadout_preview.take() {
+                let installed_ids: Vec<String> = self
+                    .report
+                    .as_ref()
+                    .map(|r| r.mods.iter().map(|m| m.mod_id.clone()).collect())
+                    .unwrap_or_default();
+                let loadout = Loadout {
+                    schema_version: LOADOUT_SCHEMA_VERSION,
+                    name: preview.name.clone(),
+                    off: preview.target_off,
+                    load_order: preview.target_load_order,
+                    pinned_versions: preview.pinned_versions,
+                    configs: preview.target_configs,
+                };
+                match apply_full_loadout(&mods_dir, &loadout, &installed_ids) {
+                    Ok(snapshot) => {
+                        self.last_loadout_undo = Some((preview.name.clone(), snapshot));
+                        history::record_event(
+                            &mods_dir,
+                            HistoryKind::LoadoutApply,
+                            format!("Applied loadout '{}'", preview.name),
+                        );
+                        close = true;
+                        self.push_toast(
+                            false,
+                            format!(
+                                "Applied loadout '{}' (applies on next game start).",
+                                preview.name
+                            ),
+                            None,
+                        );
+                        self.refresh_all();
+                        self.reload_selected_mod_config();
+                    }
+                    Err(err) => {
+                        self.push_toast(true, err.to_string(), None);
+                    }
+                }
+            }
+        }
+
+        if do_undo {
+            if let Some((last_name, snapshot)) = self.last_loadout_undo.take() {
+                match restore_full_snapshot(&mods_dir, &snapshot) {
+                    Ok(()) => {
+                        self.loadout_preview = None;
+                        close = true;
+                        self.push_toast(
+                            false,
+                            format!("Undid loadout '{last_name}' and restored previous setup."),
+                            None,
+                        );
+                        self.refresh_all();
+                        self.reload_selected_mod_config();
+                    }
+                    Err(err) => {
+                        self.last_loadout_undo = Some((last_name, snapshot));
+                        self.push_toast(true, err.to_string(), None);
+                    }
+                }
+            }
+        }
+
+        if close {
+            self.active_page = ActivePage::Mods;
+            self.loadout_preview = None;
+        }
+    }
+}
