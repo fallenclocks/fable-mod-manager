@@ -25,10 +25,10 @@ impl ModsApp {
     /// Brings the window up to date after an edit or a change of folder.
     ///
     /// The mod list, switches, load order, layout, loadouts, dependencies, conflicts, sizes,
-    /// history and FableExt status are current when this returns. Other file hashes, the ID-table check, save snapshots and
-    /// logs follow from a background scan. With automatic refresh switched off (see
-    /// [`ModsApp::set_auto_refresh`]) there are no background scans and all of it is current when
-    /// this returns.
+    /// history and FableExt status are current when this returns. Other file hashes, the ID-table
+    /// check, save snapshots and logs follow from a background scan. With automatic refresh
+    /// switched off (see [`ModsApp::set_auto_refresh`]) there are no background scans and all of it
+    /// is current when this returns.
     pub fn refresh_all(&mut self) {
         self.refresh(HashMode::Cached);
     }
@@ -158,8 +158,8 @@ impl ModsApp {
         self.scanner.invalidate();
     }
 
-    /// Call before moving or deleting mod folders or FableExt's files: Windows refuses that while a scan has a file
-    /// inside them open.
+    /// Call before moving or deleting mod folders or FableExt's files: Windows refuses that while a
+    /// scan has a file inside them open.
     pub(crate) fn release_library_files(&mut self) {
         self.scanner.invalidate();
         self.scanner.wait_until_idle(SCAN_RELEASE_TIMEOUT);
