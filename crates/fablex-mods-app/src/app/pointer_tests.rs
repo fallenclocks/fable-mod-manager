@@ -467,6 +467,46 @@ fn a_search_result_takes_clicks_over_its_whole_width() {
     }
 }
 
+/// Counts how often the game is started, and starts nothing.
+#[derive(Debug)]
+struct Starts(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+impl AppPlatform for Starts {
+    fn pick_mod_archive(&mut self) -> Option<std::path::PathBuf> {
+        None
+    }
+    fn pick_mod_folder(&mut self) -> Option<std::path::PathBuf> {
+        None
+    }
+    fn open_local_path(&mut self, _: &std::path::Path) -> Result<(), String> {
+        Ok(())
+    }
+    fn launch_game(&mut self, _: &std::path::Path, _: LaunchMode, _: bool, _: &[String]) -> Result<(), String> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
+    }
+}
+
+#[test]
+fn a_double_click_on_play_starts_the_game_once() {
+    let mut w = window(&["alpha"], ViewDensity::Compact, [1280.0, 800.0]);
+    std::fs::write(w._game.path().join("Fable.exe"), b"MZ").unwrap();
+    let starts = std::sync::Arc::default();
+    w.h.state_mut().platform = Box::new(Starts(std::sync::Arc::clone(&starts)));
+    w.h.state_mut().refresh_all();
+    w.h.run();
+    let count = || starts.load(std::sync::atomic::Ordering::Relaxed);
+    let play = w.rect("Play without mods").center();
+    w.click(play, LEFT);
+    w.click(play, LEFT);
+    assert_eq!(count(), 1);
+    assert!(w.h.query_by_label_contains("The game is starting.").is_some());
+    // It works again later, for example after the game was closed.
+    w.h.state_mut().last_start = std::time::Instant::now().checked_sub(START_PAUSE);
+    w.click(play, LEFT);
+    assert_eq!(count(), 2);
+}
+
 #[test]
 fn a_deleted_or_overwritten_loadout_comes_back_with_undo() {
     let mut w = window(&["alpha", "bravo"], ViewDensity::Compact, [1280.0, 800.0]);

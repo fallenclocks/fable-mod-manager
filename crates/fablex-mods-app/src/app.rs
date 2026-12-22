@@ -259,6 +259,9 @@ impl AppPlatform for WinShellPlatform {
     }
 }
 
+/// How long clicks on Play are ignored after the game was started.
+const START_PAUSE: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// Complete state of the `Fable Mod Manager` / `FableExt Mods` window.
 pub struct ModsApp {
     pub(crate) game_dir: Option<PathBuf>,
@@ -334,6 +337,8 @@ pub struct ModsApp {
     pub(crate) data_explorer: DataExplorerState,
     // P1: Master-Detail Inspector + Visual Config + Conflicts + Load Order + Categories + Bulk
     pub(crate) selected_mod_id: Option<String>,
+    /// When the game was last started from here, so that a second click does not start it again.
+    last_start: Option<std::time::Instant>,
     /// The list scrolls to this mod the next time it is drawn.
     scroll_to_mod: Option<String>,
     pub(crate) inspector_tab: InspectorTab,
@@ -492,6 +497,7 @@ impl ModsApp {
             confirm_vanilla_restore_open: false,
             data_explorer: DataExplorerState::default(),
             selected_mod_id: None,
+            last_start: None,
             scroll_to_mod: None,
             inspector_tab: InspectorTab::Overview,
             compact_inspector_open: false,
@@ -1563,6 +1569,11 @@ impl ModsApp {
             );
             return;
         };
+        // Fable takes a few seconds to appear, and until then nothing says that it is running.
+        if self.last_start.is_some_and(|at| at.elapsed() < START_PAUSE) {
+            self.push_toast(false, "The game is starting. This can take a moment.".to_owned(), None);
+            return;
+        }
         let extra_args: Vec<String> = self
             .launch_extra_args
             .split_whitespace()
@@ -1573,6 +1584,7 @@ impl ModsApp {
             .launch_game(&game_dir, mode, self.launch_use_steam, &extra_args)
         {
             Ok(()) => {
+                self.last_start = Some(std::time::Instant::now());
                 let note = match mode {
                     LaunchMode::Modded => LAUNCHED_WITH_MODS.to_owned(),
                     LaunchMode::Vanilla => {

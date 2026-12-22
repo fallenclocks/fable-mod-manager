@@ -449,6 +449,8 @@ fn vanilla_onboarding_bootstrap_and_play_modded_vanilla_flow() {
     harness.run();
     assert!(!is_vanilla_bypassed(&game_dir));
 
+    // Right after a start, another one is ignored.
+    std::thread::sleep(std::time::Duration::from_millis(5100));
     harness.get_by_label("Play with mods").click();
     harness.run();
     let recorded = launches.lock().unwrap();
