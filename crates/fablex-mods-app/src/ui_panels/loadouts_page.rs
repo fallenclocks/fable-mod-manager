@@ -1,5 +1,6 @@
 //! The Loadouts page.
 
+use crate::mod_insights::UndoEntry;
 use super::*;
 
 impl ModsApp {
@@ -545,13 +546,27 @@ impl ModsApp {
             }
         }
 
+        let find_loadout = |app: &Self, name: &str| {
+            let name = name.trim();
+            app.loadouts
+                .iter()
+                .find(|l| l.name.eq_ignore_ascii_case(name))
+                .cloned()
+        };
+
         if do_save {
+            let previous = find_loadout(self, &self.loadout_name_input);
             match save_loadout(&mods_dir, &self.loadout_name_input) {
                 Ok(saved) => {
                     self.loadout_name_input.clear();
                     self.library_edited();
                     self.loadouts = list_loadouts(&mods_dir);
-                    self.push_toast(false, format!("Saved loadout '{}'.", saved.name), None);
+                    let undo = previous.map(|previous| UndoEntry::Loadout {
+                        label: format!("saving over loadout '{}'", previous.name),
+                        previous: Box::new(previous),
+                        replaced: true,
+                    });
+                    self.push_toast(false, format!("Saved loadout '{}'.", saved.name), undo);
                 }
                 Err(err) => {
                     self.push_toast(true, err.to_string(), None);
@@ -613,6 +628,7 @@ impl ModsApp {
         }
 
         if let Some(name) = delete_target {
+            let previous = find_loadout(self, &name);
             match delete_loadout(&mods_dir, &name) {
                 Ok(_) => {
                     if self
@@ -624,7 +640,12 @@ impl ModsApp {
                     }
                     self.library_edited();
                     self.loadouts = list_loadouts(&mods_dir);
-                    self.push_toast(false, format!("Deleted loadout '{name}'."), None);
+                    let undo = previous.map(|previous| UndoEntry::Loadout {
+                        previous: Box::new(previous),
+                        replaced: false,
+                        label: format!("deleting loadout '{name}'"),
+                    });
+                    self.push_toast(false, format!("Deleted loadout '{name}'."), undo);
                 }
                 Err(err) => {
                     self.push_toast(true, err.to_string(), None);

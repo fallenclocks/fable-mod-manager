@@ -988,6 +988,7 @@ impl ModsApp {
         match entry.apply(&mods_dir, self.game_dir.as_deref()) {
             Ok(msg) => {
                 self.push_toast(false, msg, None);
+                self.loadouts = list_loadouts(&mods_dir);
                 self.refresh_switches();
             }
             Err(err) => {

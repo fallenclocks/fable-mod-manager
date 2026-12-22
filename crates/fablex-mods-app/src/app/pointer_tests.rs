@@ -316,3 +316,32 @@ fn a_search_result_takes_clicks_over_its_whole_width() {
         assert!(w.app().active_page == ActivePage::Loadouts, "left: {left}");
     }
 }
+
+#[test]
+fn a_deleted_or_overwritten_loadout_comes_back_with_undo() {
+    let mut w = window(&["alpha", "bravo"], ViewDensity::Compact, [1280.0, 800.0]);
+    w.click(w.rect("Loadouts").center(), LEFT);
+    let save = |w: &mut Window| {
+        let role = egui::Role::TextInput;
+        let field = w.h.get_by_role_and_label(role, "Loadout name").rect().center();
+        w.click(field, LEFT);
+        w.h.event(Event::Text("Evening".to_owned()));
+        w.h.run();
+        w.click(w.rect("Save loadout").center(), LEFT);
+    };
+    save(&mut w);
+    let first = w.app().loadouts.clone();
+    assert_eq!(first.len(), 1);
+
+    w.click(w.rect("Delete Evening").center(), LEFT);
+    assert!(w.app().loadouts.is_empty());
+    w.click(w.rect("Undo").center(), LEFT);
+    assert_eq!(w.app().loadouts, first);
+
+    w.h.state_mut().request_mod_toggle("bravo".to_owned(), false);
+    w.h.run();
+    save(&mut w);
+    assert_ne!(w.app().loadouts, first);
+    w.click(w.rect("Undo").center(), LEFT);
+    assert_eq!(w.app().loadouts, first);
+}

@@ -10,8 +10,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use fablex_install::{
-    clean_incoming, clear_load_order, save_load_order, save_mods_state, set_mod_enabled,
-    IncomingCleanup, ModListEntry, ModsState, INCOMING_DIR, MODS_STATE_SCHEMA_VERSION,
+    clean_incoming, clear_load_order, list_loadouts, save_load_order, save_mods_state,
+    set_mod_enabled, write_loadout_file, IncomingCleanup, Loadout, ModListEntry, ModsState, INCOMING_DIR, MODS_STATE_SCHEMA_VERSION,
 };
 
 use crate::bootstrap::InstallStatus;
@@ -470,6 +470,15 @@ pub enum UndoEntry {
         /// Human-readable description.
         label: String,
     },
+    /// Brings back a loadout that was deleted, or saved over.
+    Loadout {
+        /// The loadout as it was.
+        previous: Box<Loadout>,
+        /// Whether one of the same name took its place.
+        replaced: bool,
+        /// Human-readable description.
+        label: String,
+    },
 }
 
 impl UndoEntry {
@@ -509,6 +518,20 @@ impl UndoEntry {
                         clear_load_order(mods_dir).map_err(|e| e.to_string())?;
                     }
                 }
+                Ok(format!("Undid {label}."))
+            }
+            Self::Loadout {
+                previous,
+                replaced,
+                label,
+            } => {
+                let taken = list_loadouts(mods_dir)
+                    .iter()
+                    .any(|l| l.name.eq_ignore_ascii_case(&previous.name));
+                if taken && !replaced {
+                    return Err(format!("there is a new loadout '{}'", previous.name));
+                }
+                write_loadout_file(mods_dir, &previous).map_err(|e| e.to_string())?;
                 Ok(format!("Undid {label}."))
             }
         }
