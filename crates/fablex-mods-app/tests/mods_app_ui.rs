@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
 use fablex_install::{
-    commit_install, core_dll_path, load_mods_state, prepare_install, ArchiveLimits,
+    commit_install, load_mods_state, prepare_install, ArchiveLimits,
     CommitOptions,
 };
 use fablex_mods_app::discovery::{DiscoveredInstall, InstallState, Store};
@@ -236,8 +236,7 @@ fn update_and_removal_say_where_an_old_copy_that_was_not_recycled_is() {
     }
 }
 
-#[test]
-fn running_game_banner_disables_install_and_remove_while_keeping_switches_enabled() {
+fn check_running_game_banner(loaded_file: &str) {
     let tmp = TempDir::new().unwrap();
     let game_dir = tmp.path().join("Fable");
     let mods_dir = game_dir.join("FableExtMods");
@@ -248,10 +247,10 @@ fn running_game_banner_disables_install_and_remove_while_keeping_switches_enable
     let plan = prepare_install(&mods_dir, &alpha_zip, &ArchiveLimits::default()).unwrap();
     commit_install(plan, CommitOptions::default()).unwrap();
 
-    // Hold `_bin/fablex_core.dll` without write sharing, as Windows does for a loaded DLL.
+    // Hold the file without write sharing, as Windows does for a loaded DLL or EXE.
     use std::os::windows::fs::OpenOptionsExt as _;
     const FILE_SHARE_READ: u32 = 1;
-    let dll = core_dll_path(&mods_dir);
+    let dll = game_dir.join(loaded_file);
     fs::create_dir_all(dll.parent().unwrap()).unwrap();
     fs::write(&dll, b"MZ").unwrap();
     let _game = fs::OpenOptions::new()
@@ -287,6 +286,16 @@ fn running_game_banner_disables_install_and_remove_while_keeping_switches_enable
     harness.run();
     let (state, _) = load_mods_state(&mods_dir);
     assert!(state.off.contains("mod_alpha"));
+}
+
+#[test]
+fn running_game_banner_disables_install_and_remove_while_keeping_switches_enabled() {
+    check_running_game_banner("FableExtMods/_bin/fablex_core.dll");
+}
+
+#[test]
+fn a_game_started_without_fableext_shows_the_same_banner() {
+    check_running_game_banner("Fable.exe");
 }
 
 #[test]
@@ -1988,7 +1997,7 @@ mod fableext_setup {
             "https://github.com/fallenclocks/fable-ext/releases/download/v0.1.0-alpha.2/",
             "native code",
             "No existing files are replaced",
-            "Play Vanilla cannot always be detected",
+            "can't always tell that it is running",
         ] {
             s.harness.get_by_label_contains(text);
         }

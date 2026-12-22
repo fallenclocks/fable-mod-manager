@@ -434,7 +434,7 @@ fn preview_scene_check(mods_dir: &Path, planned: &[PlannedModInstall]) -> CheckR
 
 /// Commits a previously staged [`InstallPlan`] into `FableExtMods/`.
 ///
-/// Refuses if the game is running (`_bin/fablex_core.dll` is loaded) or if any existing target mod
+/// Refuses if the game is running or if any existing target mod
 /// lacks `.fablex-install.json` and `options.force` is `false`. `_config/<mod_id>.toml` is kept.
 ///
 /// All mods are installed or none: when one cannot be placed, the ones already placed are undone.
@@ -616,7 +616,7 @@ pub struct ModListEntry {
 pub struct ModListReport {
     /// Path to `FableExtMods/`.
     pub mods_dir: PathBuf,
-    /// `true` while a running game has `FableExtMods/_bin/fablex_core.dll` loaded.
+    /// `true` while the game is running, see [`is_game_running`].
     pub game_running: bool,
     /// `true` when `FableExtMods/fablex_load_order.json` exists.
     pub load_order_present: bool,
@@ -868,7 +868,7 @@ pub struct RemoveOutcome {
 /// `_config/<mod_id>.toml`. When it cannot be recycled it is moved to [`KEPT_MODS_DIR`] and
 /// [`RemoveOutcome::warning`] says so. On error the mod is still installed.
 ///
-/// Refuses while the game is running (`_bin/fablex_core.dll` is loaded) and refuses folders without
+/// Refuses while the game is running and refuses folders without
 /// `.fablex-install.json` unless `force` is `true`.
 pub fn remove_mod(
     mods_dir: &Path,

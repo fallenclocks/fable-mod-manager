@@ -1,5 +1,5 @@
 //! Player on/off switch state (`_config/disabled_mods.toml`) and running-game check
-//! (`_bin/fablex_core.dll`) (`#286`).
+//! (`#286`).
 
 use std::collections::BTreeSet;
 use std::fs::{self, OpenOptions};
@@ -162,24 +162,37 @@ pub fn core_dll_path(mods_dir: &Path) -> PathBuf {
     mods_dir.join(CORE_DLL_REL)
 }
 
-/// Returns `true` while a running game has `FableExtMods/_bin/fablex_core.dll` loaded.
+/// Files in the game folder that a running game keeps loaded, whether or not FableExt is used.
+const GAME_FILES: &[&str] = &["Fable.exe", "version.dll"];
+
+/// Returns `true` while the game that owns `mods_dir` is running, with or without FableExt.
 ///
-/// Windows refuses to open a loaded DLL for writing, and drops that restriction as soon as the
-/// process exits or crashes. The file is only opened, never modified.
+/// This is the one check behind every "close the game first" rule. Windows refuses to open a
+/// loaded DLL or EXE for writing, and drops that restriction as soon as the process exits or
+/// crashes. It looks at `_bin/fablex_core.dll` and at the game's own files next to `mods_dir`, so a
+/// game started with Play Vanilla counts too. The files are only opened, never modified.
+///
+/// Known gap: a game whose program has another name, one running from another folder, or a folder
+/// Windows won't let the app write to is not noticed.
 #[must_use]
 pub fn is_game_running(mods_dir: &Path) -> bool {
-    is_loaded_by_process(&core_dll_path(mods_dir))
+    let game_dir = mods_dir.parent();
+    is_in_use(&core_dll_path(mods_dir))
+        || GAME_FILES
+            .iter()
+            .any(|name| game_dir.is_some_and(|dir| is_in_use(&dir.join(name))))
 }
 
-/// Returns `true` while a running process has the executable or DLL at `path` loaded.
-pub(crate) fn is_loaded_by_process(path: &Path) -> bool {
+/// Returns `true` while another process has `path` loaded or open in a way that blocks writing.
+fn is_in_use(path: &Path) -> bool {
     const ERROR_SHARING_VIOLATION: i32 = 32;
+    const ERROR_LOCK_VIOLATION: i32 = 33;
     const ERROR_USER_MAPPED_FILE: i32 = 1224;
     match OpenOptions::new().write(true).open(path) {
         Ok(_) => false,
         Err(e) => matches!(
             e.raw_os_error(),
-            Some(ERROR_SHARING_VIOLATION | ERROR_USER_MAPPED_FILE)
+            Some(ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION | ERROR_USER_MAPPED_FILE)
         ),
     }
 }

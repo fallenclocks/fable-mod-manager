@@ -619,7 +619,6 @@ mod tests {
             snapshot: snap.path,
             mod_data: true,
             game_saves: None,
-            game_exes: Vec::new(),
         })
         .unwrap();
         assert_eq!(restored.mod_data_files, 1);
