@@ -316,8 +316,19 @@ impl RunDir {
 impl Drop for RunDir {
     fn drop(&mut self) {
         if !self.keep {
-            let _ = fs::remove_dir_all(&self.path);
+            tidy_up(&self.path);
         }
+    }
+}
+
+/// Deletes a working folder that is not needed any more. A virus scanner can hold a file in it for a
+/// moment, so this tries again for a little while. What is still left goes with the next install.
+fn tidy_up(dir: &Path) {
+    for _ in 0..10 {
+        if fs::remove_dir_all(dir).is_ok() || !dir.exists() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
     }
 }
 
@@ -337,7 +348,7 @@ pub(super) fn remove_stale_runs(root: &Path) {
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         if name.starts_with(RUN_PREFIX) && Some(&name) != keep.as_ref() {
-            let _ = fs::remove_dir_all(entry.path());
+            tidy_up(&entry.path());
         }
     }
 }
@@ -406,11 +417,11 @@ pub(super) fn run(
         Ok(()) => {
             // The swap is final from here on. What is left is tidying up.
             if options.keep_previous {
-                let _ = fs::remove_dir_all(root.join(STATE_DIR).join(&journal.run));
+                tidy_up(&root.join(STATE_DIR).join(&journal.run));
             } else {
-                let _ = fs::remove_dir_all(run_dir.new_dir());
+                tidy_up(&run_dir.new_dir());
                 if let Some(old) = old_previous.filter(|old| old.run != journal.run) {
-                    let _ = fs::remove_dir_all(root.join(STATE_DIR).join(&old.run));
+                    tidy_up(&root.join(STATE_DIR).join(&old.run));
                 }
             }
             Ok(())
@@ -539,7 +550,7 @@ fn undo(root: &Path, journal: &Journal) -> Result<(), String> {
     }
     fs::remove_file(root.join(PENDING_FILE))
         .map_err(|e| format!("Could not clear the install journal: {e}."))?;
-    let _ = fs::remove_dir_all(root.join(STATE_DIR).join(&journal.run));
+    tidy_up(&root.join(STATE_DIR).join(&journal.run));
     for dir in journal.created_dirs.iter().rev() {
         let _ = fs::remove_dir(root.join(dir));
     }
