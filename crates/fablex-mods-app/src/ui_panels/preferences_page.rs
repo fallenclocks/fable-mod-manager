@@ -583,10 +583,17 @@ impl ModsApp {
         if clean_staging {
             if let Some(ref dir) = mods_dir {
                 match mod_insights::clean_incoming_staging(dir) {
-                    Ok(n) => {
+                    Ok(done) => {
+                        let mut msg = format!(
+                            "Cleared {} unfinished install(s).",
+                            done.removed
+                        );
+                        for copy in &done.rescued {
+                            msg.push_str(&format!(" Kept an old mod copy: {}.", copy.display()));
+                        }
                         self.push_toast(
                             false,
-                            format!("Cleared {n} unfinished install(s)."),
+                            msg,
                             None,
                         );
                         self.refresh_all();

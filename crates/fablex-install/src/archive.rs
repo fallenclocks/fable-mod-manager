@@ -132,7 +132,7 @@ pub(crate) fn validate_entry_path(raw: &str) -> Result<Vec<String>, String> {
 ///
 /// Tracks every intermediate directory prefix as well as the entry itself so `Foo/a.txt` and
 /// `foo/b.txt` are caught as a case-only collision on Windows.
-fn register_path_case_check(
+pub(crate) fn register_path_case_check(
     seen: &mut HashMap<String, (String, bool)>,
     segments: &[String],
     is_dir: bool,
@@ -324,6 +324,18 @@ fn unpack_zip_safely(
     limits: &ArchiveLimits,
 ) -> Result<(), InstallError> {
     let motw = read_motw(archive_path);
+    let (mut archive, validated_entries) = scan_zip_entries(archive_path, limits)?;
+    write_zip_payload(archive_path, extract_dir, limits, &mut archive, validated_entries, motw)
+}
+
+/// Entry path segments, whether it is a folder, and its compressed size.
+type ScannedEntry = (Vec<String>, bool, u64);
+
+/// Pass 1 of unpacking: checks every entry without writing anything.
+fn scan_zip_entries(
+    archive_path: &Path,
+    limits: &ArchiveLimits,
+) -> Result<(ZipArchive<File>, Vec<ScannedEntry>), InstallError> {
     let file = File::open(archive_path).map_err(|e| InstallError::io(archive_path, e))?;
     let mut archive = ZipArchive::new(file).map_err(|e| InstallError::UnsafeArchive {
         path: archive_path.to_path_buf(),
@@ -343,7 +355,7 @@ fn unpack_zip_safely(
 
     // Pass 1: validate every entry name, type, collision, and declared size/ratio BEFORE
     // creating any file on disk.
-    let mut validated_entries: Vec<(Vec<String>, bool, u64)> = Vec::with_capacity(entry_count);
+    let mut validated_entries: Vec<ScannedEntry> = Vec::with_capacity(entry_count);
     let mut seen_paths: HashMap<String, (String, bool)> = HashMap::with_capacity(entry_count);
     let mut declared_total: u64 = 0;
 
@@ -424,6 +436,18 @@ fn unpack_zip_safely(
         validated_entries.push((segments, is_dir, compressed_size));
     }
 
+    Ok((archive, validated_entries))
+}
+
+/// Pass 2 of unpacking: writes the entries accepted by [`scan_zip_entries`].
+fn write_zip_payload(
+    archive_path: &Path,
+    extract_dir: &Path,
+    limits: &ArchiveLimits,
+    archive: &mut ZipArchive<File>,
+    validated_entries: Vec<ScannedEntry>,
+    motw: Option<Vec<u8>>,
+) -> Result<(), InstallError> {
     // Pass 2: stream bytes out with hard `.take(remaining + 1)` caps on actual unpacked output.
     let mut total_written: u64 = 0;
     let mut buf = [0u8; 64 * 1024];
@@ -501,6 +525,31 @@ fn unpack_zip_safely(
     }
 
     Ok(())
+}
+
+/// Lists the files in a zip as `/`-separated paths after running every safety check used for mod
+/// archives (traversal, absolute paths, links, duplicates, case collisions, size limits).
+/// Writes nothing.
+pub fn list_zip_files(
+    archive_path: &Path,
+    limits: &ArchiveLimits,
+) -> Result<Vec<String>, InstallError> {
+    let (_, entries) = scan_zip_entries(archive_path, limits)?;
+    Ok(entries
+        .into_iter()
+        .filter(|(_, is_dir, _)| !is_dir)
+        .map(|(segments, _, _)| segments.join("/"))
+        .collect())
+}
+
+/// Unpacks a whole zip into `extract_dir` with the same safety checks as [`list_zip_files`].
+pub fn unpack_zip(
+    archive_path: &Path,
+    extract_dir: &Path,
+    limits: &ArchiveLimits,
+) -> Result<(), InstallError> {
+    fs::create_dir_all(extract_dir).map_err(|e| InstallError::io(extract_dir, e))?;
+    unpack_zip_safely(archive_path, extract_dir, limits)
 }
 
 fn check_compression_ratio(
@@ -978,15 +1027,6 @@ pub fn peek_zip_manifest_json(zip_path: &Path) -> Option<String> {
         return Some(raw);
     }
     None
-}
-
-/// Returns the number of entries inside a `.zip` archive (or `0` if unreadable).
-#[must_use]
-pub fn count_zip_entries(zip_path: &Path) -> usize {
-    File::open(zip_path)
-        .ok()
-        .and_then(|f| ZipArchive::new(f).ok())
-        .map_or(0, |a| a.len())
 }
 
 /// Writes a list of `(archive_entry_path, bytes)` pairs into a new deflated `.zip` archive.

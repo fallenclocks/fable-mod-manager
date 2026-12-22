@@ -381,6 +381,20 @@ impl ModsApp {
                             }
                         });
                     });
+
+                // 3. FableExt itself
+                ui.add_space(8.0);
+                ui.horizontal_wrapped(|ui| {
+                    let status = self.fableext_status();
+                    ui.label(match (&status.version, &status.update_available) {
+                        (_, Some(new)) => format!("FableExt {new} is available."),
+                        (Some(v), None) => format!("FableExt {v} is installed in your game."),
+                        (None, None) => "FableExt loads your mods into the game.".to_owned(),
+                    });
+                    if ui.button(self.fableext_button_label()).clicked() {
+                        self.open_fableext_setup();
+                    }
+                });
             });
 
         if do_check_updates {

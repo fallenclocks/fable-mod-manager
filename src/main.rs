@@ -3,6 +3,8 @@
 
 #[cfg(windows)]
 mod auto_update;
+#[cfg(windows)]
+mod fableext_backend;
 #[cfg(any(windows, test))]
 mod sample;
 #[cfg(any(windows, test))]
@@ -144,6 +146,7 @@ fn main() -> eframe::Result {
             app.set_update_backend(std::sync::Arc::new(
                 auto_update::GitHubUpdateBackend::from_env_or_default(),
             ));
+            app.set_fableext_backend(std::sync::Arc::new(fableext_backend::GitHubFableExtBackend));
             if let Some(server) = ipc_server {
                 app.set_ipc_server(server);
             }

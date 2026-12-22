@@ -17,7 +17,7 @@ use fablex_mods_app::updater::{
 };
 
 /// Win32 `CREATE_NO_WINDOW` flag so background `curl.exe` never flashes a console window.
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+pub(crate) const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// GitHub Releases auto-update backend (`fallenclocks/fable-mod-manager` by default,
 /// overridable via `FMM_UPDATE_REPO=owner/repo` for forks or staging repos).
@@ -49,7 +49,7 @@ impl GitHubUpdateBackend {
         }
     }
 
-    fn curl_binary() -> PathBuf {
+    pub(crate) fn curl_binary() -> PathBuf {
         if let Some(root) = std::env::var_os("SystemRoot") {
             let candidate = PathBuf::from(root).join("System32").join("curl.exe");
             if candidate.is_file() {

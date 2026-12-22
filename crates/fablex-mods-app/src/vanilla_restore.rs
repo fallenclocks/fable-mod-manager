@@ -8,7 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use fablex_install::{
-    clear_load_order, is_game_running, load_mods_state, save_mods_state, ModsState, INCOMING_DIR,
+    clean_incoming, clear_load_order, is_game_running, load_mods_state, save_mods_state, ModsState,
     MODS_STATE_SCHEMA_VERSION,
 };
 use fablex_scene::LoadOrderFile;
@@ -47,6 +47,8 @@ pub struct VanillaRestoreOutcome {
     pub cleared_bisect_state: bool,
     /// Number of stale `_incoming/` staging entries removed.
     pub cleaned_staging_entries: usize,
+    /// Old mod copies of a crashed install moved from `_incoming/` to `_kept_mods/`.
+    pub rescued_mod_copies: Vec<PathBuf>,
 }
 
 /// Path to `FableExtMods/_runtime/fmm-vanilla-restore.json`.
@@ -101,33 +103,15 @@ pub fn clean_vanilla_restore(
         false
     };
 
-    // Clean stale staging leftovers under `_incoming/` safely (skipping reparse points).
-    let mut cleaned_staging_entries = 0usize;
-    let incoming = mods_dir.join(INCOMING_DIR);
-    if incoming.is_dir() && !is_reparse(&incoming) {
-        if let Ok(entries) = fs::read_dir(&incoming) {
-            for entry in entries.flatten() {
-                let p = entry.path();
-                if is_reparse(&p) {
-                    continue;
-                }
-                let ok = if p.is_dir() {
-                    fs::remove_dir_all(&p).is_ok()
-                } else {
-                    fs::remove_file(&p).is_ok()
-                };
-                if ok {
-                    cleaned_staging_entries += 1;
-                }
-            }
-        }
-    }
+    // Clean stale staging leftovers under `_incoming/`; best effort, like the steps above.
+    let staging = clean_incoming(mods_dir).unwrap_or_default();
 
     Ok(VanillaRestoreOutcome {
         parked_proxy,
         cleared_load_order,
         cleared_bisect_state,
-        cleaned_staging_entries,
+        cleaned_staging_entries: staging.removed,
+        rescued_mod_copies: staging.rescued,
     })
 }
 
@@ -163,21 +147,6 @@ pub fn remount_modded_setup(game_dir: &Path, mods_dir: &Path) -> Result<(), Stri
 
     let _ = fs::remove_file(&snap_file);
     Ok(())
-}
-
-fn is_reparse(path: &Path) -> bool {
-    let Ok(meta) = fs::symlink_metadata(path) else {
-        return false;
-    };
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        meta.file_attributes() & 0x400 != 0
-    }
-    #[cfg(not(windows))]
-    {
-        meta.is_symlink()
-    }
 }
 
 #[cfg(test)]

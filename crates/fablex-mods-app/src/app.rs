@@ -59,6 +59,7 @@ use crate::vanilla_restore;
 use crate::win_shell;
 
 mod attention;
+mod fableext_dialog;
 mod header;
 mod install_modals;
 mod mods_page;
@@ -158,6 +159,10 @@ pub trait AppPlatform: std::fmt::Debug {
     fn pick_any_file(&mut self, _title: &str) -> Option<PathBuf> {
         None
     }
+    /// Opens a folder picker for the folder holding the game's own saves.
+    fn pick_save_folder(&mut self, _title: &str) -> Option<PathBuf> {
+        None
+    }
     /// Launches *Fable* in the requested [`LaunchMode`].
     fn launch_game(
         &mut self,
@@ -198,6 +203,10 @@ impl AppPlatform for WinShellPlatform {
 
     fn pick_any_file(&mut self, title: &str) -> Option<PathBuf> {
         win_shell::pick_any_file(title)
+    }
+
+    fn pick_save_folder(&mut self, title: &str) -> Option<PathBuf> {
+        win_shell::pick_save_folder(title)
     }
 
     fn launch_game(
@@ -318,6 +327,7 @@ pub struct ModsApp {
     pub(crate) update_backend: Option<Arc<dyn UpdateBackend>>,
     /// `None` until the player has answered the update question.
     pub(crate) auto_check_updates: Option<bool>,
+    fableext: fableext_dialog::FableExtUi,
     startup_update_check_started: bool,
     update_events_rx: Option<mpsc::Receiver<UpdateWorkerEvent>>,
     update_target_exe_override: Option<PathBuf>,
@@ -458,6 +468,7 @@ impl ModsApp {
             updater: UpdaterModalState::default(),
             update_backend: None,
             auto_check_updates: None,
+            fableext: fableext_dialog::FableExtUi::default(),
             startup_update_check_started: false,
             update_events_rx: None,
             update_target_exe_override: None,
@@ -1121,6 +1132,9 @@ impl ModsApp {
                         outcome.cleaned_staging_entries
                     ));
                 }
+                for copy in &outcome.rescued_mod_copies {
+                    notes.push(format!("kept an old mod copy at {}", copy.display()));
+                }
                 let detail = if notes.is_empty() {
                     "your setup is remembered".to_owned()
                 } else {
@@ -1431,9 +1445,27 @@ impl ModsApp {
             || self.active_diff_view.is_some()
             || self.active_file_preview.is_some()
             || self.shortcuts_overlay_open
+            || self.tools.save_backups.dialog_open()
+            || self.fableext.open
     }
 
     pub(crate) fn trigger_launch(&mut self, mode: LaunchMode) {
+        if self.tools.save_backups.is_restoring() {
+            self.push_toast(
+                true,
+                "Wait for the save restore to finish before launching Fable.".to_owned(),
+                None,
+            );
+            return;
+        }
+        if self.fableext_is_busy() {
+            self.push_toast(
+                true,
+                "Wait until FableExt setup has finished before launching.".to_owned(),
+                None,
+            );
+            return;
+        }
         let Some(game_dir) = self.game_dir.clone() else {
             self.push_toast(
                 true,
@@ -1487,7 +1519,7 @@ impl ModsApp {
                 };
                 if !outcome.proxy_present {
                     msg.push_str(
-                        " FableExt itself is still missing: copy version.dll next to Fable.exe.",
+                        " Install FableExt next, so the game can load mods.",
                     );
                 }
                 self.push_toast(false, msg, None);
