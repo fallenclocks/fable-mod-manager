@@ -21,12 +21,26 @@ const REFRESH_INTERVAL: Duration = Duration::from_secs(2);
 /// Longest wait for a cancelled scan to let go of its files before a mod folder is moved.
 const SCAN_RELEASE_TIMEOUT: Duration = Duration::from_secs(3);
 
+/// What is on disk in the game folder, checked on every refresh so that drawing a frame reads no
+/// files.
+#[derive(Debug, Default)]
+pub(crate) struct GameFiles {
+    /// The mods folder exists.
+    pub(crate) mods_dir_ready: bool,
+    /// `Fable.exe` is in the game folder.
+    pub(crate) has_exe: bool,
+    /// The loader is parked because the game was last started without mods.
+    pub(crate) bypassed: bool,
+    /// There is a game here that FableExt can be installed for.
+    pub(crate) can_install: bool,
+}
+
 impl ModsApp {
     /// Brings the window up to date after an edit or a change of folder.
     ///
     /// The mod list, switches, load order, layout, loadouts, dependencies, conflicts, sizes,
-    /// history and FableExt status are current when this returns. Other file hashes, the ID-table
-    /// check, save snapshots and logs follow from a background scan. With automatic refresh
+    /// history, logs and FableExt status are current when this returns. Other file hashes, the
+    /// ID-table check and save snapshots follow from a background scan. With automatic refresh
     /// switched off (see [`ModsApp::set_auto_refresh`]) there are no background scans and all of it
     /// is current when this returns.
     pub fn refresh_all(&mut self) {
@@ -49,6 +63,7 @@ impl ModsApp {
         self.library_edited();
         self.refresh_game_status();
 
+        report.game_running = fablex_install::is_game_running(&mods_dir);
         let off = load_mods_state(&mods_dir).0.off;
         for entry in &mut report.mods {
             let now_off = off.contains(&entry.mod_id);
@@ -121,11 +136,35 @@ impl ModsApp {
 
     /// Re-checks which game and FableExt files are in place.
     fn refresh_game_status(&mut self) {
-        self.install_status = inspect_game_root(self.game_dir.as_deref());
+        self.check_game_files();
         let status = self
             .scanner
             .read_fableext_status(&self.scan_inputs(HashMode::Cached));
         self.apply_fableext_status(status);
+    }
+
+    /// Looks for a handful of files; nothing is read or hashed.
+    fn check_game_files(&mut self) {
+        let game_dir = self.game_dir.as_deref();
+        self.install_status = inspect_game_root(game_dir);
+        self.game_files = GameFiles {
+            mods_dir_ready: self.mods_dir.as_deref().is_some_and(Path::is_dir),
+            has_exe: game_dir.is_some_and(bootstrap::has_game_executable),
+            bypassed: game_dir.is_some_and(launcher::is_vanilla_bypassed),
+            can_install: self.fableext_root().is_some(),
+        };
+    }
+
+    /// Call after saving the link of `mod_id`.
+    pub(crate) fn refresh_mod_link(&mut self, mod_id: &str, url: Option<SourceUrl>) {
+        let entry = self
+            .report
+            .as_mut()
+            .and_then(|rep| rep.mods.iter_mut().find(|m| m.mod_id == mod_id));
+        if let Some(marker) = entry.and_then(|entry| entry.install_marker.as_mut()) {
+            marker.source_url = url;
+        }
+        self.refresh_switches();
     }
 
     /// The player's own **Refresh**: like [`ModsApp::refresh_all`], but no remembered file hash is
@@ -266,7 +305,7 @@ impl ModsApp {
     }
 
     fn apply_scan(&mut self, result: ScanResult) {
-        self.install_status = inspect_game_root(self.game_dir.as_deref());
+        self.check_game_files();
         self.apply_fableext_status(result.fableext);
         match result.library {
             LibraryScan::Missing => self.clear_library(),
@@ -297,6 +336,7 @@ impl ModsApp {
         self.storage_summary = state.storage_summary;
         self.conflict_report = state.conflict_report;
         self.mod_formats = state.mod_formats;
+        self.log_entries = state.log_entries;
 
         // Do not list a removed mod's DLLs until the next audit arrives.
         if let Some(ref rep) = self.report {
@@ -327,7 +367,6 @@ impl ModsApp {
     fn apply_library_details(&mut self, details: LibraryDetails) {
         self.tools.save_snapshots = details.save_snapshots;
         self.tools.security_audits = details.security_audits;
-        self.log_entries = details.log_entries;
         self.id_table_status = details.id_table_status;
         self.game_update_status = details.game_hash.status;
         if let (Some(baseline), Some(mods_dir)) = (details.game_hash.new_baseline, &self.mods_dir) {

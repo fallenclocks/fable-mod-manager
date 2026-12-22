@@ -12,9 +12,9 @@ impl ModsApp {
         let close = theme::page_header(
             ui,
             p,
-            "Crash Bisector",
-            "Dependency-aware binary search that isolates a crashing mod in O(log N) launches while keeping dependencies active.",
-            "Close bisector",
+            "Find a crashing mod",
+            "Test the game a few times with some mods off until the crashing one is found.",
+            Some(Section::Fix.label()),
         );
 
         let mut do_start = false;
@@ -35,15 +35,15 @@ impl ModsApp {
                         match &self.bisect_session {
                             None => {
                                 ui.label(
-                                    "Ready to start. Make sure your crashing loadout is currently active, then click below. Your original setup is automatically snapshotted and restored when finished.",
+                                    "First switch on the mods you had when the game crashed, then press Start. Your setup is saved now and put back at the end.",
                                 );
                                 ui.add_space(12.0);
                                 if ui
                                     .add(
                                         egui::Button::new(
-                                            RichText::new("Start Crash Bisector")
+                                            RichText::new("Start")
                                                 .strong()
-                                                .color(Color32::WHITE),
+                                                .color(p.on_accent),
                                         )
                                         .fill(p.accent),
                                     )
@@ -63,7 +63,7 @@ impl ModsApp {
                                     } => {
                                         ui.label(
                                             RichText::new(format!(
-                                                "Step {}  •  {} suspect(s) remaining  •  ~{} test(s) left",
+                                                "Test {}. {} mod(s) could be the cause, about {} test(s) left.",
                                                 session.history.len() + 1,
                                                 suspects.len(),
                                                 estimated_steps_left
@@ -76,7 +76,7 @@ impl ModsApp {
                                         ui.colored_label(
                                             p.accent_highlight,
                                             format!(
-                                                "Active for this probe ({}): {}",
+                                                "On for this test ({}): {}",
                                                 test_mods.len(),
                                                 test_mods.join(", ")
                                             ),
@@ -84,7 +84,7 @@ impl ModsApp {
                                         if !disabled_for_step.is_empty() {
                                             ui.label(
                                                 RichText::new(format!(
-                                                    "Temporarily disabled ({}): {}",
+                                                    "Off for this test ({}): {}",
                                                     disabled_for_step.len(),
                                                     disabled_for_step.join(", ")
                                                 ))
@@ -104,7 +104,7 @@ impl ModsApp {
                                                 .collect();
                                             ui.label(
                                                 RichText::new(format!(
-                                                    "Top ranked suspects: {}",
+                                                    "Most likely: {}",
                                                     top.join(", ")
                                                 ))
                                                 .color(p.text_muted),
@@ -114,16 +114,16 @@ impl ModsApp {
                                         ui.add_space(12.0);
                                         ui.horizontal_wrapped(|ui| {
                                             if !self.in_sample_mode
-                                                && ui.button("Launch Modded to Test").clicked()
+                                                && ui.button("Play to test").clicked()
                                             {
                                                 do_launch = true;
                                             }
                                             if ui
                                                 .add(
                                                     egui::Button::new(
-                                                        RichText::new("Worked (No Crash)")
+                                                        RichText::new("It worked")
                                                             .strong()
-                                                            .color(Color32::WHITE),
+                                                            .color(p.on_accent),
                                                     )
                                                     .fill(p.accent),
                                                 )
@@ -134,11 +134,11 @@ impl ModsApp {
                                             if ui
                                                 .add(
                                                     egui::Button::new(
-                                                        RichText::new("Crashed / Reproduced")
+                                                        RichText::new("It crashed")
                                                             .strong()
-                                                            .color(Color32::WHITE),
+                                                            .color(theme::ON_DANGER),
                                                     )
-                                                    .fill(Color32::from_rgb(164, 48, 52)),
+                                                    .fill(theme::DANGER),
                                                 )
                                                 .clicked()
                                             {
@@ -146,7 +146,7 @@ impl ModsApp {
                                             }
                                         });
                                         ui.add_space(8.0);
-                                        if ui.button("Cancel & Restore Original").clicked() {
+                                        if ui.button("Stop and restore my mods").clicked() {
                                             do_finish = Some(None);
                                         }
                                     }
@@ -158,7 +158,7 @@ impl ModsApp {
                                         ui.colored_label(
                                             p.coral,
                                             RichText::new(format!(
-                                                "Isolated culprit: {culprit} (in {steps_taken} step(s))"
+                                                "This mod causes the crash: {culprit} (found in {steps_taken} test(s))"
                                             ))
                                             .size(15.0)
                                             .strong(),
@@ -166,7 +166,7 @@ impl ModsApp {
                                         if !required_ancestors.is_empty() {
                                             ui.label(
                                                 RichText::new(format!(
-                                                    "Required dependencies loaded with it: {}",
+                                                    "Mods it needs, loaded with it: {}",
                                                     required_ancestors.join(", ")
                                                 ))
                                                 .color(p.text_muted),
@@ -178,10 +178,10 @@ impl ModsApp {
                                                 .add(
                                                     egui::Button::new(
                                                         RichText::new(
-                                                            "Disable culprit & restore rest",
+                                                            "Switch it off and restore the rest",
                                                         )
                                                         .strong()
-                                                        .color(Color32::WHITE),
+                                                        .color(p.on_accent),
                                                     )
                                                     .fill(p.accent),
                                                 )
@@ -189,7 +189,7 @@ impl ModsApp {
                                             {
                                                 do_finish = Some(Some(culprit.clone()));
                                             }
-                                            if ui.button("Restore all original mods").clicked() {
+                                            if ui.button("Restore all my mods").clicked() {
                                                 do_finish = Some(None);
                                             }
                                         });
@@ -201,12 +201,12 @@ impl ModsApp {
                                         ui.colored_label(
                                             p.gold,
                                             format!(
-                                                "No single culprit found ({steps_taken} step(s))"
+                                                "No single mod causes the crash ({steps_taken} test(s))"
                                             ),
                                         );
                                         ui.label(detail);
                                         ui.add_space(10.0);
-                                        if ui.button("Restore original mods").clicked() {
+                                        if ui.button("Restore my mods").clicked() {
                                             do_finish = Some(None);
                                         }
                                     }
@@ -222,7 +222,7 @@ impl ModsApp {
                     self.bisect_session = Some(session);
                     self.push_toast(
                         false,
-                        "Started Crash Bisector session. Test the staged mod subset and record whether it worked or crashed.".to_owned(),
+                        "Started. Play, then say whether it worked or crashed.".to_owned(),
                         None,
                     );
                     self.refresh_switches();
@@ -249,9 +249,9 @@ impl ModsApp {
                     Ok(()) => {
                         let msg = match disable_culprit {
                             Some(ref c) => format!(
-                                "Bisector finished: disabled '{c}' and restored the rest of your original loadout."
+                                "Switched off '{c}' and restored your other mods."
                             ),
-                            None => "Bisector cancelled: restored your original loadout.".to_owned(),
+                            None => "Stopped. Your mods are as they were.".to_owned(),
                         };
                         self.push_toast(false, msg, None);
                         self.refresh_switches();
@@ -264,7 +264,7 @@ impl ModsApp {
             }
         }
         if close {
-            self.active_page = ActivePage::Mods;
+            self.navigate_to_page(Section::Fix.page());
         }
     }
 }

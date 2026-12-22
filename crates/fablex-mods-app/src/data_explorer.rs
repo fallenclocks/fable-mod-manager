@@ -1,4 +1,4 @@
-//! Full-page MO2-style **Data & Conflicts Explorer** (`ActivePage::DataConflicts`):
+//! The **File conflicts** page (`ActivePage::DataConflicts`):
 //! - **Global Conflicts Matrix:** inspect every overlapping file across all enabled mods and
 //!   promote any participant to winner or hide individual files in one click.
 //! - **Virtual Data Tree:** browse the merged virtual filesystem (`assets/`, `character/`,
@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use egui::{Color32, CornerRadius, Margin, RichText, ScrollArea, Stroke, Ui};
 
-use crate::app::{ActivePage, ModsApp};
+use crate::app::{ActivePage, ModsApp, Section};
 use crate::conflicts;
 use crate::inspector::InspectorTab;
 use crate::mod_insights::format_bytes;
@@ -43,9 +43,9 @@ impl ModsApp {
         let close = theme::page_header(
             ui,
             p,
-            "Data & Conflicts Explorer",
-            "Inspect overlapping files across your entire load order or browse the merged virtual filesystem (MO2 Data view).",
-            "Close explorer",
+            "File conflicts",
+            "When two mods change the same file, the one lower in the load order wins.",
+            Some(Section::Fix.label()),
         );
 
         let total_conflicts = self.conflict_report.all_conflicts.len();
@@ -61,13 +61,13 @@ impl ModsApp {
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         let conf_lbl = if total_conflicts > 0 {
-                            format!("Global Conflicts ({total_conflicts})")
+                            format!("Conflicts ({total_conflicts})")
                         } else {
-                            "Global Conflicts".to_owned()
+                            "Conflicts".to_owned()
                         };
                         for (tab, label) in [
                             (DataExplorerTab::GlobalConflicts, conf_lbl),
-                            (DataExplorerTab::VirtualDataTree, "Virtual Data Tree".to_owned()),
+                            (DataExplorerTab::VirtualDataTree, "All mod files".to_owned()),
                         ] {
                             let active = self.data_explorer.tab == tab;
                             let btn = egui::Button::new(
@@ -99,14 +99,14 @@ impl ModsApp {
                     });
                 });
 
-            let lbl = ui.label(RichText::new("Filter paths").color(p.text_muted));
+            let lbl = ui.label(RichText::new("Search files").color(p.text_muted));
             ui.add(
                 egui::TextEdit::singleline(&mut self.data_explorer.search)
                     .desired_width(210.0)
-                    .hint_text("Search file path or mod ID…"),
+                    .hint_text("File or mod"),
             )
             .labelled_by(lbl.id);
-            if !self.data_explorer.search.is_empty() && ui.small_button("Clear filter").clicked() {
+            if !self.data_explorer.search.is_empty() && ui.small_button("Clear").clicked() {
                 self.data_explorer.search.clear();
             }
         });
@@ -144,21 +144,21 @@ impl ModsApp {
                             ui.colored_label(
                                 p.accent_highlight,
                                 RichText::new(
-                                    "All clear — zero file conflicts across your enabled mods.",
+                                    "No file conflicts between your active mods.",
                                 )
                                 .strong(),
                             );
                             ui.add_space(4.0);
                             ui.label(
                                 RichText::new(
-                                    "Switch to Virtual Data Tree above to inspect every file provided by active mods.",
+                                    "All mod files lists every file your active mods add or change.",
                                 )
                                 .color(p.text_secondary),
                             );
                         });
                 } else if matching.is_empty() {
                     ui.label(
-                        RichText::new("No conflicting files match the current search.")
+                        RichText::new("No conflicts match your search.")
                             .color(p.text_muted),
                     );
                 } else {
@@ -180,7 +180,7 @@ impl ModsApp {
                                             );
                                             theme::badge_pill(
                                                 ui,
-                                                &format!("Winner: {}", c.winner),
+                                                &format!("In use: {}", c.winner),
                                                 p.accent_highlight,
                                                 p.accent_soft,
                                             );
@@ -188,7 +188,7 @@ impl ModsApp {
                                         ui.add_space(3.0);
                                         ui.label(
                                             RichText::new(format!(
-                                                "Priority chain: {}",
+                                                "Load order: {}",
                                                 c.participants.join(" → ")
                                             ))
                                             .size(12.0)
@@ -201,14 +201,9 @@ impl ModsApp {
                                                     && ui
                                                         .add_enabled(
                                                             !game_running,
-                                                            egui::Button::new(
-                                                                RichText::new(format!(
-                                                                    "Make {participant} win"
-                                                                ))
-                                                                .size(12.0)
-                                                                .color(Color32::WHITE),
-                                                            )
-                                                            .fill(p.accent),
+                                                            egui::Button::new(format!(
+                                                                "Use the file from {participant}"
+                                                            )),
                                                         )
                                                         .clicked()
                                                 {
@@ -222,12 +217,12 @@ impl ModsApp {
                                                 .add_enabled(
                                                     !game_running,
                                                     egui::Button::new(format!(
-                                                        "Hide in {}",
+                                                        "Ignore the file in {}",
                                                         c.winner
                                                     )),
                                                 )
                                                 .on_hover_text(
-                                                    "Renames winner's file to .fmm-hidden so the previous mod takes over",
+                                                    "Renames that file, so the next mod in line is used. You can undo this in the mod's details.",
                                                 )
                                                 .clicked()
                                             {
@@ -238,9 +233,9 @@ impl ModsApp {
                                                 c.participants.iter().find(|p_id| **p_id != c.winner)
                                             {
                                                 if ui
-                                                    .button(format!("Compare diff ({})", c.rel_path))
+                                                    .button(format!("Compare {}", c.rel_path))
                                                     .on_hover_text(
-                                                        "Compare overridden file vs winner line-by-line",
+                                                        "See the two files line by line",
                                                     )
                                                     .clicked()
                                                 {
@@ -353,7 +348,7 @@ impl ModsApp {
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.label(
-                                RichText::new("No active virtual files match the current filter.")
+                                RichText::new("No files match your search.")
                                     .color(p.text_muted),
                             );
                         });
@@ -377,7 +372,7 @@ impl ModsApp {
                                                 .add(
                                                     egui::Button::new(
                                                         RichText::new(&row.winner_mod_id)
-                                                            .size(11.0)
+                                                            .size(12.0)
                                                             .strong()
                                                             .color(p.accent_highlight),
                                                     )
@@ -388,7 +383,7 @@ impl ModsApp {
                                                     ))
                                                     .corner_radius(CornerRadius::same(10)),
                                                 )
-                                                .on_hover_text("Inspect winning mod")
+                                                .on_hover_text("Show this mod")
                                                 .clicked()
                                             {
                                                 jump_to_mod = Some((
@@ -410,7 +405,7 @@ impl ModsApp {
                                             }
                                             ui.label(
                                                 RichText::new(format_bytes(row.size_bytes))
-                                                    .size(11.0)
+                                                    .size(12.0)
                                                     .color(p.text_muted),
                                             );
                                         });
@@ -419,7 +414,7 @@ impl ModsApp {
                                     if rows.len() > 250 {
                                         ui.label(
                                             RichText::new(format!(
-                                                "… showing first 250 of {} files (use Filter paths to narrow).",
+                                                "Showing the first 250 of {} files. Search to see others.",
                                                 rows.len()
                                             ))
                                             .color(p.text_muted),
@@ -448,13 +443,13 @@ impl ModsApp {
                     Ok(_) => {
                         self.push_toast(
                             false,
-                            format!("Hidden '{rel_path}' in {mod_id} (.fmm-hidden)."),
+                            format!("The file '{rel_path}' in {mod_id} is now ignored."),
                             None,
                         );
                         self.refresh_mod_files(&mod_id);
                     }
                     Err(err) => {
-                        self.push_toast(true, format!("Could not hide file: {err}"), None);
+                        self.push_toast(true, format!("Could not ignore the file: {err}"), None);
                     }
                 }
             }
@@ -465,7 +460,7 @@ impl ModsApp {
             self.compact_inspector_open = true;
         }
         if close {
-            self.active_page = ActivePage::Mods;
+            self.navigate_to_page(Section::Fix.page());
         }
     }
 }

@@ -7,9 +7,9 @@ impl ModsApp {
         let close = theme::page_header(
             ui,
             p,
-            "FableExt Doctor",
-            "Offline health check across Fable binaries, version.dll proxy, ID table, and mod manifests.",
-            "Close doctor",
+            "Check my setup",
+            "Looks at your game, FableExt and every mod. Share the report when you ask for help.",
+            Some(Section::Fix.label()),
         );
 
         let text = self.doctor_report_text.clone().unwrap_or_default();
@@ -18,15 +18,15 @@ impl ModsApp {
         ui.horizontal_wrapped(|ui| {
             if ui
                 .add(
-                    egui::Button::new(RichText::new("Copy report").strong().color(Color32::WHITE))
+                    egui::Button::new(RichText::new("Copy report").strong().color(p.on_accent))
                         .fill(p.accent),
                 )
                 .clicked()
             {
                 ui.ctx().copy_text(text.clone());
-                self.push_toast(false, "Copied doctor report to clipboard.".to_owned(), None);
+                self.push_toast(false, "Report copied.".to_owned(), None);
             }
-            if ui.button("Re-run doctor").clicked() {
+            if ui.button("Check again").clicked() {
                 do_rerun = true;
             }
         });
@@ -50,7 +50,7 @@ impl ModsApp {
             self.run_doctor_now();
         }
         if close {
-            self.active_page = ActivePage::Mods;
+            self.navigate_to_page(Section::Fix.page());
             self.doctor_report_text = None;
         }
     }

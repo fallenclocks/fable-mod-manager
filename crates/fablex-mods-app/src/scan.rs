@@ -67,6 +67,7 @@ pub(crate) struct LibraryState {
     pub(crate) out_of_order_mods: BTreeMap<String, Vec<String>>,
     pub(crate) disabled_deps: BTreeMap<String, Vec<String>>,
     pub(crate) history_entries: Vec<HistoryEntry>,
+    pub(crate) log_entries: Vec<LogEntry>,
     pub(crate) global_config_index: Vec<GlobalConfigHit>,
     pub(crate) storage_summary: StorageSummary,
     pub(crate) conflict_report: ConflictReport,
@@ -79,7 +80,6 @@ pub(crate) struct LibraryDetails {
     pub(crate) save_snapshots: Vec<SaveSnapshotInfo>,
     pub(crate) security_audits: Vec<ModSecurityAudit>,
     pub(crate) game_hash: GameHashCheck,
-    pub(crate) log_entries: Vec<LogEntry>,
     pub(crate) id_table_status: String,
 }
 
@@ -191,6 +191,7 @@ pub(crate) fn read_library_state(mods_dir: &Path) -> Result<LibraryState, String
         bisect_session: bisector::load_session(mods_dir),
         vanilla_unmounted: vanilla_restore::is_unmounted(mods_dir),
         history_entries: history::load_history(mods_dir),
+        log_entries: log_viewer::read_recent_entries(mods_dir, 500),
         dependency_graph,
         explicit_load_order,
         report,
@@ -243,7 +244,6 @@ fn read_library_details(
             hashes.sha256_hex(path)
         }),
         game_hash,
-        log_entries: log_viewer::read_recent_entries(mods_dir, 500),
         id_table_status: id_table_status(inputs),
     }
 }

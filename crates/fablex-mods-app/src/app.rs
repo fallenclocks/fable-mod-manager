@@ -1,13 +1,8 @@
 //! Core `egui` / `eframe` application state and UI for `Fable Mod Manager` / `FableExt Mods` (`#287`).
 //!
-//! Styled with the dual **Albion Dark (Obsidian & Emerald)** and **Albion Light (Warm Parchment)**
-//! design system ([`crate::theme`]): collapsible labeled navigation sidebar, full-page workspaces
-//! (`Mods`, `Loadouts`, `Data & Conflicts`, `Logs`, `Bisector`, `Tools`, `Doctor`, `Updates`,
-//! `Preferences`), Pre-Flight Launch Readiness popover, Quick Loadout Switcher, `Ctrl+K` Command
-//! Palette, floating bottom-right Toast Stack with inline `Ctrl+Z` Undo, Visual Mod Emblem cards
-//! with Comfortable/Compact density & sorting, right-click context menus, Safe Disable Guard,
-//! colored category separators with batch controls, Live Health Summary Strip, format-tier pills,
-//! favorites & notes, live drag-and-drop overlay, and Clean Vanilla Restore.
+//! Five sidebar destinations (`app/navigation.rs`) lead to full-page workspaces. The top bar holds
+//! play and **Add mod**. One line below it (`app/attention.rs`) appears only when something needs
+//! attention, and the setup checklist (`app/setup.rs`) stays on Home until every step is done.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
@@ -28,6 +23,7 @@ use fablex_install::{
     save_layout, save_load_order, set_mod_enabled, ArchiveLimits, CategorySeparator, CommitOptions,
     DependencyGraph, InstallOutcome, InstallPlan, LoadOrderPin, Loadout, LoadoutPreview,
     LoadoutUndoSnapshot, ModLayout, ModListEntry, ModListReport, ModLoadState, PlannedPayload,
+    SourceUrl,
 };
 use fablex_scene::{BisectSessionState, ModTrustLevel, Severity};
 
@@ -43,6 +39,7 @@ use crate::history::{self, HistoryEntry, HistoryKind};
 use crate::inspector::InspectorTab;
 use crate::install_diff::{self, ModUpdateDiff};
 use crate::ipc::IpcServer;
+use crate::kept_copies_ui::KeptCopiesState;
 use crate::launcher::{self, LaunchMode};
 use crate::log_viewer::{self, LogEntry, LogFilter, LogLevel};
 use crate::mod_formats::ModFormatTag;
@@ -53,6 +50,7 @@ use crate::mod_insights::{
 use crate::hash_cache::HashMode;
 use crate::power_tools;
 use crate::scan::{self, Scanner};
+use crate::source_links_ui::SourceLinksState;
 use crate::theme::{
     self, AccentColor, Icon, Palette, ThemeMode, ToastAction, ToastItem, UiScale, ViewDensity,
 };
@@ -64,20 +62,28 @@ use crate::updater::{
 use crate::vanilla_restore;
 use crate::win_shell;
 
+mod attention;
 mod fableext_dialog;
 mod header;
 mod install_modals;
 mod mods_page;
+mod navigation;
 mod refresh;
 #[cfg(test)]
 pub(crate) mod scan_tests;
+mod setup;
 mod shell;
 mod sidebar;
-mod status_bar;
 mod welcome;
 mod workspace;
 
-use self::shell::FrameFacts;
+pub(crate) use self::attention::{AttentionAction, AttentionItem};
+pub(crate) use self::navigation::Section;
+use self::refresh::GameFiles;
+pub(crate) use self::shell::FrameFacts;
+
+/// History entry written when the game is started with mods.
+const LAUNCHED_WITH_MODS: &str = "Started the game with mods.";
 
 type SampleLibraryOpener = Box<dyn FnMut() -> Result<PathBuf, String>>;
 type GameDirChangedCallback = Box<dyn FnMut(&Path)>;
@@ -102,6 +108,8 @@ pub(crate) enum ActivePage {
     #[default]
     Mods,
     Loadouts,
+    /// Lists what needs attention and every tool that helps to find a cause.
+    FixProblem,
     DataConflicts,
     Logs,
     Bisector,
@@ -150,6 +158,11 @@ pub trait AppPlatform: std::fmt::Debug {
     fn pick_mod_folder(&mut self) -> Option<PathBuf>;
     /// Opens a local folder or log file in Explorer / default viewer.
     fn open_local_path(&mut self, path: &Path) -> Result<(), String>;
+    /// Opens a checked web address in the player's browser. Called only after the player confirmed
+    /// the full address; never pass one to [`Self::open_local_path`].
+    fn open_web_address(&mut self, _url: &SourceUrl) -> Result<(), String> {
+        Err("Opening web addresses is not available here. Copy the address instead.".to_owned())
+    }
     /// Opens a folder picker for a *Fable* installation or `FableExtMods` folder.
     fn pick_game_folder(&mut self) -> Option<PathBuf> {
         None
@@ -196,6 +209,10 @@ impl AppPlatform for WinShellPlatform {
         win_shell::open_local_path(path)
     }
 
+    fn open_web_address(&mut self, url: &SourceUrl) -> Result<(), String> {
+        win_shell::open_web_address(url)
+    }
+
     fn pick_game_folder(&mut self) -> Option<PathBuf> {
         win_shell::pick_game_folder()
     }
@@ -216,7 +233,7 @@ impl AppPlatform for WinShellPlatform {
         extra_args: &[String],
     ) -> Result<(), String> {
         launcher::launch(game_dir, mode, use_steam, extra_args)
-            .map_err(|err| format!("Could not launch Fable ({}): {err}", mode.label()))
+            .map_err(|err| format!("Could not start the game: {err}"))
     }
 
     fn discover_installs(&mut self) -> Vec<DiscoveredInstall> {
@@ -228,11 +245,10 @@ impl AppPlatform for WinShellPlatform {
 pub struct ModsApp {
     pub(crate) game_dir: Option<PathBuf>,
     pub(crate) mods_dir: Option<PathBuf>,
-    install_status: InstallStatus,
+    pub(crate) install_status: InstallStatus,
     pub(crate) in_sample_mode: bool,
     discovered_installs: Vec<DiscoveredInstall>,
     pub(crate) report: Option<ModListReport>,
-    pub(crate) fablex_version: String,
     pub(crate) id_table_status: String,
     pending_sources: VecDeque<PathBuf>,
     active_install_plan: Option<InstallPlan>,
@@ -244,6 +260,7 @@ pub struct ModsApp {
     scanner: Scanner,
     /// Refresh problem already shown to the player.
     scan_problem: Option<String>,
+    pub(crate) game_files: GameFiles,
     auto_refresh_enabled: bool,
     // Floating Toast Notifications & Undo stack
     toasts: Vec<ToastItem>,
@@ -286,7 +303,7 @@ pub struct ModsApp {
     pub(crate) dependency_graph: DependencyGraph,
     pub(crate) out_of_order_mods: BTreeMap<String, Vec<String>>,
     pub(crate) storage_summary: StorageSummary,
-    // Clean Vanilla Restore ("Nuclear Unmount")
+    // Turn all mods off
     pub(crate) vanilla_unmounted: bool,
     pub(crate) confirm_vanilla_restore_open: bool,
     // Data & Conflicts Explorer
@@ -319,6 +336,8 @@ pub struct ModsApp {
     pub(crate) last_loadout_undo: Option<(String, LoadoutUndoSnapshot)>,
     pub(crate) last_share_code: String,
     pub(crate) import_share_code_input: String,
+    pub(crate) source_links: SourceLinksState,
+    pub(crate) kept_copies: KeptCopiesState,
     // P1: Crash Bisector
     pub(crate) bisect_session: Option<BisectSessionState>,
     // P2: Game-Update Shield & Offline Tools Hub
@@ -327,7 +346,8 @@ pub struct ModsApp {
     // P0: Verified Updater & Auto-Update state
     pub(crate) updater: UpdaterModalState,
     pub(crate) update_backend: Option<Arc<dyn UpdateBackend>>,
-    pub(crate) auto_check_updates: bool,
+    /// `None` until the player has answered the update question.
+    pub(crate) auto_check_updates: Option<bool>,
     fableext: fableext_dialog::FableExtUi,
     startup_update_check_started: bool,
     update_events_rx: Option<mpsc::Receiver<UpdateWorkerEvent>>,
@@ -388,7 +408,6 @@ impl ModsApp {
             in_sample_mode: false,
             discovered_installs,
             report: None,
-            fablex_version: fablex_cli::CLI_VERSION.to_owned(),
             id_table_status: "Checking...".to_owned(),
             pending_sources: VecDeque::from(initial_install_paths),
             active_install_plan: None,
@@ -399,6 +418,7 @@ impl ModsApp {
             last_refresh: Instant::now(),
             scanner: Scanner::default(),
             scan_problem: None,
+            game_files: GameFiles::default(),
             auto_refresh_enabled: true,
             toasts: Vec::new(),
             next_toast_id: 1,
@@ -410,7 +430,7 @@ impl ModsApp {
             applied_accent: None,
             ui_scale: UiScale::Default100,
             applied_scale: None,
-            view_density: ViewDensity::Comfortable,
+            view_density: ViewDensity::default(),
             sidebar_collapsed_override: None,
             command_palette_open: false,
             command_palette_query: String::new(),
@@ -465,12 +485,14 @@ impl ModsApp {
             last_loadout_undo: None,
             last_share_code: String::new(),
             import_share_code_input: String::new(),
+            source_links: SourceLinksState::default(),
+            kept_copies: KeptCopiesState::default(),
             bisect_session: None,
             game_update_status: GameUpdateStatus::NoExecutable,
             tools: ToolsModalState::default(),
             updater: UpdaterModalState::default(),
             update_backend: None,
-            auto_check_updates: true,
+            auto_check_updates: None,
             fableext: fableext_dialog::FableExtUi::default(),
             startup_update_check_started: false,
             update_events_rx: None,
@@ -486,6 +508,7 @@ impl ModsApp {
             platform,
         };
         app.refresh_all();
+        app.active_page = app.start_page();
         app.advance_install_queue();
         app
     }
@@ -609,14 +632,15 @@ impl ModsApp {
         self.update_target_exe_override = Some(exe_path);
     }
 
-    /// Enables or disables automatic update checks on app startup.
+    /// Applies the player's saved answer about update checks on startup. Without a call the
+    /// player has not been asked: the app shows the question and makes no request.
     pub fn set_auto_check_updates(&mut self, enabled: bool) {
-        self.auto_check_updates = enabled;
+        self.auto_check_updates = Some(enabled);
     }
 
-    /// Returns whether automatic startup update checks are enabled.
+    /// The player's answer about update checks on startup, or `None` when not asked yet.
     #[must_use]
-    pub const fn auto_check_updates(&self) -> bool {
+    pub const fn auto_check_updates(&self) -> Option<bool> {
         self.auto_check_updates
     }
 
@@ -628,9 +652,11 @@ impl ModsApp {
         self.on_auto_update_changed = Some(Box::new(callback));
     }
 
-    pub(crate) fn notify_auto_update_changed(&mut self) {
+    /// Stores the player's answer about update checks on startup.
+    pub(crate) fn choose_auto_update_check(&mut self, enabled: bool) {
+        self.auto_check_updates = Some(enabled);
         if let Some(cb) = self.on_auto_update_changed.as_mut() {
-            cb(self.auto_check_updates);
+            cb(enabled);
         }
     }
 
@@ -677,7 +703,7 @@ impl ModsApp {
         if self.is_game_running() {
             self.push_toast(
                 true,
-                "Close Fable before installing a Fable Mod Manager update.".to_owned(),
+                "Close the game before updating this app.".to_owned(),
                 None,
             );
             return;
@@ -727,7 +753,7 @@ impl ModsApp {
     }
 
     fn poll_update_jobs(&mut self, ctx: &egui::Context) {
-        if self.auto_check_updates
+        if self.auto_check_updates == Some(true)
             && !self.startup_update_check_started
             && self.update_backend.is_some()
         {
@@ -769,7 +795,7 @@ impl ModsApp {
                             self.push_toast(
                                 false,
                                 format!(
-                                    "Fable Mod Manager v{ver} is available! Open Updates to install."
+                                    "Version {ver} of this app is available."
                                 ),
                                 None,
                             );
@@ -781,7 +807,7 @@ impl ModsApp {
                             if !silent {
                                 self.push_toast(
                                     false,
-                                    format!("You're up to date (v{latest})."),
+                                    format!("You have the latest version (v{latest})."),
                                     None,
                                 );
                             }
@@ -804,7 +830,7 @@ impl ModsApp {
                             self.push_toast(
                                 false,
                                 format!(
-                                    "Verified & installed v{ver}! Click Restart & Launch to switch to the new version."
+                                    "Version {ver} is installed. Restart the app to use it."
                                 ),
                                 None,
                             );
@@ -913,13 +939,14 @@ impl ModsApp {
         }
         let id = self.next_toast_id;
         self.next_toast_id = self.next_toast_id.wrapping_add(1);
-        // Keep only the latest toast active so the bottom-right corner stays super crisp & readable.
+        // Only the latest message is kept.
         self.toasts.clear();
         self.toasts.push(ToastItem {
             id,
             is_error,
             message,
             can_undo,
+            shown_at: Instant::now(),
         });
     }
 
@@ -988,6 +1015,7 @@ impl ModsApp {
                 self.run_doctor_now();
             }
             ActivePage::Home
+            | ActivePage::FixProblem
             | ActivePage::Mods
             | ActivePage::DataConflicts
             | ActivePage::Bisector
@@ -1044,7 +1072,7 @@ impl ModsApp {
                 };
                 self.push_toast(
                     false,
-                    format!("Switched '{mod_id}' {verb} (applies on next start)."),
+                    format!("Switched '{mod_id}' {verb}. Applies the next time you start the game."),
                     Some(undo),
                 );
                 self.refresh_switches();
@@ -1074,7 +1102,7 @@ impl ModsApp {
         );
         self.push_toast(
             false,
-            format!("Switched {count} mod(s) {verb} (applies on next start)."),
+            format!("Switched {count} mod(s) {verb}. Applies the next time you start the game."),
             Some(UndoEntry::BulkSwitches {
                 previous_off,
                 label: label.to_owned(),
@@ -1100,7 +1128,7 @@ impl ModsApp {
         if sorted == current && self.out_of_order_mods.is_empty() {
             self.push_toast(
                 false,
-                "Load order already satisfies all dependencies and user rules.".to_owned(),
+                "The load order is already right.".to_owned(),
                 None,
             );
             return;
@@ -1118,17 +1146,17 @@ impl ModsApp {
             Ok(outcome) => {
                 let mut notes = Vec::new();
                 if outcome.parked_proxy {
-                    notes.push("parked version.dll".to_owned());
+                    notes.push("FableExt switched off".to_owned());
                 }
                 if outcome.cleared_load_order {
-                    notes.push("cleared load order".to_owned());
+                    notes.push("load order remembered".to_owned());
                 }
                 if outcome.cleared_bisect_state {
-                    notes.push("cleared bisect session".to_owned());
+                    notes.push("crash finder stopped".to_owned());
                 }
                 if outcome.cleaned_staging_entries > 0 {
                     notes.push(format!(
-                        "cleaned {} stale staging item(s)",
+                        "{} unfinished install(s) cleared",
                         outcome.cleaned_staging_entries
                     ));
                 }
@@ -1136,18 +1164,18 @@ impl ModsApp {
                     notes.push(format!("kept an old mod copy at {}", copy.display()));
                 }
                 let detail = if notes.is_empty() {
-                    "snapshot saved".to_owned()
+                    "your setup is remembered".to_owned()
                 } else {
                     notes.join(", ")
                 };
                 history::record_event(
                     &mods_dir,
                     HistoryKind::VanillaMount,
-                    format!("Clean Vanilla Restore ({detail})"),
+                    format!("Turned all mods off ({detail})"),
                 );
                 self.push_toast(
                     false,
-                    format!("Clean Vanilla Restore complete ({detail})."),
+                    format!("All mods are off ({detail})."),
                     None,
                 );
                 self.refresh_all();
@@ -1168,11 +1196,11 @@ impl ModsApp {
                 history::record_event(
                     &mods_dir,
                     HistoryKind::VanillaMount,
-                    "Re-mounted modded setup",
+                    "Turned mods back on",
                 );
                 self.push_toast(
                     false,
-                    "Re-mounted modded setup (version.dll, switches, and load order restored).".to_owned(),
+                    "Mods are back on, with the same switches and load order.".to_owned(),
                     None,
                 );
                 self.refresh_all();
@@ -1188,7 +1216,6 @@ impl ModsApp {
         self.mods_dir = derive_mods_dir(Some(&dir));
         self.game_dir = Some(dir.clone());
         self.in_sample_mode = is_sample;
-        self.active_page = ActivePage::Mods;
         self.active_install_plan = None;
         self.active_install_diffs.clear();
         self.pending_remove = None;
@@ -1197,6 +1224,8 @@ impl ModsApp {
         self.undo_stack.clear();
         self.loadout_preview = None;
         self.last_loadout_undo = None;
+        self.source_links = SourceLinksState::default();
+        self.kept_copies.rescan();
         self.selected_mod_id = None;
         self.selected_mod_config = None;
         self.bulk_select_mode = false;
@@ -1215,7 +1244,34 @@ impl ModsApp {
             }
         }
         self.refresh_all();
+        self.active_page = self.start_page();
         self.advance_install_queue();
+    }
+
+    /// The library when there is one, otherwise Home with the setup steps.
+    fn start_page(&self) -> ActivePage {
+        if self.report.as_ref().is_some_and(|r| !r.mods.is_empty()) {
+            ActivePage::Mods
+        } else {
+            ActivePage::Home
+        }
+    }
+
+    /// Leaves the current game or sample library and returns to the welcome screen.
+    fn close_game_dir(&mut self) {
+        self.game_dir = None;
+        self.mods_dir = None;
+        self.in_sample_mode = false;
+        self.active_page = ActivePage::Home;
+        self.loadout_preview = None;
+        self.last_loadout_undo = None;
+        self.toasts.clear();
+        self.undo_stack.clear();
+        self.history_entries.clear();
+        self.selected_mod_id = None;
+        self.selected_mod_config = None;
+        self.refresh_all();
+        self.discovered_installs = self.platform.discover_installs();
     }
 
     /// Polls the attached [`IpcServer`] (if any) and queues forwarded archive/folder paths.
@@ -1231,7 +1287,7 @@ impl ModsApp {
         if self.is_game_running() {
             self.push_toast(
                 true,
-                "Close the game before installing forwarded archives or folders.".to_owned(),
+                "Close the game before adding mods.".to_owned(),
                 None,
             );
             return count;
@@ -1239,7 +1295,7 @@ impl ModsApp {
         if !self.has_ready_mods_dir() {
             self.push_toast(
                 true,
-                "Choose or set up a Fable folder before installing forwarded mods.".to_owned(),
+                "Finish the setup steps on Home before adding mods.".to_owned(),
                 None,
             );
             return count;
@@ -1274,7 +1330,7 @@ impl ModsApp {
                 );
                 self.push_toast(
                     false,
-                    "Saved load order to fablex_load_order.json (applies on next start)."
+                    "Load order saved. It applies the next time you start the game."
                         .to_owned(),
                     Some(UndoEntry::LoadOrder {
                         previous_order: prev,
@@ -1382,6 +1438,7 @@ impl ModsApp {
                         }
                         PlannedPayload::IdTable(_) => Vec::new(),
                     };
+                    self.source_links.begin_install(&plan.payload);
                     self.active_install_plan = Some(plan);
                 }
                 Err(err) => {
@@ -1396,7 +1453,7 @@ impl ModsApp {
     }
 
     pub(crate) fn has_ready_mods_dir(&self) -> bool {
-        self.mods_dir.as_deref().is_some_and(Path::is_dir)
+        self.game_files.mods_dir_ready
     }
 
     fn any_modal_open(&self) -> bool {
@@ -1411,13 +1468,14 @@ impl ModsApp {
             || self.shortcuts_overlay_open
             || self.tools.save_backups.dialog_open()
             || self.fableext.open
+            || self.source_links.dialog_open()
     }
 
     pub(crate) fn trigger_launch(&mut self, mode: LaunchMode) {
         if self.tools.save_backups.is_restoring() {
             self.push_toast(
                 true,
-                "Wait for the save restore to finish before launching Fable.".to_owned(),
+                "Your saves are being restored. Wait until that is finished, then play.".to_owned(),
                 None,
             );
             return;
@@ -1425,7 +1483,7 @@ impl ModsApp {
         if self.fableext_is_busy() {
             self.push_toast(
                 true,
-                "Wait until FableExt setup has finished before launching.".to_owned(),
+                "FableExt is being set up. Wait until that is finished, then play.".to_owned(),
                 None,
             );
             return;
@@ -1433,7 +1491,7 @@ impl ModsApp {
         let Some(game_dir) = self.game_dir.clone() else {
             self.push_toast(
                 true,
-                "Choose a Fable folder before launching.".to_owned(),
+                "Choose your game folder first.".to_owned(),
                 None,
             );
             return;
@@ -1449,9 +1507,9 @@ impl ModsApp {
         {
             Ok(()) => {
                 let note = match mode {
-                    LaunchMode::Modded => "Launched Fable (Modded).".to_owned(),
+                    LaunchMode::Modded => LAUNCHED_WITH_MODS.to_owned(),
                     LaunchMode::Vanilla => {
-                        "Launched Fable (Vanilla — version.dll safely parked if present)."
+                        "Started the game without mods. They come back the next time you play with mods."
                             .to_owned()
                     }
                 };
@@ -1474,14 +1532,14 @@ impl ModsApp {
         match bootstrap::bootstrap_layout(&game_dir) {
             Ok(outcome) => {
                 let mut msg = if outcome.created_dirs.is_empty() {
-                    "FableExtMods layout verified — all required folders exist.".to_owned()
+                    "The mod folders are ready.".to_owned()
                 } else {
                     format!(
-                        "Set up FableExtMods ({} folder(s) created).",
+                        "The mod folders are ready ({} created).",
                         outcome.created_dirs.len()
                     )
                 };
-                if !outcome.proxy_present {
+                if self.fableext_missing() {
                     msg.push_str(
                         " Install FableExt next, so the game can load mods.",
                     );
@@ -1491,12 +1549,12 @@ impl ModsApp {
                 self.advance_install_queue();
             }
             Err(err) => {
-                self.push_toast(true, format!("Could not set up FableExtMods: {err}"), None);
+                self.push_toast(true, format!("Could not create the mod folders: {err}"), None);
             }
         }
     }
 
-    fn pick_and_open_game_folder(&mut self) {
+    pub(crate) fn pick_and_open_game_folder(&mut self) {
         if let Some(picked) = self.platform.pick_game_folder() {
             let is_mods_dir = picked
                 .file_name()
@@ -1508,7 +1566,7 @@ impl ModsApp {
             } else {
                 self.push_toast(
                     true,
-                    "That folder does not contain Fable.exe or FableExtMods/. Choose your Fable game directory.".to_owned(),
+                    "That folder does not contain Fable.exe. Choose the folder the game is installed in.".to_owned(),
                     None,
                 );
             }
@@ -1531,7 +1589,7 @@ impl ModsApp {
             total_enabled.dedup();
             self.push_toast(
                 false,
-                format!("Enabled required dependencies: {}.", total_enabled.join(", ")),
+                format!("Switched on: {}.", total_enabled.join(", ")),
                 None,
             );
             self.refresh_switches();
@@ -1620,9 +1678,9 @@ fn compact_path_label(path: &Path) -> String {
 
 pub(crate) fn render_trust_badge(ui: &mut Ui, p: &Palette, trust: ModTrustLevel) {
     let (text, fg, bg) = match trust {
-        ModTrustLevel::Native => ("Native", p.coral, p.coral_soft),
+        ModTrustLevel::Native => ("Full access", p.coral, p.coral_soft),
         ModTrustLevel::GameMemoryAccess => ("Game memory", p.gold, p.gold_soft),
-        ModTrustLevel::Sandboxed => ("Sandboxed", p.accent_highlight, p.accent_soft),
+        ModTrustLevel::Sandboxed => ("Limited access", p.accent_highlight, p.accent_soft),
     };
     theme::badge_pill(ui, text, fg, bg);
 }
@@ -1634,14 +1692,14 @@ pub(crate) fn render_state_line(ui: &mut Ui, p: &Palette, entry: &ModListEntry) 
         }
         ModLoadState::OffByPlayer => {
             ui.label(
-                RichText::new("○ Off (switched off by you — FX-I011)")
+                RichText::new("○ Off, switched off by you (FX-I011)")
                     .size(12.0)
                     .color(p.text_muted),
             );
         }
         ModLoadState::OffInManager => {
             ui.label(
-                RichText::new("○ Off (disabled in mod manager)")
+                RichText::new("○ Off in another mod manager")
                     .size(12.0)
                     .color(p.text_muted),
             );
@@ -1649,15 +1707,15 @@ pub(crate) fn render_state_line(ui: &mut Ui, p: &Palette, entry: &ModListEntry) 
         ModLoadState::OmittedFromLoadOrder => {
             ui.colored_label(
                 p.gold,
-                RichText::new("● Not loaded: omitted by fablex_load_order.json").size(12.0),
+                RichText::new("● Not loaded: missing from the load order").size(12.0),
             );
         }
         ModLoadState::NotLoaded { code, summary, .. } => {
             let plain = codes::lookup(code).map_or("", |h| h.title);
             let msg = if plain.is_empty() {
-                format!("● Not loaded ({code}): {summary}")
+                format!("● Not loaded: {summary} ({code})")
             } else {
-                format!("● Not loaded ({code}): {plain} — {summary}")
+                format!("● Not loaded: {plain}. {summary} ({code})")
             };
             ui.colored_label(p.coral, RichText::new(msg).size(12.0));
         }

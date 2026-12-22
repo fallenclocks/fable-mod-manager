@@ -1,33 +1,23 @@
-//! Full-page sidebar workspaces & safety confirmation modals for [`crate::app::ModsApp`]:
-//! - Full-page Loadouts, `FMM1:` share codes, Markdown/Plain export & Backup ZIP (`render_loadouts_page`)
-//! - Full-page In-app Runtime Log Viewer with Prism-style Crash Triage (`render_logs_page`)
-//! - Full-page Guided DAG Crash Bisector wizard (`render_bisector_page`)
-//! - Full-page Offline Tools Hub: Save Guard, Clean Vanilla Restore, MO2/Vortex Import, F10 Bridge,
-//!   Support Bundle (`render_tools_page`)
-//! - Full-page FableExt Doctor report (`render_doctor_page`)
-//! - Full-page Offline Verified Updater & SHA-256 Checker (`render_updates_page`)
-//! - Full-page Preferences workspace: Theme, Density, Launch options, Storage & Shortcuts (`render_preferences_page`)
-//! - Focused modals: Launch Options, Clean Vanilla Restore confirmation, Safe Disable Guard,
-//!   and `Ctrl+K` Command Palette
+//! The pages behind the sidebar, one file each, plus the confirmation dialogs and the command
+//! palette of [`crate::app::ModsApp`].
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use egui::{vec2, Color32, CornerRadius, Margin, RichText, ScrollArea, Sense, Stroke, Ui};
 use fablex_install::{
-    apply_full_loadout, delete_loadout, diff_loadouts, encode_loadout_code,
+    apply_full_loadout, delete_loadout, diff_loadouts,
     export_config_backup_zip, export_portable_modpack_zip, import_loadout_code, list_loadouts,
     preview_loadout, restore_full_snapshot, save_loadout, Loadout, LOADOUT_SCHEMA_VERSION,
 };
 use fablex_scene::{BisectOutcome, BisectVerdict};
 
-use crate::app::{primary_format_tag, ActivePage, ModsApp};
+use crate::app::{primary_format_tag, ActivePage, ModsApp, Section};
 use crate::benchmark::BenchmarkReport;
 use crate::bisector;
 use crate::cosave_guard::{self, CoSaveReport, SaveModStatus};
 use crate::f10_bridge;
 use crate::global_config;
-use crate::hash_cache::HashMode;
 use crate::history::{self, HistoryKind};
 use crate::importer::{self, ProfileImportPreview};
 use crate::inspector::InspectorTab;
@@ -49,6 +39,7 @@ mod bisector_page;
 mod command_palette;
 mod dialogs;
 mod doctor_page;
+mod fix_page;
 mod loadouts_page;
 mod logs_page;
 mod preferences_page;

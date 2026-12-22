@@ -14,10 +14,16 @@ Reopening the sample library keeps your edits, installed mods and switches. It n
 
 ## Use your game installation
 
-1. Close the game and open **fable-mod-manager.exe**.
-2. If prompted, choose the game folder containing **Fable.exe**. If FableExt is not installed there yet, choose **Install FableExt…** (see below).
-3. Drop a local mod zip or folder into the window. Review the install preview before confirming. Native plugins can execute code on your PC. Only install them from trusted sources.
-4. Use the library switches or preview a saved loadout. Changes apply on the next launch. If MO2 or Vortex manages your installation, keep managing its files there.
+Close the game and open **fable-mod-manager.exe**. A checklist on **Home** shows what is done and what comes next. It disappears when setup is complete.
+
+1. **Find your game.** Pick a copy the app found, or choose the folder containing **Fable.exe**.
+2. **Install FableExt.** See below.
+3. **Add a mod.** Use **Add mod**, or drop a zip or folder into the window. Review the preview before you press **Install**. Mods with DLLs can run code on your PC. Only install them from sources you trust.
+4. **Play.** Use **Play with mods**. **Play without mods** starts the original game.
+
+Switches, load order and loadouts apply the next time you start the game. If MO2 or Vortex manages your installation, keep managing its files there.
+
+The app has five pages. **Home** has the checklist and your mods. **Mods** has the switches, search and load order, with more actions behind each row's **…** button. **Loadouts** saves and shares sets of mods. **Fix a problem** has the setup check, crash finder, game logs, file conflicts, saves, change history and support report. **Settings** has the theme, text size, game folder, launch options and updates. **Ctrl+K** searches all of it. A line under the top bar appears only when something needs your attention.
 
 To open a specific installation and preview an archive from PowerShell, run
 
@@ -27,7 +33,7 @@ To open a specific installation and preview an archive from PowerShell, run
 
 ## Install or update FableExt
 
-**Install FableExt…** is offered while setup is incomplete. Later, use the button at the bottom of the **Updates** page or the command palette. The window can
+**Install FableExt…** is offered while setup is incomplete. Later, use the button under **Settings > Updates** or search with **Ctrl+K**. The window can
 
 - look for a release on GitHub, download it and check it against the checksum published there. A release without a checksum is not installed. GitHub is only contacted when you click a button that says so.
 - install a runtime zip you already have. The app says plainly when that zip was not compared with GitHub.
@@ -62,7 +68,7 @@ cargo build --release --locked
 
 The tests use temporary folders to check sample creation, edits, damaged libraries and preference isolation. The standalone executable is `target\release\fable-mod-manager.exe`. The build creates the Explorer icon and version details from source. The GUI uses DirectX 12.
 
-The Windows tests drive the sample library through the real UI without opening a window. To render developer previews at both supported test sizes, run the following with a graphics adapter available. The PNGs go to `target/preview/`.
+The Windows tests drive the sample library through the real UI without opening a window. To render every page as a developer preview, in both test sizes and both themes, run the following with a graphics adapter available. The PNGs go to `target/preview/`.
 
 ```powershell
 cargo test --locked --features preview capture_sample_gallery -- --ignored
@@ -82,11 +88,11 @@ Extract the zip into a folder of your choice and launch `fable-mod-manager.exe`.
 
 ## Updates and troubleshooting
 
-- **Updating the app** — Close the manager and replace its executable. Updating the game runtime and address library is separate. For source builds, update both checkouts and rebuild. Cargo reads the adjacent framework source directly. If its dependencies change, review any resulting changes to this repository's lockfile.
+- **Updating the app** — On the first start the app asks whether it may look for app updates. It does not contact GitHub until you say yes, and you can change the answer in **Settings**. **Settings > Updates** installs a new version. To check a file you downloaded yourself against its checksum, open **Advanced** there. Updating the game runtime and address library is separate. For source builds, update both checkouts and rebuild. Cargo reads the adjacent framework source directly. If its dependencies change, review any resulting changes to this repository's lockfile.
 - **Wrong installation** — An explicit `--game-dir` takes precedence, followed by automatic discovery and then the last valid folder you picked. The app stores that choice in `%LOCALAPPDATA%\FableModManager\game-folder.txt`. Remove that file to forget the choice. Missing, invalid or inaccessible settings do not prevent startup.
 - **No new window** — Check for an existing manager window. For testing, `--allow-multiple-instances` opens a separate instance.
 - **Missing build tools** — If resource compilation fails, set `RC` to the absolute path of the Windows SDK's x64 `rc.exe`.
-- **A mod will not load** — Run the built-in doctor and review dependencies, game build support and any F10 exclusions before changing files.
+- **A mod will not load** — Open **Fix a problem** and choose **Check my setup**. Review needed mods, game version support and any mods switched off in the in-game menu (F10) before changing files.
 
 ## License
 

@@ -22,7 +22,7 @@
 use std::cmp::Ordering as CmpOrdering;
 use std::collections::BTreeMap;
 use std::fmt;
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -34,7 +34,6 @@ use fablex_install::{is_game_running, list_zip_files, unpack_zip, ArchiveLimits}
 use serde::{Deserialize, Serialize};
 
 use crate::bootstrap;
-use crate::discovery::GAME_EXES;
 use crate::updater::{is_trusted_github_url, sha256_file_hex};
 use crate::vanilla_restore;
 
@@ -645,17 +644,7 @@ fn installed_version(
 
 /// Whether the game (or a file FableExt has to replace) is in use. See the module's known gap.
 fn check_game_closed(root: &Path) -> Result<(), String> {
-    let in_use = |rel: &str| {
-        // Opened, never written. Windows refuses this while the file is loaded.
-        OpenOptions::new()
-            .write(true)
-            .open(root.join(rel))
-            .is_err_and(|e| swap::is_in_use(&e))
-    };
-    if is_game_running(&root.join("FableExtMods"))
-        || in_use(LOADER)
-        || GAME_EXES.iter().any(|exe| in_use(exe))
-    {
+    if is_game_running(&root.join("FableExtMods")) {
         return Err("Fable is running. Close the game, then try again. Nothing was changed.".to_owned());
     }
     Ok(())

@@ -45,7 +45,7 @@ pub fn start_session(mods_dir: &Path) -> Result<BisectSessionState, String> {
     let outcome = check_mods_dir(mods_dir, &check_opts);
     if outcome.resolved_mods.is_empty() {
         return Err(
-            "No active mods are currently enabled to bisect. Enable your mods before starting Crash Bisector."
+            "No mods are on. Switch on the mods you had when the game crashed, then start again."
                 .to_owned(),
         );
     }

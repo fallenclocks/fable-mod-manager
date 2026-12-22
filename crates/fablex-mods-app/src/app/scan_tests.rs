@@ -4,6 +4,8 @@ use std::fs;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
+use egui_kittest::kittest::Queryable;
+use egui_kittest::Harness;
 use tempfile::TempDir;
 
 use super::*;
@@ -143,6 +145,17 @@ fn result_read_before_an_edit_is_dropped_and_read_again() {
     assert!(!app.is_scanning());
 }
 
+fn save_link(app: &mut ModsApp, id: &str, url: Option<&str>) {
+    let mods = &app.report.as_ref().unwrap().mods;
+    let entry = mods.iter().find(|m| m.mod_id == id).unwrap().clone();
+    let url = url.map(|url| SourceUrl::parse(url).unwrap());
+    app.apply_inspector_link_action(
+        &egui::Context::default(),
+        &entry,
+        crate::source_links_ui::LinkAction::Save(url),
+    );
+}
+
 #[test]
 fn quick_refresh_after_an_edit_matches_a_full_read() {
     let tmp = TempDir::new().unwrap();
@@ -187,6 +200,17 @@ fn quick_refresh_after_an_edit_matches_a_full_read() {
     crate::config_editor::save_mod_config(doc).unwrap();
     app.refresh_mod_settings("mod_b");
     check(&app, "settings saved");
+
+    fs::write(
+        mods_dir.join("mod_b/.fablex-install.json"),
+        r#"{"schema_version": 1, "mod_id": "mod_b", "archive_name": "b.zip", "sha256": "ab12", "installed_unix_secs": 1, "fablex_version": "0.1.0"}"#,
+    )
+    .unwrap();
+    app.refresh_all();
+    save_link(&mut app, "mod_b", Some("https://example.com/b"));
+    check(&app, "link saved");
+    save_link(&mut app, "mod_b", None);
+    check(&app, "link removed");
 }
 
 #[test]
@@ -381,4 +405,128 @@ fn closing_the_app_does_not_wait_for_a_scan() {
     // The worker is still held here, so waiting for it would never end.
     drop(app);
     gate.finish(&woken);
+}
+
+/// Draws whole frames, like the real window, until no scan runs and `app` shows its result.
+fn draw_until_idle(harness: &mut Harness<'static, ModsApp>) {
+    let start = Instant::now();
+    while harness.state().is_scanning() {
+        assert!(start.elapsed() < BROKEN);
+        harness.step();
+        std::thread::yield_now();
+    }
+    harness.step();
+}
+
+fn click(harness: &mut Harness<'static, ModsApp>, label: &str) {
+    harness.get_by_label(label).click();
+    harness.step();
+    harness.step();
+}
+
+fn window(app: ModsApp) -> Harness<'static, ModsApp> {
+    let mut harness = Harness::builder()
+        .with_size(egui::Vec2::new(1100.0, 700.0))
+        .with_context_setup(crate::install_windows_fonts)
+        .build_ui_state(|ui, app: &mut ModsApp| app.render(ui), app);
+    // The first frame starts the first scan.
+    harness.step();
+    harness
+}
+
+#[test]
+fn copy_put_back_during_a_scan_stays_installed() {
+    let tmp = TempDir::new().unwrap();
+    make_library(tmp.path(), &["mod_a", "mod_b"]);
+    let mods_dir = tmp.path().join("FableExtMods");
+    let kept = mods_dir.join("_kept_mods/2026-01-01T00-00-00Z-1-0");
+    fs::create_dir_all(&kept).unwrap();
+    fs::write(
+        kept.join(".fablex-installing.json"),
+        r#"{"schema_version":1,"mods":["mod_a"]}"#,
+    )
+    .unwrap();
+    fs::rename(mods_dir.join("mod_a"), kept.join("mod_a")).unwrap();
+    let mut app = open_app(tmp.path());
+    let gate = Gate::install(&mut app);
+    let mut harness = window(app);
+    gate.wait_until_read();
+
+    // The held scan has closed its files, so the wait for it only runs into its time limit.
+    click(&mut harness, "Put it back");
+    let shown = |harness: &Harness<'static, ModsApp>| {
+        let app = harness.state();
+        assert_eq!(app.report.as_ref().unwrap().mods.len(), 2);
+        assert!(app.kept_copies_summary().is_none());
+    };
+    shown(&harness);
+    gate.release.send(()).unwrap();
+    gate.release.send(()).unwrap();
+    draw_until_idle(&mut harness);
+    shown(&harness);
+    assert!(mods_dir.join("mod_a/manifest.json").is_file());
+}
+
+#[test]
+fn a_running_scan_never_shows_a_false_state() {
+    let tmp = TempDir::new().unwrap();
+    let game = tmp.path();
+    make_library(game, &["mod_a"]);
+    fs::write(game.join("Fable.exe"), b"game").unwrap();
+    let mods_dir = game.join("FableExtMods");
+    bootstrap::bootstrap_layout(game).unwrap();
+    fs::create_dir_all(mods_dir.join("_bin")).unwrap();
+    fs::write(mods_dir.join("_bin/fablex_core.dll"), b"core").unwrap();
+    // An empty file counts as FableExt's own loader.
+    fs::write(game.join("version.dll"), b"").unwrap();
+    history::record_event(&mods_dir, HistoryKind::Launch, LAUNCHED_WITH_MODS.to_owned());
+
+    let calm = |harness: &Harness<'static, ModsApp>, when: &str| {
+        let app = harness.state();
+        assert_eq!(app.report.as_ref().unwrap().mods.len(), 1, "{when}");
+        assert!(app.setup_complete(), "{when}");
+        for text in ["No mods yet", "Install FableExt", "Set up mods", "were not found"] {
+            let found = harness.query_all_by_label_contains(text).next();
+            assert!(found.is_none(), "{when}: {text}");
+        }
+        let running = app.is_game_running();
+        let checks = evaluate_launch_readiness(&ReadinessInput {
+            has_exe: app.game_files.has_exe,
+            bypassed: app.game_files.bypassed,
+            install_status: &app.install_status,
+            fableext: Some(&app.fableext_status()),
+            in_sample_mode: false,
+            launch_use_steam: false,
+            vanilla_unmounted: app.vanilla_unmounted,
+            game_update_status: &app.game_update_status,
+            id_table_status: &app.id_table_status,
+            disabled_dep_mods: app.mod_disabled_deps.len(),
+            out_of_order_mods: app.out_of_order_mods.len(),
+            conflict_count: 0,
+            recent_log_errors: 0,
+        });
+        let items = app.attention_items(running, &checks);
+        assert!(items.is_empty(), "{when}: {items:?}");
+    };
+
+    let mut app = open_app(game);
+    let gate = Gate::install(&mut app);
+    let mut harness = window(app);
+    for page in [ActivePage::Mods, ActivePage::Home, ActivePage::FixProblem] {
+        harness.state_mut().navigate_to_page(page);
+        harness.step();
+        calm(&harness, "first scan running");
+    }
+    gate.wait_until_read();
+    harness.state_mut().library_edited();
+    gate.release.send(()).unwrap();
+    while gate.scans.load(Ordering::SeqCst) < 2 {
+        harness.step();
+        std::thread::yield_now();
+    }
+    gate.wait_until_read();
+    calm(&harness, "older result dropped, next scan running");
+    gate.release.send(()).unwrap();
+    draw_until_idle(&mut harness);
+    calm(&harness, "scan finished");
 }
