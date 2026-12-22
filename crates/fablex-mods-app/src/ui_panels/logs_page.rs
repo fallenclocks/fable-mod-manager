@@ -54,7 +54,7 @@ impl ModsApp {
                             ))
                             .strong(),
                         );
-                        if ui.small_button("Find a crashing mod").clicked() {
+                        if ui.button("Find a crashing mod").clicked() {
                             open_bisector = true;
                         }
                     });
@@ -83,7 +83,7 @@ impl ModsApp {
                                     p.bg_deep,
                                 );
                             }
-                            if ui.small_button(format!("Only {}", item.mod_id)).clicked() {
+                            if ui.button(format!("Only {}", item.mod_id)).clicked() {
                                 clicked_mod_id = Some(item.mod_id.clone());
                             }
                             if installed_enabled.contains(&item.mod_id)
@@ -142,7 +142,7 @@ impl ModsApp {
 
                     if let Some(ref mod_id) = self.log_filter.mod_id.clone() {
                         ui.colored_label(p.accent_highlight, format!("Mod: {mod_id}"));
-                        if ui.small_button("Clear mod filter").clicked() {
+                        if ui.button("Clear mod filter").clicked() {
                             self.log_filter.mod_id = None;
                         }
                     }
@@ -219,7 +219,7 @@ impl ModsApp {
                                 }
                                 if let Some(ref mod_id) = entry.mod_id {
                                     if ui
-                                        .small_button(format!("mod: {mod_id}"))
+                                        .button(format!("mod: {mod_id}"))
                                         .on_hover_text(
                                             "Filter logs to this mod and search it in your library",
                                         )

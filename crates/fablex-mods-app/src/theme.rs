@@ -482,7 +482,7 @@ pub(crate) fn apply_albion_theme(ctx: &Context, mode: ThemeMode, accent: AccentC
         style.spacing.button_padding = vec2(11.0, 5.5);
         style.spacing.window_margin = Margin::same(18);
         style.spacing.menu_margin = Margin::same(10);
-        style.spacing.interact_size = vec2(30.0, 27.0);
+        style.spacing.interact_size = vec2(30.0, 28.0);
         style.spacing.scroll.floating = true;
         style.spacing.scroll.bar_width = 5.0;
         style.spacing.scroll.bar_outer_margin = 2.0;
@@ -929,18 +929,22 @@ pub(crate) fn paint_drop_insertion_line(painter: &Painter, card_rect: Rect, belo
     painter.circle_filled(pos2(right, y), 4.0, p.accent_highlight);
 }
 
-/// Paints a smooth dark scrim behind any open modal dialog.
-pub(crate) fn paint_modal_scrim(ctx: &Context, p: &Palette) {
+/// Paints a smooth dark scrim behind any open modal dialog. It keeps clicks and the mouse wheel
+/// from the page behind. True when the player clicked it, so outside the dialog.
+pub(crate) fn paint_modal_scrim(ctx: &Context, p: &Palette) -> bool {
     let rect = ctx.content_rect();
     let alpha = if p.is_dark { 165 } else { 95 };
     egui::Area::new(egui::Id::unique("fmm_modal_scrim"))
         .fixed_pos(rect.min)
         .order(egui::Order::Middle)
-        .interactable(false)
+        .movable(false)
         .show(ctx, |ui| {
+            let (_, response) = ui.allocate_exact_size(rect.size(), Sense::CLICK);
             ui.painter()
                 .rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(6, 12, 15, alpha));
-        });
+            response.clicked()
+        })
+        .inner
 }
 
 /// Paints a live emerald drag-and-drop overlay whenever files are hovered over the window.
@@ -1079,7 +1083,7 @@ pub(crate) fn labeled_pill_toggle(
     let pill_h: f32 = 18.0;
     let gap: f32 = 8.0;
     let total_w = pill_w + gap + galley.size().x;
-    let total_h = pill_h.max(galley.size().y).max(22.0);
+    let total_h = pill_h.max(galley.size().y).max(28.0);
 
     let (rect, mut response) = ui.allocate_exact_size(vec2(total_w, total_h), Sense::click());
     if response.clicked() {
@@ -1186,7 +1190,7 @@ pub(crate) fn quiet_icon_button(
             if fill != Color32::TRANSPARENT {
                 painter.rect_filled(rect, CornerRadius::same(7), fill);
             }
-            let icon_rect = rect.shrink(size * if size < 24.0 { 0.19 } else { 0.25 });
+            let icon_rect = rect.shrink(size * 0.25);
             draw_icon(painter, icon_rect, icon, fg);
         }
 
@@ -1251,7 +1255,7 @@ pub(crate) fn icon_button(
                 painter.rect_filled(bar, CornerRadius::same(2), p.accent_highlight);
             }
 
-            let icon_rect = rect.shrink(size * if size < 24.0 { 0.19 } else { 0.25 });
+            let icon_rect = rect.shrink(size * 0.25);
             draw_icon(painter, icon_rect, icon, fg);
         }
 
@@ -1277,19 +1281,15 @@ pub(crate) fn sidebar_nav_button(
     active: bool,
     badge: Option<&str>,
     enabled: bool,
+    collapsed_size: f32,
 ) -> Response {
     if !expanded {
-        let sz = if ui.ctx().content_rect().height() < 460.0 {
-            21.0
-        } else {
-            32.0
-        };
-        return icon_button(ui, p, icon, sz, label, tooltip, active, false, enabled);
+        return icon_button(ui, p, icon, collapsed_size, label, tooltip, active, false, enabled);
     }
 
     ui.add_enabled_ui(enabled, |ui| {
         let width = ui.available_width().max(120.0);
-        let (rect, response) = ui.allocate_exact_size(vec2(width, 29.0), Sense::click());
+        let (rect, response) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click());
         response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
 
         if ui.is_rect_visible(rect) {
@@ -1697,7 +1697,7 @@ pub(crate) fn page_header(
                 )
                 .fill(Color32::TRANSPARENT)
                 .stroke(Stroke::NONE)
-                .min_size(vec2(0.0, 24.0)),
+                .min_size(vec2(0.0, 28.0)),
             )
             .clicked();
     }

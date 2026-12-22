@@ -129,7 +129,7 @@ impl ModsApp {
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.horizontal_wrapped(|ui| {
-                            if ui.small_button("Add default categories").clicked() {
+                            if ui.button("Add default categories").clicked() {
                                 let existing: BTreeSet<String> = self
                                     .mod_layout
                                     .separators
@@ -169,7 +169,7 @@ impl ModsApp {
                                     self.new_category_color = key.to_owned();
                                 }
                             }
-                            if ui.small_button("Add category").clicked() {
+                            if ui.button("Add category").clicked() {
                                 let title = self.new_category_input.trim().to_owned();
                                 if !title.is_empty() {
                                     let id = title
@@ -208,11 +208,11 @@ impl ModsApp {
                                     .strong()
                                     .color(p.accent_highlight),
                             );
-                            if ui.small_button("Select all").clicked() {
+                            if ui.button("Select all").clicked() {
                                 self.bulk_selected =
                                     mods_snapshot.iter().map(|m| m.mod_id.clone()).collect();
                             }
-                            if ui.small_button("Clear selection").clicked() {
+                            if ui.button("Clear selection").clicked() {
                                 self.bulk_selected.clear();
                             }
                             if ui
@@ -447,7 +447,7 @@ impl ModsApp {
                                             egui::Layout::right_to_left(Align::Center),
                                             |ui| {
                                                 if ui
-                                                    .small_button("●")
+                                                    .button("●")
                                                     .on_hover_text("Cycle category color")
                                                     .clicked()
                                                 {
@@ -459,7 +459,7 @@ impl ModsApp {
                                                         .map(|(_, m)| m.mod_id.clone())
                                                         .collect();
                                                     if ui
-                                                        .small_button("All off")
+                                                        .button("All off")
                                                         .on_hover_text(format!(
                                                             "Switch OFF all mods in '{}'",
                                                             sep.title
@@ -473,7 +473,7 @@ impl ModsApp {
                                                         ));
                                                     }
                                                     if ui
-                                                        .small_button("All on")
+                                                        .button("All on")
                                                         .on_hover_text(format!(
                                                             "Switch ON all mods in '{}'",
                                                             sep.title
@@ -1023,7 +1023,7 @@ impl ModsApp {
                         ui,
                         p,
                         Icon::Trash,
-                        22.0,
+                        28.0,
                         &remove_label,
                         remove_tip,
                         false,
@@ -1040,7 +1040,7 @@ impl ModsApp {
                         ui,
                         p,
                         Icon::ChevronRight,
-                        22.0,
+                        28.0,
                         &format!("Inspect {}", entry.mod_id),
                         "Inspect mod details, settings, conflicts, and logs",
                         is_selected,
@@ -1058,7 +1058,7 @@ impl ModsApp {
                             ui,
                             p,
                             Icon::ArrowDown,
-                            20.0,
+                            28.0,
                             &format!("Move down {}", entry.mod_id),
                             "Move down in load order (higher priority, wins overrides)",
                             false,
@@ -1074,7 +1074,7 @@ impl ModsApp {
                             ui,
                             p,
                             Icon::ArrowUp,
-                            20.0,
+                            28.0,
                             &format!("Move up {}", entry.mod_id),
                             "Move up in load order (earlier priority)",
                             false,
@@ -1092,7 +1092,7 @@ impl ModsApp {
                         ui,
                         p,
                         if is_fav { Icon::StarFilled } else { Icon::Star },
-                        20.0,
+                        28.0,
                         &format!("Favorite {}", entry.mod_id),
                         if is_fav {
                             "Remove from favorites"
@@ -1380,7 +1380,7 @@ fn order_handle(
         p.text_muted,
     );
     // Every number takes the same width, so all switches and names line up.
-    let size = vec2(widest.size().x.max(if can_reorder { 28.0 } else { 0.0 }), 28.0);
+    let size = vec2(widest.size().x.max(28.0), 28.0);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let text = format!("#{}", order_idx + 1);
     let mut color = p.text_muted;

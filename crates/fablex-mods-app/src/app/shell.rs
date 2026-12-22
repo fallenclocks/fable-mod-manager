@@ -283,7 +283,12 @@ impl ModsApp {
 
         // Paint smooth scrim ONLY when a focused confirmation / overlay modal is active
         if self.any_modal_open() {
-            theme::paint_modal_scrim(&ctx, &p);
+            let clicked_outside = theme::paint_modal_scrim(&ctx, &p);
+            // These two only show something. A question stays until it is answered.
+            if clicked_outside {
+                self.command_palette_open = false;
+                self.shortcuts_overlay_open = false;
+            }
         }
 
         self.render_install_confirm_modal(&ctx, &p);

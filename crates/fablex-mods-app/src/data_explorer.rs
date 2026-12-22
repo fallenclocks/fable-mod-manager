@@ -106,7 +106,7 @@ impl ModsApp {
                     .hint_text("File or mod"),
             )
             .labelled_by(lbl.id);
-            if !self.data_explorer.search.is_empty() && ui.small_button("Clear").clicked() {
+            if !self.data_explorer.search.is_empty() && ui.button("Clear").clicked() {
                 self.data_explorer.search.clear();
             }
         });

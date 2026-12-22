@@ -103,7 +103,7 @@ impl ModsApp {
                                     font_id,
                                     text_col,
                                 );
-                                let desired = vec2(galley.size().x + 30.0, 26.0);
+                                let desired = vec2(galley.size().x + 30.0, 28.0);
                                 let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
                                 resp.widget_info(|| {
                                     egui::WidgetInfo::labeled(
@@ -128,7 +128,7 @@ impl ModsApp {
                                     let painter = ui.painter();
                                     painter.rect(
                                         rect,
-                                        CornerRadius::same(13),
+                                        CornerRadius::same(14),
                                         fill,
                                         stroke,
                                         egui::StrokeKind::Inside,
@@ -501,7 +501,7 @@ impl ModsApp {
                                     .strong()
                                     .color(p.text_primary),
                             );
-                            if ui.small_button("Show all").clicked() {
+                            if ui.button("Show all").clicked() {
                                 open_shortcuts = true;
                             }
                         });

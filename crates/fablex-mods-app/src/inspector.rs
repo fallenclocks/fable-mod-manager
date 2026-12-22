@@ -147,7 +147,7 @@ impl ModsApp {
                             ui,
                             p,
                             if is_fav { Icon::StarFilled } else { Icon::Star },
-                            26.0,
+                            28.0,
                             "Favourite",
                             if is_fav {
                                 "Remove from favourites"
@@ -496,7 +496,7 @@ impl ModsApp {
                                         let installed = installed_ids.contains(dep_id);
                                         if installed {
                                             if ui
-                                                .small_button(dep_id)
+                                                .button(dep_id)
                                                 .on_hover_text("Show this mod")
                                                 .clicked()
                                             {
@@ -523,7 +523,7 @@ impl ModsApp {
                                     );
                                     for child_id in &required_by_list {
                                         if ui
-                                            .small_button(child_id)
+                                            .button(child_id)
                                             .on_hover_text("Show this mod")
                                             .clicked()
                                         {
@@ -636,7 +636,7 @@ impl ModsApp {
                             ui.horizontal_wrapped(|ui| {
                                 for after_id in &my_rules {
                                     if ui
-                                        .small_button(format!("After {after_id} ×"))
+                                        .button(format!("After {after_id} ×"))
                                         .on_hover_text("Remove this rule")
                                         .clicked()
                                     {
@@ -948,7 +948,7 @@ impl ModsApp {
                         .desired_width((ui.available_width() - 48.0).max(120.0))
                         .hint_text("Filter settings…"),
                 );
-                if !self.config_search_query.is_empty() && ui.small_button("Clear").clicked() {
+                if !self.config_search_query.is_empty() && ui.button("Clear").clicked() {
                     self.config_search_query.clear();
                 }
             });
@@ -1069,7 +1069,7 @@ impl ModsApp {
                                     }
                                     if overridden
                                         && ui
-                                            .small_button(format!("Reset {}", field.key))
+                                            .button(format!("Reset {}", field.key))
                                             .clicked()
                                     {
                                         field.current_value = field.default_value.clone();
@@ -1291,7 +1291,7 @@ impl ModsApp {
                                             (entry.mod_id.clone(), c.winner.clone())
                                         };
                                         if ui
-                                            .small_button(format!("Compare {}", c.rel_path))
+                                            .button(format!("Compare {}", c.rel_path))
                                             .on_hover_text("See the two files line by line")
                                             .clicked()
                                         {
@@ -1427,7 +1427,7 @@ impl ModsApp {
                                     if !f.hidden
                                         && diff_view::is_previewable_text_ext(&f.rel_path)
                                         && ui
-                                            .small_button(format!("Preview {}", f.rel_path))
+                                            .button(format!("Preview {}", f.rel_path))
                                             .on_hover_text("Open read-only file preview")
                                             .clicked()
                                     {
@@ -1458,7 +1458,7 @@ impl ModsApp {
                                     .strong()
                                     .color(p.text_primary),
                             );
-                            if ui.small_button("Refresh mod logs").clicked() {
+                            if ui.button("Refresh mod logs").clicked() {
                                 do_refresh_logs = true;
                             }
                         });

@@ -373,7 +373,7 @@ impl ModsApp {
                                     bridge_status.f10_disabled.len()
                                 ));
                                 if !bridge_status.f10_disabled.is_empty()
-                                    && ui.small_button("Switch all on").clicked()
+                                    && ui.button("Switch all on").clicked()
                                 {
                                     clear_f10_all = true;
                                 }

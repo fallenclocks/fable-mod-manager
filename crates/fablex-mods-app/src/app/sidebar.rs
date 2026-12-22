@@ -52,7 +52,12 @@ impl ModsApp {
                     .stroke(Stroke::new(1.0, p.border_subtle)),
             )
             .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 4.0;
+                ui.spacing_mut().item_spacing.y = if expanded { 4.0 } else { 3.0 };
+                let count = Section::ALL.len() + utilities.len();
+                // Several messages leave a small window little room: the icons shrink a bit first.
+                let fitting = (ui.available_height() / count as f32 - 4.0).floor();
+                let size = fitting.clamp(23.0, 28.0);
+                let nav_size = if fitting >= 32.0 { 32.0 } else { size };
                 let mut nav_buttons = |ui: &mut Ui| {
                     for section in Section::ALL {
                         let enabled = match section {
@@ -78,6 +83,7 @@ impl ModsApp {
                             current == section,
                             badge,
                             enabled,
+                            nav_size,
                         )
                         .clicked()
                         {
@@ -86,11 +92,6 @@ impl ModsApp {
                     }
                 };
 
-                let size = if ui.ctx().content_rect().height() < 460.0 {
-                    23.0
-                } else {
-                    28.0
-                };
                 let mut utility_buttons = |ui: &mut Ui| {
                     for (icon, label, tip, enabled) in utilities {
                         if theme::icon_button(ui, &p, icon, size, label, tip, false, false, enabled)
@@ -101,7 +102,6 @@ impl ModsApp {
                     }
                 };
                 // Several messages can leave a small window too low for both groups of icons.
-                let count = Section::ALL.len() + utilities.len();
                 if !expanded && ui.available_height() < (size + 3.0) * count as f32 {
                     ScrollArea::vertical()
                         .id_salt("nav_rail_scroll")

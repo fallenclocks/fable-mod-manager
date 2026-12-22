@@ -157,7 +157,7 @@ impl ModsApp {
                                                 ui,
                                                 p,
                                                 Icon::Trash,
-                                                25.0,
+                                                28.0,
                                                 &format!("Delete {}", lo.name),
                                                 &format!("Delete loadout '{}'", lo.name),
                                                 false,
@@ -169,7 +169,7 @@ impl ModsApp {
                                                 delete_target = Some(lo.name.clone());
                                             }
                                             if ui
-                                                .small_button("Share")
+                                                .button("Share")
                                                 .on_hover_text(format!(
                                                     "Copy a share code for '{}'",
                                                     lo.name
@@ -425,7 +425,7 @@ impl ModsApp {
                                 let mut ro = self.last_share_code.clone();
                                 ui.add(egui::TextEdit::singleline(&mut ro).desired_width(300.0))
                                     .labelled_by(lbl.id);
-                                if ui.small_button("Copy share code").clicked() {
+                                if ui.button("Copy share code").clicked() {
                                     ui.ctx().copy_text(self.last_share_code.clone());
                                     self.push_toast(
                                         false,

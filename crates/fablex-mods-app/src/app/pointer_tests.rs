@@ -268,3 +268,51 @@ fn each_mod_opens_at_the_top_of_its_details() {
     w.click(w.card("bravo").center(), LEFT);
     assert_eq!(w.rect("Mod notes").top(), top);
 }
+
+#[test]
+fn an_open_window_keeps_clicks_from_the_page_behind() {
+    let mut w = window(&["alpha", "bravo"], ViewDensity::Compact, [1280.0, 800.0]);
+    let row = w.card("bravo");
+    let settings = w.rect("Settings").center();
+    let at = pos2(row.left() + 5.0, row.center().y);
+
+    // Search closes, as the player pointed elsewhere, and nothing behind it happens.
+    w.h.key_press_modifiers(Modifiers::COMMAND, egui::Key::K);
+    w.h.run();
+    assert!(w.app().command_palette_open);
+    w.click(settings, LEFT);
+    assert!(!w.app().command_palette_open);
+    assert!(w.app().active_page == ActivePage::Mods);
+
+    // A question stays until it is answered.
+    w.h.state_mut().pending_remove = Some(("alpha".to_owned(), "alpha".to_owned()));
+    w.h.run();
+    w.click(at, LEFT);
+    w.click(at, RIGHT);
+    w.click(settings, LEFT);
+    assert!(w.app().pending_remove.is_some());
+    assert_eq!(w.selected(), "alpha");
+    assert!(w.app().active_page == ActivePage::Mods);
+    assert!(w.h.query_by_label("Copy mod ID").is_none());
+    // The question's own buttons still work after a click beside it.
+    w.click(w.rect("Cancel").center(), LEFT);
+    assert!(w.app().pending_remove.is_none());
+    w.click(settings, LEFT);
+    assert!(w.app().active_page == ActivePage::Preferences);
+}
+
+#[test]
+fn a_search_result_takes_clicks_over_its_whole_width() {
+    let mut w = window(&["alpha"], ViewDensity::Compact, [1280.0, 800.0]);
+    for left in [true, false] {
+        w.h.state_mut().active_page = ActivePage::Mods;
+        w.h.key_press_modifiers(Modifiers::COMMAND, egui::Key::K);
+        w.h.run();
+        let row = w.rect("Go to Loadouts");
+        let field = w.h.get_by_role_and_label(egui::Role::Label, "Command search").rect();
+        let x = if left { row.left() - 32.0 } else { field.left() + 400.0 };
+        w.click(pos2(x, row.top() - 3.0), LEFT);
+        assert!(!w.app().command_palette_open, "left: {left}");
+        assert!(w.app().active_page == ActivePage::Loadouts, "left: {left}");
+    }
+}

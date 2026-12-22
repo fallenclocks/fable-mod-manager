@@ -291,7 +291,7 @@ impl ModsApp {
                         p.accent_highlight,
                         p.accent_soft,
                     );
-                    if !self.history_entries.is_empty() && ui.small_button("Clear history").clicked()
+                    if !self.history_entries.is_empty() && ui.button("Clear history").clicked()
                     {
                         do_clear = true;
                     }
@@ -344,7 +344,7 @@ impl ModsApp {
                             );
                             if item.snapshot_off.is_some()
                                 && ui
-                                    .small_button(format!("Go back to #{idx}"))
+                                    .button(format!("Go back to #{idx}"))
                                     .on_hover_text(
                                         "Restores mod switches and load order from that moment",
                                     )
@@ -1109,12 +1109,12 @@ impl ModsApp {
                     ))
                     .color(p.text_secondary),
                 );
-                if ui.small_button(format!("Inspect {}", m.mod_id)).clicked() {
+                if ui.button(format!("Inspect {}", m.mod_id)).clicked() {
                     inspect_mod_id = Some(m.mod_id.clone());
                 }
                 if !game_running {
                     let verb = if m.enabled { "Switch off" } else { "Switch on" };
-                    if ui.small_button(format!("{verb} {}", m.mod_id)).clicked() {
+                    if ui.button(format!("{verb} {}", m.mod_id)).clicked() {
                         toggle_mod_req = Some((m.mod_id.clone(), !m.enabled));
                     }
                 }
