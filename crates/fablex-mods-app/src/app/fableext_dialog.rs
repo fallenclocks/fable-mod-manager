@@ -117,7 +117,8 @@ impl ModsApp {
         self.fableext.job.is_some()
     }
 
-    fn fableext_root(&self) -> Option<PathBuf> {
+    /// The folder with the game's `.exe`, or `None` when there is none to install into.
+    pub(super) fn fableext_root(&self) -> Option<PathBuf> {
         if self.in_sample_mode {
             return None;
         }
@@ -214,13 +215,17 @@ impl ModsApp {
                     .map_or_else(|| "FableExt".to_owned(), |v| format!("FableExt {v}"));
                 let mut text = format!("{name} is in place.");
                 if done.bypassed {
-                    text.push_str(" It is still switched off, as before. Play Modded or \"Restore version.dll\" switches it on.");
+                    text.push_str(" It is still switched off, as before. Play with mods, or Turn mods back on, switches it on.");
                 }
                 for copy in done.other_mod_copies {
                     text.push_str(&format!(
                         "\n\nThe other mod's file was kept here: {}",
                         copy.display()
                     ));
+                }
+                // The remaining folders a mod may need. If that fails, the app offers it again.
+                if let Some(root) = &self.fableext.root {
+                    let _ = bootstrap::bootstrap_layout(root);
                 }
                 self.fableext.screen = Screen::Done(text);
                 self.refresh_all();
@@ -379,7 +384,7 @@ impl ModsApp {
             }
             return;
         }
-        ui.label("FableExt is what loads your mods into the game.");
+        ui.label("FableExt loads your mods into the game.");
         ui.add_space(8.0);
         let online = self.fableext.backend.is_some();
         if theme::primary_button(
@@ -639,7 +644,7 @@ fn review_text(
     }
     ui.colored_label(
         p.gold,
-        "FableExt is native code. It runs inside the game with the same access to your PC as the game itself.",
+        "FableExt runs inside the game, with the same access to your PC as the game itself.",
     );
     ui.add_space(4.0);
     if preview.replaces.is_empty() {
@@ -661,7 +666,7 @@ fn review_text(
     if preview.bypassed {
         ui.label("FableExt is switched off right now and stays switched off.");
     }
-    ui.label("Close Fable before you continue. A game started with Play Vanilla cannot always be detected.");
+    ui.label("Close Fable before you continue. A game started without mods cannot always be detected.");
 }
 
 fn other_mod_choice(
@@ -679,11 +684,12 @@ fn other_mod_choice(
         ),
     );
     ui.label("What should happen to it? A copy is kept either way.");
+    ui.visuals_mut().widgets.inactive.bg_stroke = Stroke::new(1.0, p.text_muted);
     ui.add_enabled_ui(preview.can_keep_other_mod, |ui| {
         ui.radio_value(
             choice,
             Some(OtherModChoice::KeepWorking),
-            "Keep the other mod working (rename its file to version_chain.dll, which FableExt loads too)",
+            "Keep the other mod working (its file is renamed to version_chain.dll, which FableExt loads too)",
         );
     });
     ui.radio_value(

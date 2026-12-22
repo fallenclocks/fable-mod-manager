@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use egui::{Color32, CornerRadius, Margin, RichText, ScrollArea, Stroke, Ui};
+use egui::{Color32, Margin, RichText, ScrollArea, Ui};
 use fablex_install::save_backups::{
     check_save_folder, create_save_snapshot, list_save_snapshots, load_save_folder,
     restore_save_snapshot, store_save_folder, RestoreOutcome, RestoreRequest, SaveSnapshotInfo,
@@ -63,6 +63,10 @@ pub(crate) struct SaveBackupsState {
 impl SaveBackupsState {
     pub(crate) const fn dialog_open(&self) -> bool {
         self.dialog.is_some()
+    }
+
+    pub(crate) fn close_dialog(&mut self) {
+        self.dialog = None;
     }
 
     /// `true` while a restore is replacing files, when the game must not be started.
@@ -184,7 +188,7 @@ impl ModsApp {
                         .color(p.text_primary),
                 );
                 ui.label(small(
-                    "Mod save data is always included. This is what FableExt mods store in FableExtMods/_cosave_vault, not the game's own saves.".to_owned(),
+                    "What your mods remember about a save is always included. The game's own saves are separate.".to_owned(),
                     p.text_secondary,
                 ));
                 ui.add_space(4.0);
@@ -220,19 +224,15 @@ impl ModsApp {
                             .hint_text("e.g. Before Combat Overhaul"),
                     )
                     .labelled_by(lbl.id);
-                    create = ui
-                        .add_enabled(
-                            idle,
-                            egui::Button::new(
-                                RichText::new("Create save snapshot")
-                                    .strong()
-                                    .color(Color32::WHITE),
-                            )
-                            .fill(p.accent)
-                            .stroke(Stroke::NONE)
-                            .corner_radius(CornerRadius::same(8)),
-                        )
-                        .clicked();
+                    create = theme::primary_button(
+                        ui,
+                        p,
+                        None,
+                        "Create save snapshot",
+                        idle,
+                        "Wait until the current copy is finished.",
+                    )
+                    .clicked();
                 });
                 if !idle {
                     let text = if restoring {
@@ -420,93 +420,97 @@ impl ModsApp {
             .default_width(500.0)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                let snap = &dialog.snapshot;
-                ui.label(
-                    RichText::new(&snap.file_name)
-                        .monospace()
-                        .strong()
-                        .color(p.text_primary),
-                );
-                if snap.state != SnapshotState::Complete {
-                    let (text, color) = describe_state(snap, p);
-                    ui.colored_label(color, text);
-                    ScrollArea::vertical()
-                        .id_salt("restore_missing_files")
-                        .max_height(110.0)
-                        .show(ui, |ui| {
-                            render_problems(ui, p, "restore_dialog", &snap.problems);
-                        });
-                }
-                ui.add_space(6.0);
-                if snap.mod_data_files > 0 {
-                    ui.checkbox(
-                        &mut dialog.mod_data,
-                        format!(
-                            "Restore mod save data ({}) to FableExtMods/_cosave_vault",
-                            plural(snap.mod_data_files, "file", "files")
-                        ),
+                theme::dialog_body(ui, |ui| {
+                    let snap = &dialog.snapshot;
+                    ui.label(
+                        RichText::new(&snap.file_name)
+                            .monospace()
+                            .strong()
+                            .color(p.text_primary),
                     );
-                }
-                if snap.game_save_files > 0 {
-                    ui.checkbox(
-                        &mut dialog.game_saves,
-                        format!(
-                            "Restore game saves ({})",
-                            plural(snap.game_save_files, "file", "files")
-                        ),
-                    );
-                    if dialog.game_saves {
-                        if let Some(from) = &snap.game_saves_folder {
-                            ui.label(format!("They were backed up from: {from}"));
-                        }
-                        match &dialog.destination {
-                            Some(to) => {
-                                ui.strong(format!("They will be restored to: {}", to.display()));
-                                let differs = snap.game_saves_folder.as_ref().is_some_and(|from| {
-                                    !from.eq_ignore_ascii_case(&to.display().to_string())
-                                });
-                                if differs {
-                                    ui.colored_label(
-                                        p.gold,
-                                        "This is not the folder they were backed up from.",
-                                    );
+                    if snap.state != SnapshotState::Complete {
+                        let (text, color) = describe_state(snap, p);
+                        ui.colored_label(color, text);
+                        ScrollArea::vertical()
+                            .id_salt("restore_missing_files")
+                            .max_height(110.0)
+                            .show(ui, |ui| {
+                                render_problems(ui, p, "restore_dialog", &snap.problems);
+                            });
+                    }
+                    ui.add_space(6.0);
+                    if snap.mod_data_files > 0 {
+                        theme::checkbox(
+                            ui,
+                            p,
+                            &mut dialog.mod_data,
+                            format!(
+                                "Restore mod save data ({})",
+                                plural(snap.mod_data_files, "file", "files")
+                            ),
+                        );
+                    }
+                    if snap.game_save_files > 0 {
+                        theme::checkbox(
+                            ui,
+                            p,
+                            &mut dialog.game_saves,
+                            format!(
+                                "Restore game saves ({})",
+                                plural(snap.game_save_files, "file", "files")
+                            ),
+                        );
+                        if dialog.game_saves {
+                            if let Some(from) = &snap.game_saves_folder {
+                                ui.label(format!("They were backed up from: {from}"));
+                            }
+                            match &dialog.destination {
+                                Some(to) => {
+                                    ui.strong(format!("They will be restored to: {}", to.display()));
+                                    let differs = snap.game_saves_folder.as_ref().is_some_and(|from| {
+                                        !from.eq_ignore_ascii_case(&to.display().to_string())
+                                    });
+                                    if differs {
+                                        ui.colored_label(
+                                            p.gold,
+                                            "This is not the folder they were backed up from.",
+                                        );
+                                    }
+                                }
+                                None => {
+                                    ui.colored_label(p.gold, "Choose the folder to restore them to.");
                                 }
                             }
-                            None => {
-                                ui.colored_label(p.gold, "Choose the folder to restore them to.");
+                            choose = ui.button("Choose restore folder…").clicked();
+                            if let Some(err) = &dialog.folder_error {
+                                ui.colored_label(p.coral, err);
                             }
                         }
-                        choose = ui.button("Choose restore folder…").clicked();
-                        if let Some(err) = &dialog.folder_error {
-                            ui.colored_label(p.coral, err);
-                        }
+                    } else {
+                        ui.label("This snapshot has no game saves. Your game saves will not change.");
                     }
-                } else {
-                    ui.label("This snapshot has no game saves. Your game saves will not change.");
-                }
-                ui.add_space(8.0);
-                ui.label("Files being replaced are first copied to a new safety snapshot. If that fails, nothing is changed.");
-                ui.label("Files that exist now but are not in this snapshot are kept, not deleted.");
-                if game_running {
-                    ui.colored_label(p.coral, "Close Fable before restoring saves.");
-                }
-                ui.add_space(12.0);
-                ui.horizontal(|ui| {
-                    let ready = !game_running
-                        && (dialog.mod_data || dialog.game_saves)
-                        && (!dialog.game_saves || dialog.destination.is_some());
-                    confirm = ui
-                        .add_enabled(
+                    ui.add_space(8.0);
+                    ui.label("Files being replaced are first copied to a new safety snapshot. If that fails, nothing is changed.");
+                    ui.label("Files that exist now but are not in this snapshot are kept, not deleted.");
+                    if game_running {
+                        ui.colored_label(p.coral, "Close Fable before restoring saves.");
+                    }
+                    ui.add_space(12.0);
+                    ui.horizontal(|ui| {
+                        let ready = !game_running
+                            && (dialog.mod_data || dialog.game_saves)
+                            && (!dialog.game_saves || dialog.destination.is_some());
+                        confirm = theme::primary_button(
+                            ui,
+                            p,
+                            None,
+                            "Restore these files",
                             ready,
-                            egui::Button::new(
-                                RichText::new("Restore these files")
-                                    .strong()
-                                    .color(Color32::WHITE),
-                            )
-                            .fill(p.accent),
+                            "Choose what to restore and where, and close the game.",
                         )
                         .clicked();
-                    cancel = ui.button("Cancel restore").clicked();
+                        cancel = ui.button("Cancel restore").clicked();
+                    });
                 });
             });
 

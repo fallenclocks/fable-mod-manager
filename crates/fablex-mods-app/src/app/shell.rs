@@ -204,7 +204,7 @@ impl ModsApp {
             && !game_running
             && self.game_dir.is_some()
             && (self.launch_use_steam || has_exe);
-        let can_launch_modded = can_launch_vanilla && has_ready_mods;
+        let can_launch_modded = can_launch_vanilla && has_ready_mods && !self.fableext_missing();
         let viewport_w = ctx.content_rect().width();
 
         let recent_log_errors = self
@@ -212,9 +212,11 @@ impl ModsApp {
             .iter()
             .filter(|e| e.level == LogLevel::Error)
             .count();
+        let fableext = self.fableext_root().map(|_| self.fableext_status());
         let readiness_checks = evaluate_launch_readiness(&ReadinessInput {
             game_dir: self.game_dir.as_deref(),
             install_status: &self.install_status,
+            fableext: fableext.as_ref(),
             in_sample_mode: self.in_sample_mode,
             launch_use_steam: self.launch_use_steam,
             vanilla_unmounted: self.vanilla_unmounted,

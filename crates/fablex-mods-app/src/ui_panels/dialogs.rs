@@ -24,7 +24,7 @@ impl ModsApp {
                 theme::dialog_body(ui, |ui| {
                     theme::checkbox(
                         ui,
-                        &p,
+                        p,
                         &mut self.launch_use_steam,
                         "Start through Steam",
                     );

@@ -57,24 +57,24 @@ impl ModsApp {
                 ToolsTab::ModCreator => self.render_tools_mod_creator_tab(ui, p, &mods_dir),
                 ToolsTab::SaveGuard => {
                     ui.label(
-                        "See which mods a save was made with (.fxcs files) before you load it.",
+                        "See which mods a save was made with before you load it.",
                     );
                     ui.add_space(6.0);
                     ui.horizontal_wrapped(|ui| {
-                        if ui.button("Scan _cosave_vault").clicked() {
+                        if ui.button("Look for saves").clicked() {
                             scan_vault = true;
                         }
-                        let lbl = ui.label("Co-save path");
+                        let lbl = ui.label("Mod save file");
                         ui.add(
                             egui::TextEdit::singleline(&mut self.tools.cosave_path_input)
                                 .desired_width(240.0)
-                                .hint_text("Path to .fxcs file"),
+                                .hint_text("Path to a .fxcs file"),
                         )
                         .labelled_by(lbl.id);
-                        if ui.button("Browse .fxcs…").clicked() {
+                        if ui.button("Browse…").clicked() {
                             browse_cosave = true;
                         }
-                        if ui.button("Inspect co-save").clicked() {
+                        if ui.button("Check file").clicked() {
                             inspect_cosave_file_click = true;
                         }
                     });
@@ -82,7 +82,7 @@ impl ModsApp {
                         ui,
                         p,
                         &mut self.tools.cosave_disable_extras,
-                        "When restoring, also switch off extra mods not referenced by the save",
+                        "Also switch off mods that the save does not use",
                     );
                     ui.add_space(8.0);
                     if self.tools.cosaves.is_empty() {
@@ -95,7 +95,7 @@ impl ModsApp {
                                 ui.set_width(ui.available_width());
                                 ui.label(
                                     RichText::new(
-                                        "No co-saves found in FableExtMods/_cosave_vault/. Scan or browse a .fxcs file above.",
+                                        "No saves with mod data found. Choose a .fxcs file above, or look again after playing with mods.",
                                     )
                                     .color(p.text_muted),
                                 );
@@ -143,7 +143,7 @@ impl ModsApp {
                                         || self.tools.cosave_disable_extras)
                                         && ui
                                             .button(format!(
-                                                "Restore save loadout ({})",
+                                                "Use the mods of this save ({})",
                                                 rep.file_name
                                             ))
                                             .clicked()

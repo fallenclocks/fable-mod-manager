@@ -715,12 +715,13 @@ impl ModsApp {
                     *select_request = overview;
                 }
             }
-            _ if overridden > 0 => {
-                if chip(ui, format!("Overridden by {overridden}"), p.gold, p.gold_soft) {
+            _ => {
+                if overridden > 0
+                    && chip(ui, format!("Overridden by {overridden}"), p.gold, p.gold_soft)
+                {
                     *select_request = Some((id.clone(), Some(InspectorTab::Conflicts)));
                 }
             }
-            _ => {}
         }
     }
 

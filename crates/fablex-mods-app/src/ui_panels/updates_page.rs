@@ -15,10 +15,7 @@ impl ModsApp {
             ui,
             p,
             "Updates",
-            &format!(
-                "Fable Mod Manager v{current_ver}. FableExt {}.",
-                self.fablex_version
-            ),
+            &format!("You have Fable Mod Manager v{current_ver}."),
             Some(Section::Settings.label()),
         );
 
@@ -224,6 +221,19 @@ impl ModsApp {
                     }
                 }
 
+                // FableExt itself
+                ui.add_space(8.0);
+                ui.horizontal_wrapped(|ui| {
+                    let status = self.fableext_status();
+                    ui.label(match (&status.version, &status.update_available) {
+                        (_, Some(new)) => format!("FableExt {new} is available."),
+                        (Some(v), None) => format!("FableExt {v} is installed in your game."),
+                        (None, None) => "FableExt loads your mods into the game.".to_owned(),
+                    });
+                    if ui.button(self.fableext_button_label()).clicked() {
+                        self.open_fableext_setup();
+                    }
+                });
                 ui.add_space(12.0);
                 // Manual checksum check, for files downloaded in a browser.
                 egui::CollapsingHeader::new("Advanced")
@@ -382,19 +392,6 @@ impl ModsApp {
                         });
                     });
 
-                // 3. FableExt itself
-                ui.add_space(8.0);
-                ui.horizontal_wrapped(|ui| {
-                    let status = self.fableext_status();
-                    ui.label(match (&status.version, &status.update_available) {
-                        (_, Some(new)) => format!("FableExt {new} is available."),
-                        (Some(v), None) => format!("FableExt {v} is installed in your game."),
-                        (None, None) => "FableExt loads your mods into the game.".to_owned(),
-                    });
-                    if ui.button(self.fableext_button_label()).clicked() {
-                        self.open_fableext_setup();
-                    }
-                });
             });
 
         if do_check_updates {

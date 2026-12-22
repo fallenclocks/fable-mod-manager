@@ -53,36 +53,38 @@ impl ModsApp {
             )
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 4.0;
-                for section in Section::ALL {
-                    let enabled = match section {
-                        Section::Home | Section::Fix | Section::Settings => true,
-                        Section::Mods => self.game_dir.is_some(),
-                        Section::Loadouts => frame.has_ready_mods,
-                    };
-                    let badge = match section {
-                        Section::Mods => mods_badge.as_deref(),
-                        _ => None,
-                    };
-                    if theme::sidebar_nav_button(
-                        ui,
-                        &p,
-                        section.icon(),
-                        section.label(),
-                        if enabled {
-                            section.tooltip()
-                        } else {
-                            "Finish the setup steps on Home first"
-                        },
-                        expanded,
-                        current == section,
-                        badge,
-                        enabled,
-                    )
-                    .clicked()
-                    {
-                        target = Some(section);
+                let mut nav_buttons = |ui: &mut Ui| {
+                    for section in Section::ALL {
+                        let enabled = match section {
+                            Section::Home | Section::Fix | Section::Settings => true,
+                            Section::Mods => self.game_dir.is_some(),
+                            Section::Loadouts => frame.has_ready_mods,
+                        };
+                        let badge = match section {
+                            Section::Mods => mods_badge.as_deref(),
+                            _ => None,
+                        };
+                        if theme::sidebar_nav_button(
+                            ui,
+                            &p,
+                            section.icon(),
+                            section.label(),
+                            if enabled {
+                                section.tooltip()
+                            } else {
+                                "Finish the setup steps on Home first"
+                            },
+                            expanded,
+                            current == section,
+                            badge,
+                            enabled,
+                        )
+                        .clicked()
+                        {
+                            target = Some(section);
+                        }
                     }
-                }
+                };
 
                 let size = if ui.ctx().content_rect().height() < 460.0 {
                     23.0
@@ -98,6 +100,20 @@ impl ModsApp {
                         }
                     }
                 };
+                // Several messages can leave a small window too low for both groups of icons.
+                let count = Section::ALL.len() + utilities.len();
+                if !expanded && ui.available_height() < (size + 3.0) * count as f32 {
+                    ScrollArea::vertical()
+                        .id_salt("nav_rail_scroll")
+                        // The bar would lie on the icons.
+                        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                        .show(ui, |ui| {
+                            nav_buttons(ui);
+                            utility_buttons(ui);
+                        });
+                    return;
+                }
+                nav_buttons(ui);
                 let bottom = if expanded { Align::Min } else { Align::Center };
                 ui.with_layout(egui::Layout::bottom_up(bottom), |ui| {
                     if expanded {

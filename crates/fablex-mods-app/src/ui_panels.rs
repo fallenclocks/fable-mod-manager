@@ -14,7 +14,6 @@ use fablex_scene::{BisectOutcome, BisectVerdict};
 
 use crate::app::{primary_format_tag, ActivePage, ModsApp, Section};
 use crate::benchmark::BenchmarkReport;
-use crate::bootstrap::InstallStatus;
 use crate::bisector;
 use crate::cosave_guard::{self, CoSaveReport, SaveModStatus};
 use crate::f10_bridge;

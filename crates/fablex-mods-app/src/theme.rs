@@ -755,14 +755,30 @@ pub(crate) fn paint_toast_bar(
                     }
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         ui.label(egui::RichText::new(word).size(13.0).strong().color(color));
-                        ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(&toast.message)
-                                    .size(13.0)
-                                    .color(p.text_primary),
+                        let text = egui::RichText::new(&toast.message)
+                            .size(13.0)
+                            .color(p.text_primary);
+                        let lines = ui
+                            .painter()
+                            .layout(
+                                toast.message.clone(),
+                                FontId::new(13.0, FontFamily::Proportional),
+                                p.text_primary,
+                                ui.available_width(),
                             )
-                            .wrap(),
-                        );
+                            .rows
+                            .len();
+                        // A very long message scrolls, so the bar never takes over a small window.
+                        let most = if ui.ctx().content_rect().height() < 460.0 { 2 } else { 4 };
+                        if lines > most {
+                            egui::ScrollArea::vertical()
+                                .id_salt(("toast_text", toast.id))
+                                .max_height(most as f32 * 18.0)
+                                .min_scrolled_height(most as f32 * 18.0)
+                                .show(ui, |ui| ui.add(egui::Label::new(text).wrap()));
+                        } else {
+                            ui.add(egui::Label::new(text).wrap());
+                        }
                     });
                 });
             });
@@ -1130,7 +1146,7 @@ pub(crate) fn quiet_icon_button(
             } else if hovered {
                 (p.bg_card_hover, p.text_primary)
             } else if emphasize {
-                (Color32::TRANSPARENT, p.text_secondary)
+                (Color32::TRANSPARENT, p.text_primary)
             } else {
                 (Color32::TRANSPARENT, p.text_secondary)
             };

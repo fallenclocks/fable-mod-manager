@@ -1,6 +1,7 @@
 //! The Settings page.
 
 use super::*;
+use crate::fableext_setup::InstalledState;
 
 impl ModsApp {
     pub(crate) fn render_preferences_page(&mut self, ui: &mut Ui, p: &Palette) {
@@ -286,13 +287,19 @@ impl ModsApp {
                         });
                         if game_dir.is_some() && !self.in_sample_mode {
                             ui.label(
-                                RichText::new(if self.install_status == InstallStatus::Vanilla {
-                                    "FableExt is not installed.".to_owned()
-                                } else {
-                                    format!(
-                                        "FableExt {}. Game support data: {}.",
-                                        self.fablex_version, self.id_table_status
-                                    )
+                                RichText::new({
+                                    let fableext = self.fableext_status();
+                                    match (&fableext.version, fableext.state) {
+                                        (Some(v), InstalledState::Installed) => format!(
+                                            "FableExt {v}. Game support data: {}.",
+                                            self.id_table_status
+                                        ),
+                                        (None, InstalledState::Installed) => format!(
+                                            "FableExt is installed. Game support data: {}.",
+                                            self.id_table_status
+                                        ),
+                                        _ => "FableExt is not installed or not complete.".to_owned(),
+                                    }
                                 })
                                 .size(12.0)
                                 .color(p.text_secondary),

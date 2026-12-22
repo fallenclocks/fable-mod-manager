@@ -107,6 +107,14 @@ fn make_harness(game_dir: PathBuf, platform: MockPlatform) -> Harness<'static, M
         .build_ui_state(|ui, app| app.render(ui), app)
 }
 
+/// The files of an installed FableExt that the app looks for. They are stand-ins.
+fn put_fableext(game_dir: &Path) {
+    let bin = game_dir.join("FableExtMods/_bin");
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(bin.join("fablex_core.dll"), b"MZ core").unwrap();
+    fs::write(game_dir.join("version.dll"), b"MZ FABLEX_PROXY_BOOT").unwrap();
+}
+
 fn click(h: &mut Harness<'_, ModsApp>, label: &str) {
     h.get_by_label(label).scroll_to_me();
     h.run();
@@ -203,7 +211,24 @@ fn mod_list_switch_unmanaged_guard_and_confirm_install_via_accessibility_tree() 
     let _beta_switch = harness.get_by_label("Beta Mod (mod_beta)");
 }
 
-/// A linked mod folder is never recycled, which reaches the "old copy kept" path without injection.
+/// Installs a mod whose folder is a link. Such a folder is never recycled, which reaches the long
+/// "old copy kept" messages without injection.
+#[cfg(windows)]
+fn install_linked_mod(tmp: &TempDir, mods_dir: &Path, id: &str, name: &str) {
+    let zip = tmp.path().join(format!("{id}.zip"));
+    build_mod_zip(&zip, id, name, "1.0.0");
+    let plan = prepare_install(mods_dir, &zip, &ArchiveLimits::default()).unwrap();
+    commit_install(plan, CommitOptions::default()).unwrap();
+    let real = tmp.path().join(id);
+    fs::rename(mods_dir.join(id), &real).unwrap();
+    let made = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .args([&mods_dir.join(id), &real])
+        .output()
+        .unwrap();
+    assert!(made.status.success(), "{made:?}");
+}
+
 #[cfg(windows)]
 #[test]
 fn update_and_removal_say_where_an_old_copy_that_was_not_recycled_is() {
@@ -212,18 +237,7 @@ fn update_and_removal_say_where_an_old_copy_that_was_not_recycled_is() {
     let mods_dir = game_dir.join("FableExtMods");
     fs::create_dir_all(&mods_dir).unwrap();
     for (id, name) in [("mod_alpha", "Alpha Mod"), ("mod_beta", "Beta Mod")] {
-        let zip = tmp.path().join(format!("{id}.zip"));
-        build_mod_zip(&zip, id, name, "1.0.0");
-        let plan = prepare_install(&mods_dir, &zip, &ArchiveLimits::default()).unwrap();
-        commit_install(plan, CommitOptions::default()).unwrap();
-        let real = tmp.path().join(id);
-        fs::rename(mods_dir.join(id), &real).unwrap();
-        let made = std::process::Command::new("cmd")
-            .args(["/C", "mklink", "/J"])
-            .args([&mods_dir.join(id), &real])
-            .output()
-            .unwrap();
-        assert!(made.status.success(), "{made:?}");
+        install_linked_mod(&tmp, &mods_dir, id, name);
     }
     let alpha_v2 = tmp.path().join("alpha2.zip");
     build_mod_zip(&alpha_v2, "mod_alpha", "Alpha Mod", "2.0.0");
@@ -235,17 +249,15 @@ fn update_and_removal_say_where_an_old_copy_that_was_not_recycled_is() {
     let mut harness = make_harness(game_dir, platform);
     harness.run();
 
-    harness.get_by_label("Remove mod_beta").click();
-    harness.run();
-    harness.get_by_label("Confirm remove").click();
+    click(&mut harness, "Mods");
+    click(&mut harness, "Remove mod_beta");
+    harness.get_by_label("Move to Recycle Bin").click();
     harness.run();
     harness.get_by_label_contains("Removed 'mod_beta'. The old copy of 'mod_beta' could not go to the Recycle Bin, so it was kept at");
     assert!(!mods_dir.join("mod_beta").exists());
 
-    harness.get_by_label("Install mod…").click();
-    harness.run();
-    harness.get_by_label("Confirm install").click();
-    harness.run();
+    add_mod(&mut harness, "From a zip file…");
+    click(&mut harness, "Install");
     harness.get_by_label_contains("Alpha Mod updated v1.0.0 -> v2.0.0. The old copy of 'mod_alpha' could not go to the Recycle Bin, so it was kept at");
 
     for id in ["mod_alpha", "mod_beta"] {
@@ -345,7 +357,6 @@ fn vanilla_onboarding_bootstrap_and_play_modded_vanilla_flow() {
     let game_dir = tmp.path().join("FableVanilla");
     fs::create_dir_all(&game_dir).unwrap();
     fs::write(game_dir.join("Fable.exe"), b"MZ").unwrap();
-    fs::write(game_dir.join("version.dll"), b"proxy").unwrap();
 
     let launches = Arc::new(Mutex::new(Vec::new()));
     let platform = MockPlatform {
@@ -385,9 +396,21 @@ fn vanilla_onboarding_bootstrap_and_play_modded_vanilla_flow() {
         .accesskit_node()
         .is_disabled());
 
-    // One-click bootstrap creates FableExtMods/ layout and enables Play Modded & Install.
-    harness.get_by_label("Install FableExt").click();
+    // The step opens the FableExt window. Another mod's version.dll does not count as FableExt.
+    fs::write(game_dir.join("version.dll"), b"MZ camera mod").unwrap();
+    click(&mut harness, "Refresh");
+    harness.get_by_label("Set up mods (1 of 4 done)");
+    harness.get_by_label_contains("Another mod's version.dll is in the game folder.");
+    click(&mut harness, "Install FableExt…");
+    harness.get_by_label("FableExt setup");
+    harness.key_press(egui::Key::Escape);
     harness.run();
+    assert!(harness.query_by_label("FableExt setup").is_none());
+
+    // With FableExt in place, one click creates the other folders. Then both ways to play work.
+    put_fableext(&game_dir);
+    click(&mut harness, "Refresh");
+    click(&mut harness, "Create them");
     assert!(game_dir.join("FableExtMods/_runtime/logs").is_dir());
     harness.get_by_label("Set up mods (2 of 4 done)");
     assert!(!harness
@@ -861,7 +884,7 @@ fn p2_tools_hub_cosave_guard_mo2_import_f10_and_support_bundle() {
     open_fix(&mut harness, "Saves");
     harness.get_by_label("1 off, 0 missing");
     harness
-        .get_by_label("Restore save loadout (slot1.fxcs)")
+        .get_by_label("Use the mods of this save (slot1.fxcs)")
         .click();
     harness.run();
     assert!(!load_mods_state(&mods_dir).0.off.contains("mod_alpha"));
@@ -996,7 +1019,7 @@ fn clean_vanilla_restore_nuclear_unmount_and_one_click_remount() {
     let mods_dir = game_dir.join("FableExtMods");
     fs::create_dir_all(&mods_dir).unwrap();
     fs::write(game_dir.join("Fable.exe"), b"MZ").unwrap();
-    fs::write(game_dir.join("version.dll"), b"proxy").unwrap();
+    put_fableext(&game_dir);
     fs::create_dir_all(mods_dir.join("_incoming/stale_stage")).unwrap();
 
     for (id, name) in [("mod_alpha", "Alpha Mod"), ("mod_beta", "Beta Mod")] {
@@ -1298,7 +1321,7 @@ fn prism_crash_triage_in_logs_and_launch_readiness_popover() {
     let logs_dir = mods_dir.join("_runtime/logs");
     fs::create_dir_all(&logs_dir).unwrap();
     fs::write(game_dir.join("Fable.exe"), b"MZ").unwrap();
-    fs::write(game_dir.join("version.dll"), b"proxy").unwrap();
+    put_fableext(&game_dir);
     for (id, name) in [("mod_alpha", "Alpha Mod"), ("mod_beta", "Beta Mod")] {
         let dir = mods_dir.join(id);
         fs::create_dir_all(&dir).unwrap();
@@ -1711,7 +1734,7 @@ fn ready_game(tmp: &TempDir) -> PathBuf {
     let mods_dir = game_dir.join("FableExtMods");
     fs::create_dir_all(&mods_dir).unwrap();
     fs::write(game_dir.join("Fable.exe"), b"MZ").unwrap();
-    fs::write(game_dir.join("version.dll"), b"proxy").unwrap();
+    put_fableext(&game_dir);
     for (id, name) in [("mod_a", "Mod A"), ("mod_b", "Mod B")] {
         let dir = mods_dir.join(id);
         fs::create_dir_all(dir.join("assets")).unwrap();
@@ -1790,7 +1813,7 @@ fn every_feature_is_reachable_from_five_destinations_in_both_window_sizes() {
             (&["Fix a problem", "Find a crashing mod"], "Start"),
             (&["Fix a problem", "Game logs"], "Open log file"),
             (&["Fix a problem", "File conflicts"], "Conflicts (1)"),
-            (&["Fix a problem", "Saves"], "Copies of your saves"),
+            (&["Fix a problem", "Saves"], "Save backups"),
             (&["Fix a problem", "Turn all mods off"], "Turn all mods off…"),
             (&["Fix a problem", "Change history"], "What changed"),
             (&["Fix a problem", "Mod safety"], "Remember current files"),
@@ -2034,7 +2057,57 @@ fn messages_never_cover_controls_and_small_windows_keep_mod_actions() {
         click(&mut h, "Show details");
         reach(&mut h, "Overview");
         h.get_by_label("Mod notes");
-/// Opens Tools > Save Guard in a window tall enough to show the whole tab.
+    }
+}
+
+/// A long warning once lay over the Remove button of a row and took its clicks.
+#[cfg(windows)]
+#[test]
+fn a_long_message_leaves_every_mod_button_clickable() {
+    for (size, density) in [
+        ([960.0, 620.0], ViewDensity::Comfortable),
+        ([960.0, 620.0], ViewDensity::Compact),
+        ([640.0, 400.0], ViewDensity::Comfortable),
+        ([640.0, 400.0], ViewDensity::Compact),
+    ] {
+        let tmp = TempDir::new().unwrap();
+        let game_dir = tmp.path().join("Fable");
+        let mods_dir = game_dir.join("FableExtMods");
+        fs::create_dir_all(&mods_dir).unwrap();
+        let ids = ["mod_a", "mod_b", "mod_c", "mod_d", "mod_e", "mod_f"];
+        for id in ids {
+            install_linked_mod(&tmp, &mods_dir, id, id);
+        }
+        let mut app = ModsApp::new(Some(game_dir), Vec::new(), Box::new(MockPlatform::default()));
+        app.set_auto_refresh(false);
+        app.set_view_density(density);
+        let mut h = harness_of(app, size);
+        h.run();
+        click(&mut h, "Mods");
+        // From the second removal on, a long message is on screen while the buttons are clicked.
+        for id in ids {
+            if density == ViewDensity::Compact {
+                reach(&mut h, &format!("More for {id}"));
+                reach(&mut h, "Move to Recycle Bin");
+            } else {
+                reach(&mut h, &format!("Remove {id}"));
+            }
+            reach(&mut h, "Move to Recycle Bin");
+            assert!(!mods_dir.join(id).exists(), "{id} at {size:?}");
+            let start = format!("Removed '{id}'. The old copy");
+            let message = h.get_by_label_contains(&start);
+            let screen = h.ctx.content_rect();
+            assert!(message.rect().top() > screen.height() * 0.7);
+            assert!(screen.contains_rect(h.get_by_label("Dismiss").rect()));
+            // The sidebar's two groups of buttons stay apart when the message takes up height.
+            let settings = h.get_all_by_label("Settings").next().unwrap().rect();
+            let refresh = h.get_by_label("Refresh").rect();
+            assert!(!settings.intersects(refresh), "{settings:?} {refresh:?}");
+        }
+    }
+}
+
+/// Opens Fix a problem > Saves in a window tall enough to show the whole tab.
 fn save_guard_harness(game_dir: &Path, platform: MockPlatform) -> Harness<'static, ModsApp> {
     let mut app = ModsApp::new(Some(game_dir.to_path_buf()), Vec::new(), Box::new(platform));
     app.set_auto_refresh(false);
@@ -2043,8 +2116,7 @@ fn save_guard_harness(game_dir: &Path, platform: MockPlatform) -> Harness<'stati
         .with_context_setup(install_windows_fonts)
         .build_ui_state(|ui, app| app.render(ui), app);
     harness.run();
-    harness.get_by_label("Tools").click();
-    harness.run();
+    open_fix(&mut harness, "Saves");
     harness
 }
 
@@ -2290,9 +2362,9 @@ mod fableext_setup {
         for text in [
             "pre-release",
             "https://github.com/fallenclocks/fable-ext/releases/download/v0.1.0-alpha.2/",
-            "native code",
+            "same access to your PC as the game itself",
             "No existing files are replaced",
-            "Play Vanilla cannot always be detected",
+            "started without mods cannot always be detected",
         ] {
             s.harness.get_by_label_contains(text);
         }

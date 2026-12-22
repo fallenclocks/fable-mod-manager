@@ -15,6 +15,7 @@ use fablex_install::{
 };
 
 use crate::bootstrap::{self, InstallStatus};
+use crate::fableext_setup::{FableExtStatus, InstalledState};
 use crate::launcher;
 use crate::log_viewer::{LogEntry, LogLevel};
 use crate::update_shield::GameUpdateStatus;
@@ -218,6 +219,8 @@ pub struct ReadinessInput<'a> {
     pub game_dir: Option<&'a Path>,
     /// Current bootstrap install status.
     pub install_status: &'a InstallStatus,
+    /// What the FableExt setup found, or `None` when the folder has no game to look at.
+    pub fableext: Option<&'a FableExtStatus>,
     /// Whether the app is in Sample practice mode.
     pub in_sample_mode: bool,
     /// Whether Steam URI launch is enabled.
@@ -236,6 +239,29 @@ pub struct ReadinessInput<'a> {
     pub conflict_count: usize,
     /// Count of recent `ERROR` entries in runtime logs.
     pub recent_log_errors: usize,
+}
+
+/// Why mods cannot load, in one sentence. A `version.dll` of another mod does not count as FableExt.
+fn fableext_problem(input: &ReadinessInput<'_>) -> Option<&'static str> {
+    let Some(status) = input.fableext else {
+        let missing = match input.install_status {
+            InstallStatus::Vanilla => true,
+            InstallStatus::Incomplete { missing } => missing.iter().any(|m| m == "version.dll"),
+            _ => false,
+        };
+        return missing.then_some("FableExt isn't fully installed, so mods will not load.");
+    };
+    match status.state {
+        InstalledState::Installed => None,
+        _ if status.other_mod_loader => {
+            Some("Another mod's version.dll is in FableExt's place, so your mods will not load.")
+        }
+        InstalledState::NotInstalled => Some("FableExt isn't installed, so mods will not load."),
+        InstalledState::Incomplete => {
+            Some("Some FableExt files are missing, so mods will not load.")
+        }
+        InstalledState::Interrupted => Some("The last FableExt install was interrupted."),
+    }
 }
 
 /// Evaluates the live Pre-Flight Launch Readiness checklist for Modded play.
@@ -287,23 +313,21 @@ pub fn evaluate_launch_readiness(input: &ReadinessInput<'_>) -> Vec<ReadinessChe
             detail: "All mods are turned off.".to_owned(),
             state: CheckState::Warn,
         });
-    } else if input.game_dir.is_some_and(launcher::is_vanilla_bypassed) {
+    } else if let Some(problem) = fableext_problem(input) {
+        checks.push(ReadinessCheck {
+            id: "proxy",
+            title: "FableExt".to_owned(),
+            detail: problem.to_owned(),
+            state: CheckState::Fail,
+        });
+    } else if input.fableext.is_some_and(|f| f.bypassed)
+        || input.game_dir.is_some_and(launcher::is_vanilla_bypassed)
+    {
         checks.push(ReadinessCheck {
             id: "proxy",
             title: "FableExt".to_owned(),
             detail: "Mods are off because the game was last started without them.".to_owned(),
             state: CheckState::Warn,
-        });
-    } else if match input.install_status {
-        InstallStatus::Vanilla => true,
-        InstallStatus::Incomplete { missing } => missing.iter().any(|m| m == "version.dll"),
-        _ => false,
-    } {
-        checks.push(ReadinessCheck {
-            id: "proxy",
-            title: "FableExt".to_owned(),
-            detail: "FableExt isn't fully installed, so mods will not load.".to_owned(),
-            state: CheckState::Fail,
         });
     } else {
         checks.push(ReadinessCheck {
@@ -630,5 +654,47 @@ mod tests {
         .apply(&mods_dir, None)
         .unwrap();
         assert!(fablex_install::read_load_order_ids(&mods_dir).is_none());
+    }
+
+    #[test]
+    fn only_a_real_and_active_fableext_counts_as_ready() {
+        let check = |fableext: &FableExtStatus| {
+            let checks = evaluate_launch_readiness(&ReadinessInput {
+                game_dir: None,
+                // A version.dll exists, whoever it belongs to.
+                install_status: &InstallStatus::ModdedReady,
+                fableext: Some(fableext),
+                in_sample_mode: false,
+                launch_use_steam: true,
+                vanilla_unmounted: false,
+                game_update_status: &GameUpdateStatus::NoExecutable,
+                id_table_status: "",
+                disabled_dep_mods: 0,
+                out_of_order_mods: 0,
+                conflict_count: 0,
+                recent_log_errors: 0,
+            });
+            checks.into_iter().find(|c| c.id == "proxy").unwrap()
+        };
+        let mut status = FableExtStatus {
+            other_mod_loader: true,
+            ..Default::default()
+        };
+        let blocked = check(&status);
+        assert_eq!(blocked.state, CheckState::Fail);
+        assert!(blocked.detail.contains("Another mod's version.dll"));
+        status.other_mod_loader = false;
+        for state in [
+            InstalledState::NotInstalled,
+            InstalledState::Incomplete,
+            InstalledState::Interrupted,
+        ] {
+            status.state = state;
+            assert_eq!(check(&status).state, CheckState::Fail);
+        }
+        status.state = InstalledState::Installed;
+        assert_eq!(check(&status).state, CheckState::Pass);
+        status.bypassed = true;
+        assert_eq!(check(&status).state, CheckState::Warn);
     }
 }

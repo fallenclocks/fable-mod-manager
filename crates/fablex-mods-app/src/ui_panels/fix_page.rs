@@ -10,6 +10,9 @@ enum FixLink {
     Tool(ToolsTab),
 }
 
+/// Title, short description and target of one row.
+type FixEntry<'a> = (&'a str, &'a str, FixLink);
+
 impl ModsApp {
     pub(crate) fn render_fix_page(&mut self, ui: &mut Ui, p: &Palette, frame: &FrameFacts) {
         let ready = self.has_ready_mods_dir();
@@ -58,7 +61,7 @@ impl ModsApp {
                     ui.add_space(4.0);
                 }
 
-                let groups: [(&str, Vec<(&str, &str, FixLink)>); 3] = [
+                let groups: [(&str, Vec<FixEntry<'_>>); 3] = [
                     (
                         "Find the cause",
                         vec![

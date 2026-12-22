@@ -217,7 +217,7 @@ impl AppPlatform for WinShellPlatform {
         extra_args: &[String],
     ) -> Result<(), String> {
         launcher::launch(game_dir, mode, use_steam, extra_args)
-            .map_err(|err| format!("Could not launch Fable ({}): {err}", mode.label()))
+            .map_err(|err| format!("Could not start the game: {err}"))
     }
 
     fn discover_installs(&mut self) -> Vec<DiscoveredInstall> {
@@ -233,7 +233,6 @@ pub struct ModsApp {
     pub(crate) in_sample_mode: bool,
     discovered_installs: Vec<DiscoveredInstall>,
     pub(crate) report: Option<ModListReport>,
-    pub(crate) fablex_version: String,
     pub(crate) id_table_status: String,
     pending_sources: VecDeque<PathBuf>,
     active_install_plan: Option<InstallPlan>,
@@ -387,7 +386,6 @@ impl ModsApp {
             in_sample_mode: false,
             discovered_installs,
             report: None,
-            fablex_version: fablex_cli::CLI_VERSION.to_owned(),
             id_table_status: "Checking...".to_owned(),
             pending_sources: VecDeque::from(initial_install_paths),
             active_install_plan: None,
@@ -1453,7 +1451,7 @@ impl ModsApp {
         if self.tools.save_backups.is_restoring() {
             self.push_toast(
                 true,
-                "Wait for the save restore to finish before launching Fable.".to_owned(),
+                "Your saves are being restored. Wait until that is finished, then play.".to_owned(),
                 None,
             );
             return;
@@ -1461,7 +1459,7 @@ impl ModsApp {
         if self.fableext_is_busy() {
             self.push_toast(
                 true,
-                "Wait until FableExt setup has finished before launching.".to_owned(),
+                "FableExt is being set up. Wait until that is finished, then play.".to_owned(),
                 None,
             );
             return;
@@ -1517,7 +1515,7 @@ impl ModsApp {
                         outcome.created_dirs.len()
                     )
                 };
-                if !outcome.proxy_present {
+                if self.fableext_missing() {
                     msg.push_str(
                         " Install FableExt next, so the game can load mods.",
                     );

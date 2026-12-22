@@ -1,6 +1,7 @@
 //! The setup checklist: find the game, install FableExt, add a mod, play.
 
 use super::*;
+use crate::fableext_setup::InstalledState;
 
 /// One line of the setup checklist.
 pub(super) struct SetupStep {
@@ -17,7 +18,7 @@ impl ModsApp {
             SetupStep {
                 title: "Find your game",
                 detail: "Choose the folder that contains Fable.exe.",
-                done: self.game_dir.is_some() && self.install_status != InstallStatus::NotFable,
+                done: self.fableext_root().is_some(),
             },
             SetupStep {
                 title: "Install FableExt",
@@ -42,20 +43,14 @@ impl ModsApp {
         self.in_sample_mode || self.setup_steps().iter().all(|s| s.done)
     }
 
+    /// FableExt itself is there and complete, even while it is switched off.
     fn fableext_installed(&self) -> bool {
-        if self.vanilla_unmounted
-            || self
-                .game_dir
-                .as_deref()
-                .is_some_and(launcher::is_vanilla_bypassed)
-        {
-            return true;
-        }
-        match &self.install_status {
-            InstallStatus::ModdedReady => true,
-            InstallStatus::Incomplete { missing } => !missing.iter().any(|m| m == "version.dll"),
-            InstallStatus::Vanilla | InstallStatus::NotFable => false,
-        }
+        self.fableext_status().state == InstalledState::Installed
+    }
+
+    /// Whether mods cannot load here. `false` when there is no `Fable.exe` to look next to.
+    pub(super) fn fableext_missing(&self) -> bool {
+        self.fableext_root().is_some() && !self.fableext_installed()
     }
 
     /// A launch from this app is in the change history. A game log means FableExt ran.
@@ -69,11 +64,6 @@ impl ModsApp {
                         && (e.summary == LAUNCHED_WITH_MODS
                             || e.summary.starts_with("Launched Fable (Modded)"))
                 })
-    }
-
-    /// The **Install FableExt** step. The real installer replaces the body of this method.
-    pub(crate) fn install_fableext(&mut self) {
-        self.run_bootstrap();
     }
 
     /// Draws the checklist with one action on the next step.
@@ -132,11 +122,10 @@ impl ModsApp {
         match step {
             0 => self.render_find_game_actions(ui, p),
             1 => {
-                // The folders are there, but the file FableExt starts from is not.
-                if self.has_ready_mods_dir() {
+                if self.fableext_status().other_mod_loader {
                     ui.label(
                         RichText::new(
-                            "One file is still missing: copy version.dll from the FableExt download next to Fable.exe, then press Refresh.",
+                            "Another mod's version.dll is in the game folder. You choose what happens to it.",
                         )
                         .color(p.gold),
                     );
@@ -146,13 +135,13 @@ impl ModsApp {
                         ui,
                         p,
                         None,
-                        "Install FableExt",
+                        self.fableext_button_label(),
                         !self.is_game_running(),
                         "Close the game first.",
                     )
                     .clicked()
                     {
-                        self.install_fableext();
+                        self.open_fableext_setup();
                     }
                     if ui.button("Choose another folder…").clicked() {
                         self.pick_and_open_game_folder();
@@ -160,6 +149,22 @@ impl ModsApp {
                 });
             }
             2 => self.add_mod_menu(ui, p, "Add your first mod", true),
+            // Playing with mods needs FableExt switched on.
+            _ if self.vanilla_unmounted || self.fableext_status().bypassed => {
+                ui.label(RichText::new("Mods are off right now.").color(p.gold));
+                if theme::primary_button(
+                    ui,
+                    p,
+                    None,
+                    "Turn mods back on",
+                    !self.is_game_running(),
+                    "Close the game first.",
+                )
+                .clicked()
+                {
+                    self.turn_mods_back_on();
+                }
+            }
             _ => {
                 let has_exe = self.launch_use_steam
                     || self

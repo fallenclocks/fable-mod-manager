@@ -10,6 +10,7 @@ pub(crate) enum AttentionAction {
     Open(ActivePage),
     TurnModsOn,
     InstallFableExt,
+    CreateFolders,
     ChooseGameFolder,
     SwitchOnNeededMods,
     FixLoadOrder,
@@ -79,8 +80,8 @@ impl ModsApp {
                 "proxy" if check.state == CheckState::Warn => {
                     vec![("Turn mods back on", AttentionAction::TurnModsOn)]
                 }
-                "folders" => vec![("Create them", AttentionAction::InstallFableExt)],
-                "proxy" => vec![("Finish setup", AttentionAction::InstallFableExt)],
+                "folders" => vec![("Create them", AttentionAction::CreateFolders)],
+                "proxy" => vec![(self.fableext_button_label(), AttentionAction::InstallFableExt)],
                 "id_table" if check.state == CheckState::Warn => vec![
                     ("Add support file…", AttentionAction::AddSupportFile),
                     ("Launch without mods", AttentionAction::PlayWithoutMods),
@@ -105,7 +106,8 @@ impl ModsApp {
         match action {
             AttentionAction::Open(page) => self.navigate_to_page(page),
             AttentionAction::TurnModsOn => self.turn_mods_back_on(),
-            AttentionAction::InstallFableExt => self.install_fableext(),
+            AttentionAction::InstallFableExt => self.open_fableext_setup(),
+            AttentionAction::CreateFolders => self.run_bootstrap(),
             AttentionAction::ChooseGameFolder => self.pick_and_open_game_folder(),
             AttentionAction::SwitchOnNeededMods => self.fix_all_disabled_deps(),
             AttentionAction::FixLoadOrder => self.auto_sort_load_order(),

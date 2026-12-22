@@ -72,7 +72,7 @@ impl ModsApp {
                         if !self.in_sample_mode {
                             let cannot = if game_running {
                                 "The game is already running."
-                            } else if !has_ready_mods {
+                            } else if !has_ready_mods || self.fableext_missing() {
                                 "Finish the setup steps on Home first."
                             } else {
                                 "Fable.exe was not found. You can start through Steam in Launch options."

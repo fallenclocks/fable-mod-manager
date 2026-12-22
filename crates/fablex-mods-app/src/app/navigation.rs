@@ -170,6 +170,10 @@ impl ModsApp {
             self.pending_remove = None;
         } else if self.active_install_plan.is_some() {
             self.cancel_install_plan();
+        } else if self.tools.save_backups.dialog_open() {
+            self.tools.save_backups.close_dialog();
+        } else if self.fableext.open {
+            // The setup window handles Escape itself: it stays open while files are replaced.
         } else {
             return false;
         }
