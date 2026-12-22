@@ -9,12 +9,13 @@ impl ModsApp {
             return;
         };
 
+        let tab = self.tools.tab;
         let close = theme::page_header(
             ui,
             p,
-            "Mod Manager Tools",
-            "Performance self-benchmark, co-save guard, downloads, history, security, mod creator, and Clean Vanilla Restore.",
-            "Close tools",
+            tab.title(),
+            tab.summary(),
+            Some(tab.section().label()),
         );
 
         let mut scan_vault = false;
@@ -46,75 +47,6 @@ impl ModsApp {
             .map(|r| r.mods.iter().map(|m| m.mod_id.clone()).collect())
             .unwrap_or_default();
 
-        // Apple-style segmented tab strip for all 10 offline tools
-        egui::Frame::new()
-            .fill(p.bg_input)
-            .stroke(Stroke::NONE)
-            .corner_radius(CornerRadius::same(9))
-            .inner_margin(Margin::same(3))
-            .show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    for (tab, label) in [
-                        (ToolsTab::SaveGuard, "Save Guard"),
-                        (ToolsTab::Benchmark, "Performance"),
-                        (ToolsTab::Downloads, "Downloads"),
-                        (ToolsTab::History, "History"),
-                        (ToolsTab::Security, "Security"),
-                        (ToolsTab::ModCreator, "Mod Creator"),
-                        (ToolsTab::CleanVanilla, "Clean Vanilla"),
-                        (ToolsTab::ImportProfile, "MO2 / Vortex Import"),
-                        (ToolsTab::RuntimeF10, "Runtime & F10 Bridge"),
-                        (ToolsTab::SupportBundle, "Support Bundle"),
-                    ] {
-                        let active = self.tools.tab == tab;
-                        let btn = egui::Button::new(
-                            RichText::new(label).size(12.0).strong().color(if active {
-                                p.text_primary
-                            } else {
-                                p.text_secondary
-                            }),
-                        )
-                        .fill(if active {
-                            if p.is_dark {
-                                p.bg_card_hover
-                            } else {
-                                p.bg_card
-                            }
-                        } else {
-                            Color32::TRANSPARENT
-                        })
-                        .stroke(if active {
-                            Stroke::new(1.0, p.border_subtle)
-                        } else {
-                            Stroke::NONE
-                        })
-                        .corner_radius(CornerRadius::same(7));
-                        if ui.add(btn).clicked() {
-                            self.tools.tab = tab;
-                            match tab {
-                                ToolsTab::SaveGuard => scan_vault = true,
-                                ToolsTab::Benchmark => {
-                                    if self.tools.benchmark_report.is_none() {
-                                        self.run_performance_benchmark();
-                                    }
-                                }
-                                ToolsTab::Downloads => self.refresh_downloads_shelf(),
-                                ToolsTab::History => {
-                                    self.history_entries = history::load_history(&mods_dir);
-                                }
-                                ToolsTab::Security => {
-                                    let ordered = self.ordered_mod_entries();
-                                    self.tools.security_audits =
-                                        power_tools::audit_installed_mods(&ordered);
-                                }
-                                _ => {}
-                            }
-                        }
-                    }
-                });
-            });
-        ui.add_space(10.0);
-
         ScrollArea::vertical()
             .id_salt("tools_page_scroll")
             .show(ui, |ui| match self.tools.tab {
@@ -125,7 +57,7 @@ impl ModsApp {
                 ToolsTab::ModCreator => self.render_tools_mod_creator_tab(ui, p, &mods_dir),
                 ToolsTab::SaveGuard => {
                     ui.label(
-                        "Inspect FableExt co-saves (.fxcs) to catch missing or disabled mods before loading a save.",
+                        "See which mods a save was made with (.fxcs files) before you load it.",
                     );
                     ui.add_space(6.0);
                     ui.horizontal_wrapped(|ui| {
@@ -146,7 +78,9 @@ impl ModsApp {
                             inspect_cosave_file_click = true;
                         }
                     });
-                    ui.checkbox(
+                    theme::checkbox(
+                        ui,
+                        p,
                         &mut self.tools.cosave_disable_extras,
                         "When restoring, also switch off extra mods not referenced by the save",
                     );
@@ -187,7 +121,7 @@ impl ModsApp {
                                             ui.colored_label(
                                                 p.gold,
                                                 format!(
-                                                    "{} disabled, {} missing",
+                                                    "{} off, {} missing",
                                                     rep.disabled_count(),
                                                     rep.missing_count()
                                                 ),
@@ -197,7 +131,7 @@ impl ModsApp {
                                     for m in &rep.mods {
                                         let (tag, col) = match m.status {
                                             SaveModStatus::Ready => ("Ready", p.accent_highlight),
-                                            SaveModStatus::Disabled => ("Disabled", p.gold),
+                                            SaveModStatus::Disabled => ("Off", p.gold),
                                             SaveModStatus::Missing => ("Missing", p.coral),
                                         };
                                         ui.horizontal(|ui| {
@@ -239,7 +173,7 @@ impl ModsApp {
                             ui.set_width(ui.available_width());
                             ui.horizontal_wrapped(|ui| {
                                 ui.label(
-                                    RichText::new("Clean Vanilla Restore (Safe Unmount)")
+                                    RichText::new("Play without any mods")
                                         .size(16.0)
                                         .strong()
                                         .color(p.text_primary),
@@ -247,14 +181,14 @@ impl ModsApp {
                                 if self.vanilla_unmounted {
                                     theme::badge_pill(
                                         ui,
-                                        "Unmounted — Clean Vanilla",
+                                        "Mods are off",
                                         p.gold,
                                         p.gold_soft,
                                     );
                                 } else {
                                     theme::badge_pill(
                                         ui,
-                                        "Modded setup active",
+                                        "Mods are on",
                                         p.accent_highlight,
                                         p.accent_soft,
                                     );
@@ -262,50 +196,45 @@ impl ModsApp {
                             });
                             ui.add_space(6.0);
                             ui.label(
-                                "Safely returns your Fable folder to a guaranteed clean vanilla state (ideal before/after official game patches or verifying game files):",
+                                "Use this before a game update, or to check whether a problem comes from your mods.",
                             );
                             ui.add_space(4.0);
                             ui.label(
                                 RichText::new(
-                                    "• Parks version.dll → version.dll.fmm-disabled\n• Snapshots mod switches and fablex_load_order.json\n• Clears active load order, Crash Bisector state, and stale _incoming/ staging folders\n• Never deletes your installed mod folders or _config/*.toml settings",
+                                    "• FableExt is switched off (version.dll is renamed, not deleted)\n• Your switches and load order are remembered, so you can turn everything back on\n• The crash finder is stopped and unfinished installs are cleared\n• Your mods and their settings are not deleted",
                                 )
                                 .color(p.text_secondary),
                             );
                             ui.add_space(12.0);
                             if self.vanilla_unmounted {
-                                if ui
-                                    .add_enabled(
-                                        !game_running,
-                                        egui::Button::new(
-                                            RichText::new("Re-mount modded setup")
-                                                .strong()
-                                                .color(Color32::WHITE),
-                                        )
-                                        .fill(p.accent),
-                                    )
-                                    .on_disabled_hover_text(
-                                        "Close Fable before re-mounting your modded setup.",
-                                    )
+                                if theme::primary_button(
+                                    ui,
+                                    p,
+                                    None,
+                                    "Turn mods back on",
+                                    !game_running,
+                                    "Close the game first.",
+                                )
                                     .clicked()
                                 {
                                     do_remount_modded = true;
                                 }
                             } else {
                                 let can_unmount = !game_running && !self.in_sample_mode;
+                                let mut label = RichText::new("Turn all mods off…").strong();
+                                if can_unmount {
+                                    label = label.color(theme::ON_DANGER);
+                                }
+                                let mut button = egui::Button::new(label);
+                                if can_unmount {
+                                    button = button.fill(theme::DANGER);
+                                }
                                 if ui
-                                    .add_enabled(
-                                        can_unmount,
-                                        egui::Button::new(
-                                            RichText::new("Clean Vanilla Restore")
-                                                .strong()
-                                                .color(Color32::WHITE),
-                                        )
-                                        .fill(Color32::from_rgb(164, 58, 52)),
-                                    )
+                                    .add_enabled(can_unmount, button)
                                     .on_disabled_hover_text(if game_running {
-                                        "Close Fable before running Clean Vanilla Restore."
+                                        "Close the game first."
                                     } else {
-                                        "Not available in sample practice mode."
+                                        "Not available in the practice library."
                                     })
                                     .clicked()
                                 {
@@ -323,21 +252,21 @@ impl ModsApp {
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.label(
-                                "Import enabled switches, load order, and category separators from MO2 (modlist.txt) or Vortex (fablex_load_order.json). Unmanaged mod folders remain read-only.",
+                                "Choose modlist.txt from MO2 or fablex_load_order.json from Vortex. Mod files are not changed.",
                             );
                             ui.add_space(8.0);
                             ui.horizontal_wrapped(|ui| {
-                                let lbl = ui.label("Profile file path");
+                                let lbl = ui.label("File");
                                 ui.add(
                                     egui::TextEdit::singleline(&mut self.tools.import_path_input)
                                         .desired_width(280.0)
                                         .hint_text("Path to modlist.txt or fablex_load_order.json"),
                                 )
                                 .labelled_by(lbl.id);
-                                if ui.button("Browse profile…").clicked() {
+                                if ui.button("Browse…").clicked() {
                                     browse_import = true;
                                 }
-                                if ui.button("Preview import").clicked() {
+                                if ui.button("Preview").clicked() {
                                     preview_import_click = true;
                                 }
                             });
@@ -347,7 +276,7 @@ impl ModsApp {
                                 ui.add_space(6.0);
                                 ui.strong(&prev.source_kind);
                                 ui.label(format!(
-                                    "Matched: {} enabled, {} disabled, {} ordered, {} category separator(s)",
+                                    "Found {} on, {} off, {} in order, {} category heading(s)",
                                     prev.matched_enabled.len(),
                                     prev.matched_disabled.len(),
                                     prev.ordered_mod_ids.len(),
@@ -356,7 +285,7 @@ impl ModsApp {
                                 if !prev.unmatched_entries.is_empty() {
                                     ui.label(
                                         RichText::new(format!(
-                                            "Not installed locally ({}): {}",
+                                            "Not installed here ({}): {}",
                                             prev.unmatched_entries.len(),
                                             prev.unmatched_entries
                                                 .iter()
@@ -372,9 +301,9 @@ impl ModsApp {
                                 if ui
                                     .add(
                                         egui::Button::new(
-                                            RichText::new("Apply profile import")
+                                            RichText::new("Import")
                                                 .strong()
-                                                .color(Color32::WHITE),
+                                                .color(p.on_accent),
                                         )
                                         .fill(p.accent),
                                     )
@@ -395,16 +324,16 @@ impl ModsApp {
                             ui.set_width(ui.available_width());
                             ui.horizontal_wrapped(|ui| {
                                 let status_lbl = if bridge_status.game_running {
-                                    RichText::new("LIVE: Fable is running")
+                                    RichText::new("The game is running")
                                         .strong()
                                         .color(p.accent_highlight)
                                 } else {
-                                    RichText::new("IDLE: Game is not running").color(p.text_muted)
+                                    RichText::new("The game is not running").color(p.text_muted)
                                 };
                                 ui.label(status_lbl);
                                 ui.separator();
                                 ui.label(format!(
-                                    "Recent log issues: {} error(s), {} warning(s)",
+                                    "Last game log: {} error(s), {} warning(s)",
                                     bridge_status.recent_errors, bridge_status.recent_warnings
                                 ));
                             });
@@ -413,20 +342,22 @@ impl ModsApp {
                             ui.add_space(6.0);
 
                             let mut overlay = bridge_status.overlay_enabled.unwrap_or(false);
-                            if ui
-                                .checkbox(
+                            if theme::checkbox(
+                                    ui,
+                                    p,
                                     &mut overlay,
-                                    "Enable DX12 in-game F10 overlay (fablex.toml)",
+                                    "Show the FableExt menu in the game when you press F10",
                                 )
                                 .changed()
                             {
                                 toggle_overlay = Some(overlay);
                             }
                             let mut recon = bridge_status.recon_enabled.unwrap_or(false);
-                            if ui
-                                .checkbox(
+                            if theme::checkbox(
+                                    ui,
+                                    p,
                                     &mut recon,
-                                    "Enable Launch-Day Recon logging (fablex.toml)",
+                                    "Write extra details to the game log (helps when a game update breaks mods)",
                                 )
                                 .changed()
                             {
@@ -438,11 +369,11 @@ impl ModsApp {
                             ui.add_space(6.0);
                             ui.horizontal(|ui| {
                                 ui.strong(format!(
-                                    "F10 Exclusions, same list as the library switches (_config/disabled_mods.toml — {})",
+                                    "Mods that are off ({}). This is the same as the switches on the Mods page.",
                                     bridge_status.f10_disabled.len()
                                 ));
                                 if !bridge_status.f10_disabled.is_empty()
-                                    && ui.small_button("Clear all F10 exclusions").clicked()
+                                    && ui.small_button("Switch all on").clicked()
                                 {
                                     clear_f10_all = true;
                                 }
@@ -450,8 +381,7 @@ impl ModsApp {
                             ui.add_space(4.0);
                             for mod_id in &installed_ids {
                                 let mut excluded = bridge_status.f10_disabled.contains(mod_id);
-                                if ui
-                                    .checkbox(&mut excluded, format!("F10 exclude {mod_id}"))
+                                if theme::checkbox(ui, p, &mut excluded, format!("{mod_id} is off"))
                                     .changed()
                                 {
                                     toggle_f10_mod = Some((mod_id.clone(), excluded));
@@ -468,16 +398,16 @@ impl ModsApp {
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.label(
-                                "Generate a privacy-scrubbed troubleshooting summary (personal paths replaced with <USER>) for Discord or GitHub bug reports.",
+                                "Personal folder names are replaced with <USER>. Read it before you share it.",
                             );
                             ui.add_space(8.0);
                             ui.horizontal_wrapped(|ui| {
                                 if ui
                                     .add(
                                         egui::Button::new(
-                                            RichText::new("Generate support bundle")
+                                            RichText::new("Create report")
                                                 .strong()
-                                                .color(Color32::WHITE),
+                                                .color(p.on_accent),
                                         )
                                         .fill(p.accent),
                                     )
@@ -488,7 +418,7 @@ impl ModsApp {
                                 if ui
                                     .add_enabled(
                                         !self.tools.support_bundle_text.is_empty(),
-                                        egui::Button::new("Copy support bundle"),
+                                        egui::Button::new("Copy report"),
                                     )
                                     .clicked()
                                 {
@@ -497,7 +427,7 @@ impl ModsApp {
                                 if ui
                                     .add_enabled(
                                         !self.tools.support_bundle_text.is_empty(),
-                                        egui::Button::new("Export support bundle"),
+                                        egui::Button::new("Save report"),
                                     )
                                     .clicked()
                                 {
@@ -510,7 +440,7 @@ impl ModsApp {
                             if self.tools.support_bundle_text.is_empty() {
                                 ui.label(
                                     RichText::new(
-                                        "Click \"Generate support bundle\" to build the report.",
+                                        "No report yet.",
                                     )
                                     .color(p.text_muted),
                                 );
@@ -617,7 +547,7 @@ impl ModsApp {
                         self.push_toast(
                             false,
                             format!(
-                                "Imported {} ({} enabled, {} disabled). Undo available in Loadouts.",
+                                "Imported {} ({} on, {} off). You can undo this under Loadouts.",
                                 prev.source_kind,
                                 prev.matched_enabled.len(),
                                 prev.matched_disabled.len()
@@ -653,7 +583,7 @@ impl ModsApp {
             if let Err(err) = f10_bridge::save_f10_disabled(&mods_dir, &set) {
                 self.push_toast(
                     true,
-                    format!("Could not save disabled_mods.toml: {err}"),
+                    format!("Could not save the switches: {err}"),
                     None,
                 );
             }
@@ -665,7 +595,7 @@ impl ModsApp {
             {
                 self.push_toast(
                     true,
-                    format!("Could not clear disabled_mods.toml: {err}"),
+                    format!("Could not save the switches: {err}"),
                     None,
                 );
             }
@@ -710,7 +640,7 @@ impl ModsApp {
         }
 
         if close {
-            self.active_page = ActivePage::Mods;
+            self.navigate_to_page(tab.section().page());
         }
     }
 }

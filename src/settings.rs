@@ -105,16 +105,13 @@ impl Preferences {
         fs::write(self.scale_file(), scale.as_str())
     }
 
+    /// The saved answer to the update question. `None` means the player has not been asked.
     #[cfg(windows)]
-    pub fn load_auto_update_check(&self) -> bool {
-        match fs::read_to_string(self.auto_update_file())
-            .ok()
-            .as_deref()
-            .map(str::trim)
-        {
-            Some("off" | "false" | "0") => false,
-            Some("on" | "true" | "1") | None => true,
-            _ => true,
+    pub fn load_auto_update_check(&self) -> Option<bool> {
+        match fs::read_to_string(self.auto_update_file()).ok()?.trim() {
+            "on" | "true" | "1" => Some(true),
+            "off" | "false" | "0" => Some(false),
+            _ => None,
         }
     }
 
@@ -214,6 +211,31 @@ mod tests {
         assert_eq!(fs::read_dir(&prefs.0).unwrap().count(), 1);
         fs::remove_dir(second.join("FableExtMods")).unwrap();
         assert_eq!(prefs.load(), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn missing_update_choice_means_not_asked_and_saved_choices_are_kept() {
+        let root = Scratch::new();
+        let prefs = Preferences(root.0.join("profile"));
+        assert_eq!(prefs.load_auto_update_check(), None);
+        for choice in [true, false] {
+            prefs.save_auto_update_check(choice).unwrap();
+            assert_eq!(prefs.load_auto_update_check(), Some(choice));
+        }
+        fs::write(prefs.auto_update_file(), "maybe").unwrap();
+        assert_eq!(prefs.load_auto_update_check(), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn rows_are_compact_unless_another_density_was_saved() {
+        use fablex_mods_app::ViewDensity;
+        let root = Scratch::new();
+        let prefs = Preferences(root.0.join("profile"));
+        assert_eq!(prefs.load_density(), ViewDensity::Compact);
+        prefs.save_density(ViewDensity::Comfortable).unwrap();
+        assert_eq!(prefs.load_density(), ViewDensity::Comfortable);
     }
 
     #[test]

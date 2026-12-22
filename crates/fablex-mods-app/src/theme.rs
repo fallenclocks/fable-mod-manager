@@ -13,10 +13,10 @@ use crate::mod_formats::ModFormatTag;
 /// Selectable list row density for the mod library.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ViewDensity {
-    /// Rich 2-row cards with emblem avatars, format pills, and metadata (default).
-    #[default]
+    /// Two-line cards with an emblem, format pills and details.
     Comfortable,
-    /// Dense MO2/Gale single-line rows optimized for 50–200+ mod lists.
+    /// One line per mod (default).
+    #[default]
     Compact,
 }
 
@@ -253,6 +253,8 @@ pub(crate) struct Palette {
     pub(crate) text_muted: Color32,
     pub(crate) accent: Color32,
     pub(crate) accent_hover: Color32,
+    /// Text and icons drawn on top of `accent` or `accent_hover`.
+    pub(crate) on_accent: Color32,
     pub(crate) accent_highlight: Color32,
     pub(crate) accent_soft: Color32,
     pub(crate) gold: Color32,
@@ -293,8 +295,8 @@ pub(crate) fn palette(mode: ThemeMode, accent: AccentColor) -> Palette {
                     Color32::from_rgb(24, 33, 46),
                 ),
                 AccentColor::Amethyst => (
-                    Color32::from_rgb(138, 92, 224),
-                    Color32::from_rgb(156, 112, 238),
+                    Color32::from_rgb(148, 104, 232),
+                    Color32::from_rgb(162, 120, 240),
                     Color32::from_rgb(198, 168, 252),
                     Color32::from_rgba_unmultiplied(146, 100, 232, 40),
                     Color32::from_rgb(32, 28, 44),
@@ -319,10 +321,11 @@ pub(crate) fn palette(mode: ThemeMode, accent: AccentColor) -> Palette {
                 border_subtle: Color32::from_rgba_unmultiplied(255, 255, 255, 18),
                 border_strong: Color32::from_rgba_unmultiplied(255, 255, 255, 38),
                 text_primary: Color32::from_rgb(241, 245, 249),
-                text_secondary: Color32::from_rgb(154, 166, 182),
-                text_muted: Color32::from_rgb(104, 117, 134),
+                text_secondary: Color32::from_rgb(176, 187, 202),
+                text_muted: Color32::from_rgb(152, 163, 178),
                 accent: acc,
                 accent_hover: acc_hov,
+                on_accent: Color32::from_rgb(8, 12, 18),
                 accent_highlight: acc_hi,
                 accent_soft: acc_soft,
                 gold: Color32::from_rgb(242, 196, 102),
@@ -338,15 +341,15 @@ pub(crate) fn palette(mode: ThemeMode, accent: AccentColor) -> Palette {
         ThemeMode::Light => {
             let (acc, acc_hov, acc_hi, acc_soft, card_sel) = match accent {
                 AccentColor::Emerald => (
-                    Color32::from_rgb(14, 142, 110),
-                    Color32::from_rgb(11, 122, 94),
+                    Color32::from_rgb(11, 126, 98),
+                    Color32::from_rgb(9, 108, 84),
                     Color32::from_rgb(10, 118, 90),
                     Color32::from_rgb(224, 245, 238),
                     Color32::from_rgb(238, 249, 245),
                 ),
                 AccentColor::Gold => (
-                    Color32::from_rgb(176, 116, 14),
-                    Color32::from_rgb(154, 98, 10),
+                    Color32::from_rgb(152, 98, 10),
+                    Color32::from_rgb(134, 84, 8),
                     Color32::from_rgb(148, 94, 10),
                     Color32::from_rgb(252, 241, 214),
                     Color32::from_rgb(254, 248, 234),
@@ -385,15 +388,16 @@ pub(crate) fn palette(mode: ThemeMode, accent: AccentColor) -> Palette {
                 border_subtle: Color32::from_rgba_unmultiplied(15, 23, 42, 18),
                 border_strong: Color32::from_rgba_unmultiplied(15, 23, 42, 38),
                 text_primary: Color32::from_rgb(21, 26, 35),
-                text_secondary: Color32::from_rgb(82, 93, 108),
-                text_muted: Color32::from_rgb(131, 141, 155),
+                text_secondary: Color32::from_rgb(62, 73, 88),
+                text_muted: Color32::from_rgb(84, 94, 109),
                 accent: acc,
                 accent_hover: acc_hov,
+                on_accent: Color32::WHITE,
                 accent_highlight: acc_hi,
                 accent_soft: acc_soft,
-                gold: Color32::from_rgb(166, 104, 10),
+                gold: Color32::from_rgb(138, 84, 4),
                 gold_soft: Color32::from_rgb(253, 242, 214),
-                coral: Color32::from_rgb(196, 48, 56),
+                coral: Color32::from_rgb(182, 38, 48),
                 coral_soft: Color32::from_rgb(253, 231, 233),
                 blue: Color32::from_rgb(28, 104, 184),
                 blue_soft: Color32::from_rgb(226, 240, 254),
@@ -416,7 +420,6 @@ pub(crate) enum Icon {
     Doctor,
     Updates,
     Folder,
-    ChangeFolder,
     Refresh,
     Gear,
     Play,
@@ -435,6 +438,18 @@ pub(crate) enum Icon {
     CompactView,
     CardView,
 }
+
+/// Smallest text drawn anywhere in the app at 100% scale.
+pub(crate) const MIN_TEXT_SIZE: f32 = 12.0;
+
+/// Opacity of switched-off controls. High enough that their labels stay readable.
+pub(crate) const DISABLED_ALPHA: f32 = 0.8;
+
+/// Fill of buttons that remove something or turn everything off, in both themes.
+pub(crate) const DANGER: Color32 = Color32::from_rgb(168, 52, 56);
+
+/// Text on [`DANGER`].
+pub(crate) const ON_DANGER: Color32 = Color32::WHITE;
 
 /// Applies the selected [`ThemeMode`], [`AccentColor`], and Apple/Google typography scale onto `ctx`.
 pub(crate) fn apply_albion_theme(ctx: &Context, mode: ThemeMode, accent: AccentColor) {
@@ -456,7 +471,7 @@ pub(crate) fn apply_albion_theme(ctx: &Context, mode: ThemeMode, accent: AccentC
         );
         style.text_styles.insert(
             TextStyle::Small,
-            FontId::new(11.5, FontFamily::Proportional),
+            FontId::new(MIN_TEXT_SIZE, FontFamily::Proportional),
         );
         style.text_styles.insert(
             TextStyle::Monospace,
@@ -496,7 +511,9 @@ pub(crate) fn apply_albion_theme(ctx: &Context, mode: ThemeMode, accent: AccentC
         };
         v.extreme_bg_color = p.bg_input;
         v.faint_bg_color = p.bg_card;
-        v.selection.bg_fill = p.accent;
+        v.disabled_alpha = DISABLED_ALPHA;
+        // Selected text and list items keep the normal text colour, so the fill stays quiet.
+        v.selection.bg_fill = selection_fill(&p);
         v.selection.stroke = Stroke::new(1.0, p.accent_highlight);
         v.hyperlink_color = p.accent_highlight;
         v.warn_fg_color = p.gold;
@@ -525,10 +542,10 @@ pub(crate) fn apply_albion_theme(ctx: &Context, mode: ThemeMode, accent: AccentC
         v.widgets.hovered.corner_radius = CornerRadius::same(8);
         v.widgets.hovered.expansion = 0.0;
 
-        v.widgets.active.bg_fill = p.accent;
-        v.widgets.active.weak_bg_fill = p.accent;
-        v.widgets.active.bg_stroke = Stroke::NONE;
-        v.widgets.active.fg_stroke = Stroke::new(1.5, Color32::WHITE);
+        v.widgets.active.bg_fill = p.bg_card_hover;
+        v.widgets.active.weak_bg_fill = p.bg_card_hover;
+        v.widgets.active.bg_stroke = Stroke::new(1.5, p.accent_highlight);
+        v.widgets.active.fg_stroke = Stroke::new(1.5, p.text_primary);
         v.widgets.active.corner_radius = CornerRadius::same(8);
         v.widgets.active.expansion = 0.0;
 
@@ -540,6 +557,28 @@ pub(crate) fn apply_albion_theme(ctx: &Context, mode: ThemeMode, accent: AccentC
 
         style.visuals = v;
     });
+}
+
+/// Fill behind selected text and selected list items.
+#[must_use]
+pub(crate) fn selection_fill(p: &Palette) -> Color32 {
+    lerp_color(p.bg_card, p.accent, if p.is_dark { 0.4 } else { 0.22 })
+}
+
+/// Outlines the control that has keyboard focus, including the custom painted ones.
+pub(crate) fn paint_focus_ring(ctx: &Context, p: &Palette) {
+    let Some(response) = ctx
+        .memory(|m| m.focused())
+        .and_then(|id| ctx.read_response(id))
+    else {
+        return;
+    };
+    ctx.layer_painter(response.layer_id).rect_stroke(
+        response.interact_rect.expand(2.0),
+        CornerRadius::same(8),
+        Stroke::new(2.0, p.accent_highlight),
+        StrokeKind::Inside,
+    );
 }
 
 /// Returns an elevated Apple/Material tonal card [`egui::Frame`] (diffused shadow in Light mode,
@@ -620,7 +659,7 @@ pub(crate) fn paint_storage_bar(
             ui.painter().circle_filled(dot.center(), 3.8, *col);
             ui.label(
                 egui::RichText::new(format!("{name} ({})", crate::mod_insights::format_bytes(*bytes)))
-                    .size(11.5)
+                    .size(12.0)
                     .color(p.text_secondary),
             );
             ui.add_space(6.0);
@@ -628,7 +667,7 @@ pub(crate) fn paint_storage_bar(
         if !total_label.is_empty() {
             ui.label(
                 egui::RichText::new(format!("Total: {total_label}"))
-                    .size(11.5)
+                    .size(12.0)
                     .strong()
                     .color(p.text_primary),
             );
@@ -636,13 +675,14 @@ pub(crate) fn paint_storage_bar(
     });
 }
 
-/// Floating bottom-right toast item displayed above the workspace without shifting layout.
+/// Short message shown in the bar at the bottom of the window.
 #[derive(Debug, Clone)]
 pub(crate) struct ToastItem {
     pub(crate) id: u64,
     pub(crate) is_error: bool,
     pub(crate) message: String,
     pub(crate) can_undo: bool,
+    pub(crate) shown_at: std::time::Instant,
 }
 
 /// User interaction returned from [`paint_toast_stack`].
@@ -653,80 +693,79 @@ pub(crate) enum ToastAction {
     Undo(u64),
 }
 
-/// Paints a sleek floating bottom-right toast notification stack (never causes layout shifts!).
-pub(crate) fn paint_toast_stack(
-    ctx: &Context,
+/// A checkbox whose box stands out from the page in both themes.
+pub(crate) fn checkbox(
+    ui: &mut Ui,
+    p: &Palette,
+    checked: &mut bool,
+    label: impl Into<egui::WidgetText>,
+) -> Response {
+    ui.scope(|ui| {
+        ui.visuals_mut().widgets.inactive.bg_stroke = Stroke::new(1.0, p.text_muted);
+        ui.checkbox(checked, label.into())
+    })
+    .inner
+}
+
+/// The content of a dialog. It scrolls when the window is too low to show all of it.
+pub(crate) fn dialog_body(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+    let height = (ui.ctx().content_rect().height() - 120.0).max(120.0);
+    // The window may be as tall as this, not only as tall as its default size.
+    ui.set_max_height(height);
+    egui::ScrollArea::vertical()
+        .max_height(height)
+        .show(ui, content);
+}
+
+/// Shows the latest message in its own bar at the bottom, so it never covers a control.
+/// Its buttons are off while a dialog is open (`enabled` is `false`).
+pub(crate) fn paint_toast_bar(
+    ui: &mut Ui,
     p: &Palette,
     toasts: &[ToastItem],
+    enabled: bool,
 ) -> ToastAction {
-    if toasts.is_empty() {
+    let Some(toast) = toasts.last() else {
         return ToastAction::None;
-    }
+    };
     let mut action = ToastAction::None;
-    egui::Area::new(egui::Id::unique("fmm_toast_stack"))
-        .anchor(Align2::RIGHT_BOTTOM, vec2(-16.0, -38.0))
-        .order(egui::Order::Foreground)
-        .show(ctx, |ui| {
-            ui.set_max_width(370.0);
-            for toast in toasts.iter().rev().take(3) {
-                let (stripe_col, bg_col, text_col) = if toast.is_error {
-                    (p.coral, p.bg_modal, p.coral)
-                } else {
-                    (p.accent_highlight, p.bg_modal, p.text_primary)
-                };
-                let frame_resp = egui::Frame::new()
-                    .fill(bg_col)
-                    .stroke(Stroke::new(1.0, stripe_col.linear_multiply(0.55)))
-                    .corner_radius(CornerRadius::same(9))
-                    .shadow(Shadow {
-                        offset: [0, 6],
-                        blur: 18,
-                        spread: 1,
-                        color: Color32::from_black_alpha(if p.is_dark { 145 } else { 36 }),
-                    })
-                    .inner_margin(Margin {
-                        left: 14,
-                        right: 10,
-                        top: 8,
-                        bottom: 8,
-                    })
-                    .show(ui, |ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(
-                                egui::RichText::new(&toast.message)
-                                    .size(12.5)
-                                    .color(text_col),
-                            );
-                            if toast.can_undo
-                                && ui
-                                    .add(
-                                        egui::Button::new(
-                                            egui::RichText::new("Undo")
-                                                .size(11.5)
-                                                .strong()
-                                                .color(p.accent_highlight),
-                                        )
-                                        .fill(p.accent_soft)
-                                        .stroke(Stroke::new(1.0, p.accent)),
-                                    )
-                                    .clicked()
-                            {
-                                action = ToastAction::Undo(toast.id);
-                            }
-                            if ui.small_button("Dismiss").clicked() {
-                                action = ToastAction::Dismiss(toast.id);
-                            }
-                        });
-                    })
-                    .response;
-                let r = frame_resp.rect;
-                ui.painter().rect_filled(
-                    Rect::from_min_max(pos2(r.left() + 2.0, r.top() + 6.0), pos2(r.left() + 5.0, r.bottom() - 6.0)),
-                    CornerRadius::same(2),
-                    stripe_col,
-                );
-                ui.add_space(5.0);
+    let (word, color) = if toast.is_error {
+        ("Problem", p.coral)
+    } else {
+        ("Done", p.accent_highlight)
+    };
+    egui::Panel::bottom("toast_bar")
+        .frame(
+            egui::Frame::new()
+                .fill(p.bg_modal)
+                .stroke(Stroke::new(1.0, p.border_strong))
+                .inner_margin(Margin::symmetric(14, 7)),
+        )
+        .show(ui, |ui| {
+            if !enabled {
+                ui.disable();
             }
+            ui.horizontal(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Dismiss").clicked() {
+                        action = ToastAction::Dismiss(toast.id);
+                    }
+                    if toast.can_undo && ui.button("Undo").clicked() {
+                        action = ToastAction::Undo(toast.id);
+                    }
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.label(egui::RichText::new(word).size(13.0).strong().color(color));
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(&toast.message)
+                                    .size(13.0)
+                                    .color(p.text_primary),
+                            )
+                            .wrap(),
+                        );
+                    });
+                });
+            });
         });
     action
 }
@@ -910,7 +949,7 @@ pub(crate) fn badge_pill(ui: &mut Ui, text: &str, fg: Color32, bg: Color32) {
         .corner_radius(CornerRadius::same(11))
         .inner_margin(Margin::symmetric(8, 2))
         .show(ui, |ui| {
-            ui.label(egui::RichText::new(text).size(11.0).strong().color(fg));
+            ui.label(egui::RichText::new(text).size(12.0).strong().color(fg));
         });
 }
 
@@ -937,7 +976,7 @@ pub(crate) fn pill_toggle(
         let off_track = if p.is_dark {
             Color32::from_rgb(33, 50, 60)
         } else {
-            Color32::from_rgb(202, 196, 184)
+            Color32::from_rgb(120, 129, 142)
         };
         let track_fill = lerp_color(
             off_track,
@@ -1012,7 +1051,7 @@ pub(crate) fn labeled_pill_toggle(
         let off_track = if p.is_dark {
             Color32::from_rgb(33, 50, 60)
         } else {
-            Color32::from_rgb(202, 196, 184)
+            Color32::from_rgb(120, 129, 142)
         };
         let track_fill = lerp_color(
             off_track,
@@ -1083,7 +1122,7 @@ pub(crate) fn quiet_icon_button(
         if ui.is_rect_visible(rect) {
             let hovered = enabled && response.hovered();
             let (fill, fg) = if !enabled {
-                (Color32::TRANSPARENT, p.text_muted.linear_multiply(0.22))
+                (Color32::TRANSPARENT, p.text_secondary)
             } else if active {
                 (p.accent_soft, p.accent_highlight)
             } else if hovered && danger_hover {
@@ -1093,14 +1132,14 @@ pub(crate) fn quiet_icon_button(
             } else if emphasize {
                 (Color32::TRANSPARENT, p.text_secondary)
             } else {
-                (Color32::TRANSPARENT, p.text_muted.linear_multiply(0.45))
+                (Color32::TRANSPARENT, p.text_secondary)
             };
 
             let painter = ui.painter();
             if fill != Color32::TRANSPARENT {
                 painter.rect_filled(rect, CornerRadius::same(7), fill);
             }
-            let icon_rect = rect.shrink(size * 0.25);
+            let icon_rect = rect.shrink(size * if size < 24.0 { 0.19 } else { 0.25 });
             draw_icon(painter, icon_rect, icon, fg);
         }
 
@@ -1136,7 +1175,7 @@ pub(crate) fn icon_button(
                 (
                     Color32::TRANSPARENT,
                     Color32::TRANSPARENT,
-                    p.text_muted.linear_multiply(0.45),
+                    p.text_muted,
                 )
             } else if active {
                 (p.accent_soft, p.accent, p.accent_highlight)
@@ -1165,7 +1204,7 @@ pub(crate) fn icon_button(
                 painter.rect_filled(bar, CornerRadius::same(2), p.accent_highlight);
             }
 
-            let icon_rect = rect.shrink(size * 0.25);
+            let icon_rect = rect.shrink(size * if size < 24.0 { 0.19 } else { 0.25 });
             draw_icon(painter, icon_rect, icon, fg);
         }
 
@@ -1209,7 +1248,7 @@ pub(crate) fn sidebar_nav_button(
         if ui.is_rect_visible(rect) {
             let hovered = enabled && response.hovered();
             let (fill, fg) = if !enabled {
-                (Color32::TRANSPARENT, p.text_muted.linear_multiply(0.45))
+                (Color32::TRANSPARENT, p.text_secondary)
             } else if active {
                 (p.accent_soft, p.accent_highlight)
             } else if hovered {
@@ -1240,7 +1279,7 @@ pub(crate) fn sidebar_nav_button(
             if let Some(badge_text) = badge {
                 let galley = painter.layout_no_wrap(
                     badge_text.to_owned(),
-                    FontId::new(10.5, FontFamily::Proportional),
+                    FontId::new(MIN_TEXT_SIZE, FontFamily::Proportional),
                     if active {
                         p.accent_highlight
                     } else {
@@ -1288,7 +1327,7 @@ pub(crate) fn primary_button(
 ) -> Response {
     ui.add_enabled_ui(enabled, |ui| {
         let font_id = TextStyle::Button.resolve(ui.style());
-        let text_col = if enabled { Color32::WHITE } else { p.text_muted };
+        let text_col = if enabled { p.on_accent } else { p.text_secondary };
         let galley = ui
             .painter()
             .layout_no_wrap(label.to_owned(), font_id, text_col);
@@ -1502,40 +1541,126 @@ pub(crate) fn paint_albion_backdrop(painter: &Painter, rect: Rect, mode: ThemeMo
     }
 }
 
-/// Renders a clean page title bar with a Back/Close button for full-page sidebar workspaces.
+/// Renders a full-width clickable line with a title, a detail line and an optional state word.
+pub(crate) fn list_row(
+    ui: &mut Ui,
+    p: &Palette,
+    icon: Option<Icon>,
+    title: &str,
+    detail: &str,
+    state: Option<&str>,
+    enabled: bool,
+) -> Response {
+    ui.add_enabled_ui(enabled, |ui| {
+        let height = if detail.is_empty() { 32.0 } else { 44.0 };
+        let (rect, response) =
+            ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
+        response.widget_info(|| {
+            let name = match state {
+                Some(word) => format!("{title}, {word}"),
+                None => title.to_owned(),
+            };
+            WidgetInfo::labeled(Role::Button, enabled, name)
+        });
+        if !ui.is_rect_visible(rect) {
+            return response;
+        }
+        if enabled && response.hovered() {
+            ui.painter()
+                .rect_filled(rect, CornerRadius::same(8), p.bg_card_hover);
+        }
+        let mut left = rect.left() + 8.0;
+        if let Some(icon) = icon {
+            let icon_rect =
+                Rect::from_min_size(pos2(left, rect.center().y - 8.0), Vec2::splat(16.0));
+            draw_icon(ui.painter(), icon_rect, icon, p.text_secondary);
+            left += 26.0;
+        }
+        let chevron = Rect::from_min_size(
+            pos2(rect.right() - 20.0, rect.center().y - 6.0),
+            Vec2::splat(12.0),
+        );
+        draw_icon(ui.painter(), chevron, Icon::ChevronRight, p.text_secondary);
+        let mut right = chevron.left() - 8.0;
+        if let Some(word) = state {
+            let galley = ui.painter().layout_no_wrap(
+                word.to_owned(),
+                FontId::new(13.0, FontFamily::Proportional),
+                p.text_secondary,
+            );
+            right -= galley.size().x;
+            ui.painter().galley(
+                pos2(right, rect.center().y - galley.size().y * 0.5),
+                galley,
+                p.text_secondary,
+            );
+            right -= 8.0;
+        }
+        let line = |text: &str, size: f32, color: Color32| {
+            let mut job = egui::text::LayoutJob::simple_singleline(
+                text.to_owned(),
+                FontId::new(size, FontFamily::Proportional),
+                color,
+            );
+            job.wrap = egui::text::TextWrapping::truncate_at_width((right - left).max(40.0));
+            ui.painter().layout_job(job)
+        };
+        let title = line(title, 14.0, p.text_primary);
+        if detail.is_empty() {
+            let y = rect.center().y - title.size().y * 0.5;
+            ui.painter().galley(pos2(left, y), title, p.text_primary);
+        } else {
+            ui.painter()
+                .galley(pos2(left, rect.top() + 4.0), title, p.text_primary);
+            let detail = line(detail, 12.5, p.text_secondary);
+            ui.painter()
+                .galley(pos2(left, rect.top() + 23.0), detail, p.text_secondary);
+        }
+        response
+    })
+    .inner
+}
+
+/// Renders a page title. Pages inside a section pass the section's name as `parent`, which adds
+/// a link back to it; returns `true` when that link is clicked.
 pub(crate) fn page_header(
     ui: &mut Ui,
     p: &Palette,
     title: &str,
     subtitle: &str,
-    close_label: &str,
+    parent: Option<&str>,
 ) -> bool {
-    let mut closed = false;
-    ui.horizontal(|ui| {
-        ui.label(
-            egui::RichText::new(title)
-                .size(22.0)
-                .strong()
-                .color(p.text_primary),
-        );
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.button(close_label).clicked() {
-                closed = true;
-            }
-        });
-    });
+    let mut back = false;
+    if let Some(parent) = parent {
+        let label = format!("Back to {parent}");
+        back = ui
+            .add(
+                egui::Button::new(
+                    egui::RichText::new(format!("‹ {label}"))
+                        .size(13.0)
+                        .color(p.accent_highlight),
+                )
+                .fill(Color32::TRANSPARENT)
+                .stroke(Stroke::NONE)
+                .min_size(vec2(0.0, 24.0)),
+            )
+            .clicked();
+    }
+    ui.label(
+        egui::RichText::new(title)
+            .size(20.0)
+            .strong()
+            .color(p.text_primary),
+    );
     if !subtitle.is_empty() {
-        ui.add_space(2.0);
         ui.label(
             egui::RichText::new(subtitle)
-                .size(12.5)
+                .size(13.0)
                 .color(p.text_secondary),
         );
     }
-    ui.add_space(6.0);
-    ui.separator();
     ui.add_space(8.0);
-    closed
+    back
 }
 
 fn paint_hill_ridge(
@@ -1745,38 +1870,6 @@ pub(crate) fn draw_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color3
             ];
             painter.add(Shape::closed_line(pts, s));
         }
-        Icon::ChangeFolder => {
-            let y1 = rect.top() + h * 0.32;
-            let y2 = rect.bottom() - h * 0.32;
-            painter.line_segment(
-                [
-                    pos2(rect.left() + w * 0.12, y1),
-                    pos2(rect.right() - w * 0.12, y1),
-                ],
-                s,
-            );
-            painter.line_segment(
-                [
-                    pos2(rect.right() - w * 0.32, y1 - h * 0.16),
-                    pos2(rect.right() - w * 0.12, y1),
-                ],
-                s,
-            );
-            painter.line_segment(
-                [
-                    pos2(rect.left() + w * 0.12, y2),
-                    pos2(rect.right() - w * 0.12, y2),
-                ],
-                s,
-            );
-            painter.line_segment(
-                [
-                    pos2(rect.left() + w * 0.32, y2 + h * 0.16),
-                    pos2(rect.left() + w * 0.12, y2),
-                ],
-                s,
-            );
-        }
         Icon::Refresh => {
             let r = w.min(h) * 0.38;
             let segs = 12;
@@ -1909,19 +2002,22 @@ pub(crate) fn draw_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color3
             }
         }
         Icon::Moon => {
-            let r = w.min(h) * 0.36;
-            let segs = 12;
-            for i in 0..segs {
-                let a0 = 0.5 + (i as f32 / segs as f32) * 4.5;
-                let a1 = 0.5 + ((i + 1) as f32 / segs as f32) * 4.5;
-                painter.line_segment(
-                    [
-                        pos2(c.x + a0.cos() * r, c.y + a0.sin() * r),
-                        pos2(c.x + a1.cos() * r, c.y + a1.sin() * r),
-                    ],
-                    s,
-                );
-            }
+            // A crescent: a circle with an equal circle cut from its upper right.
+            let r = w.min(h) * 0.42;
+            let (facing, half) = (-std::f32::consts::FRAC_PI_4, 1.16_f32);
+            let cut = pos2(c.x + facing.cos() * r * 0.8, c.y + facing.sin() * r * 0.8);
+            let arc = |centre: egui::Pos2, from: f32, to: f32| {
+                let points = (0..=16)
+                    .map(|i| {
+                        let a = from + (to - from) * i as f32 / 16.0;
+                        pos2(centre.x + a.cos() * r, centre.y + a.sin() * r)
+                    })
+                    .collect();
+                painter.add(egui::Shape::line(points, s));
+            };
+            arc(c, facing + half, facing - half + std::f32::consts::TAU);
+            let back = facing + std::f32::consts::PI;
+            arc(cut, back - half, back + half);
         }
         Icon::Star | Icon::StarFilled => {
             let r_outer = w.min(h) * 0.46;
@@ -1985,10 +2081,20 @@ pub(crate) fn draw_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color3
         }
         Icon::Preferences => {
             // 3 sleek slider bars
-            for (y_mul, knob_mul) in [(0.24, 0.32), (0.52, 0.68), (0.80, 0.44)] {
+            // Three bars run together in a very small icon.
+            let bars: &[(f32, f32)] = if h < 13.0 {
+                &[(0.28, 0.32), (0.74, 0.68)]
+            } else {
+                &[(0.24, 0.32), (0.52, 0.68), (0.80, 0.44)]
+            };
+            for &(y_mul, knob_mul) in bars {
                 let y = rect.top() + h * y_mul;
                 painter.line_segment([pos2(rect.left(), y), pos2(rect.right(), y)], s);
-                painter.circle_filled(pos2(rect.left() + w * knob_mul, y), 2.3, color);
+                painter.circle_filled(
+                    pos2(rect.left() + w * knob_mul, y),
+                    (w * 0.17).min(2.3),
+                    color,
+                );
             }
         }
         Icon::CompactView => {
@@ -2024,4 +2130,171 @@ fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
         (f32::from(a.b()) * inv + f32::from(b.b()) * t).round() as u8,
         (f32::from(a.a()) * inv + f32::from(b.a()) * t).round() as u8,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MODES: [ThemeMode; 2] = [ThemeMode::Dark, ThemeMode::Light];
+
+    /// Draws `fg` over an opaque `bg`. egui colours are premultiplied.
+    fn over(fg: Color32, bg: Color32) -> [f32; 3] {
+        let rest = 1.0 - f32::from(fg.a()) / 255.0;
+        let mix = |f: u8, b: u8| f32::from(f) + f32::from(b) * rest;
+        [mix(fg.r(), bg.r()), mix(fg.g(), bg.g()), mix(fg.b(), bg.b())]
+    }
+
+    fn opaque(c: [f32; 3]) -> Color32 {
+        Color32::from_rgb(c[0].round() as u8, c[1].round() as u8, c[2].round() as u8)
+    }
+
+    /// WCAG 2 relative luminance.
+    fn luminance(c: Color32) -> f32 {
+        let linear = |v: u8| {
+            let v = f32::from(v) / 255.0;
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(c.r()) + 0.7152 * linear(c.g()) + 0.0722 * linear(c.b())
+    }
+
+    fn contrast(a: Color32, b: Color32) -> f32 {
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    /// Every text/background combination the pages draw, on an opaque background.
+    fn text_pairs(p: &Palette) -> Vec<(String, Color32, Color32)> {
+        let surfaces = [
+            ("bg_deep", p.bg_deep),
+            ("bg_panel", p.bg_panel),
+            ("bg_card", p.bg_card),
+            ("bg_card_hover", p.bg_card_hover),
+            ("bg_card_selected", p.bg_card_selected),
+            ("bg_input", p.bg_input),
+            ("bg_modal", p.bg_modal),
+        ];
+        let texts = [
+            ("text_primary", p.text_primary),
+            ("text_secondary", p.text_secondary),
+            ("text_muted", p.text_muted),
+            ("accent_highlight", p.accent_highlight),
+            ("gold", p.gold),
+            ("coral", p.coral),
+            ("blue", p.blue),
+            ("purple", p.purple),
+        ];
+        let mut pairs = Vec::new();
+        for (bg_name, bg) in surfaces {
+            for (name, text) in texts {
+                pairs.push((format!("{name} on {bg_name}"), text, bg));
+            }
+            // Tinted badges and strips, which can sit on any surface.
+            for (name, text, soft) in [
+                ("accent_highlight", p.accent_highlight, p.accent_soft),
+                ("text_primary/accent", p.text_primary, p.accent_soft),
+                ("gold", p.gold, p.gold_soft),
+                ("coral", p.coral, p.coral_soft),
+                ("blue", p.blue, p.blue_soft),
+                ("purple", p.purple, p.purple_soft),
+            ] {
+                let fill = opaque(over(soft, bg));
+                pairs.push((format!("{name} on its tint over {bg_name}"), text, fill));
+            }
+        }
+        for (bg_name, bg) in [
+            ("selection", selection_fill(p)),
+            ("bg_card_hover", p.bg_card_hover),
+        ] {
+            pairs.push((format!("text_primary on {bg_name}"), p.text_primary, bg));
+        }
+        pairs.push(("on_accent on accent".to_owned(), p.on_accent, p.accent));
+        pairs.push(("on_accent on hover".to_owned(), p.on_accent, p.accent_hover));
+        pairs.push(("on_danger on danger".to_owned(), ON_DANGER, DANGER));
+        pairs
+    }
+
+    #[test]
+    fn text_contrast_is_at_least_4_5_in_every_theme_and_accent() {
+        let mut lowest = (f32::MAX, String::new());
+        for mode in MODES {
+            for accent in AccentColor::ALL {
+                let p = palette(mode, accent);
+                for (name, text, bg) in text_pairs(&p) {
+                    let ratio = contrast(text, bg);
+                    let label = format!("{mode:?} {accent:?}: {name} = {ratio:.2}");
+                    assert!(ratio >= 4.5, "{label}");
+                    if ratio < lowest.0 {
+                        lowest = (ratio, label);
+                    }
+                }
+            }
+        }
+        println!("lowest contrast: {}", lowest.1);
+    }
+
+    #[test]
+    fn switched_off_controls_stay_readable() {
+        let fade = |c: Color32, behind: Color32| {
+            opaque(over(c.gamma_multiply(DISABLED_ALPHA), behind))
+        };
+        let mut lowest = (f32::MAX, String::new());
+        for mode in MODES {
+            for accent in AccentColor::ALL {
+                let p = palette(mode, accent);
+                for behind in [p.bg_deep, p.bg_panel, p.bg_card, p.bg_modal] {
+                    for (name, text, fill) in [
+                        ("text_primary", p.text_primary, p.bg_card),
+                        ("text_secondary", p.text_secondary, p.bg_card),
+                        ("icon", p.text_muted, behind),
+                    ] {
+                        let bg = fade(fill, behind);
+                        let ratio = contrast(fade(text, bg), bg);
+                        let label = format!("{mode:?} {accent:?}: disabled {name} = {ratio:.2}");
+                        // Icons carry a text label for screen readers and need 3:1.
+                        let needed = if name == "icon" { 3.0 } else { 4.5 };
+                        assert!(ratio >= needed, "{label}");
+                        if name != "icon" && ratio < lowest.0 {
+                            lowest = (ratio, label);
+                        }
+                    }
+                }
+            }
+        }
+        println!("lowest disabled contrast: {}", lowest.1);
+    }
+
+    /// Text sizes written in the source. The UI tests also check what is really drawn.
+    #[test]
+    fn no_source_file_asks_for_text_below_the_minimum() {
+        fn check(dir: &std::path::Path) {
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    check(&path);
+                    continue;
+                }
+                if path.extension().is_none_or(|ext| ext != "rs") {
+                    continue;
+                }
+                let source = std::fs::read_to_string(&path).unwrap();
+                for marker in [".size(", "FontId::new(", "FontId::proportional(", "FontId::monospace("] {
+                    for (at, _) in source.match_indices(marker) {
+                        let digits: String = source[at + marker.len()..]
+                            .chars()
+                            .take_while(|c| c.is_ascii_digit() || *c == '.')
+                            .collect();
+                        if let Ok(size) = digits.parse::<f32>() {
+                            assert!(size >= MIN_TEXT_SIZE, "{}: {marker}{size}", path.display());
+                        }
+                    }
+                }
+            }
+        }
+        check(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
+    }
 }

@@ -1,131 +1,9 @@
-//! The Mods page: health strip, filters and the mod list.
+//! The Mods page: filters and the mod list.
 
+use super::header::menu;
 use super::*;
 
 impl ModsApp {
-    pub(super) fn render_health_strip(
-        &mut self,
-        ui: &mut Ui,
-        p: &Palette,
-        enabled_count: usize,
-        total_count: usize,
-    ) -> bool {
-        let conflict_count = self.conflict_report.all_conflicts.len();
-        let dep_issue_mods = self.mod_disabled_deps.len();
-        let (mount_text, mount_col) = if self.vanilla_unmounted {
-            ("Unmounted", p.gold)
-        } else if self
-            .game_dir
-            .as_deref()
-            .is_some_and(launcher::is_vanilla_bypassed)
-        {
-            ("Vanilla bypass", p.gold)
-        } else if matches!(self.game_update_status, GameUpdateStatus::GameUpdated { .. }) {
-            ("Game updated", p.gold)
-        } else if self.in_sample_mode {
-            ("Sample mode", p.gold)
-        } else {
-            ("Modded ready", p.accent_highlight)
-        };
-
-        let mut fix_all_deps = false;
-        let bar_resp = theme::card_frame(p, false, 12)
-            .inner_margin(Margin::symmetric(14, 9))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.columns(4, |cols| {
-                    render_metric_cell(
-                        &mut cols[0],
-                        p,
-                        "Active mods",
-                        &format!("{enabled_count} / {total_count}"),
-                        p.accent_highlight,
-                        false,
-                        false,
-                    );
-
-                    let conf_val = if conflict_count == 0 {
-                        "None".to_owned()
-                    } else {
-                        format!("{conflict_count} active")
-                    };
-                    let conf_col = if conflict_count == 0 {
-                        p.accent_highlight
-                    } else {
-                        p.gold
-                    };
-                    let conf_resp = render_metric_cell(
-                        &mut cols[1],
-                        p,
-                        "File conflicts",
-                        &conf_val,
-                        conf_col,
-                        self.conflicts_only,
-                        conflict_count > 0,
-                    );
-                    if conflict_count > 0
-                        && conf_resp
-                            .on_hover_text("Click to filter only conflicting mods")
-                            .clicked()
-                    {
-                        self.conflicts_only = !self.conflicts_only;
-                    }
-
-                    let dep_val = if dep_issue_mods == 0 {
-                        "All satisfied".to_owned()
-                    } else {
-                        format!("{dep_issue_mods} need deps")
-                    };
-                    let dep_col = if dep_issue_mods == 0 {
-                        p.accent_highlight
-                    } else {
-                        p.gold
-                    };
-                    let dep_resp = render_metric_cell(
-                        &mut cols[2],
-                        p,
-                        "Dependencies",
-                        &dep_val,
-                        dep_col,
-                        false,
-                        dep_issue_mods > 0,
-                    );
-                    if dep_issue_mods > 0
-                        && dep_resp
-                            .on_hover_text("Click to enable all disabled required dependencies")
-                            .clicked()
-                    {
-                        fix_all_deps = true;
-                    }
-
-                    render_metric_cell(
-                        &mut cols[3],
-                        p,
-                        "Mount state",
-                        mount_text,
-                        mount_col,
-                        false,
-                        false,
-                    );
-                });
-            })
-            .response;
-
-        // Subtle vertical hairlines separating the 4 metrics inside the unified bar
-        let r = bar_resp.rect;
-        let col_w = r.width() * 0.25;
-        for i in 1..4 {
-            let x = r.left() + col_w * (i as f32);
-            ui.painter().line_segment(
-                [pos2(x, r.top() + 10.0), pos2(x, r.bottom() - 10.0)],
-                Stroke::new(1.0, p.border_subtle),
-            );
-        }
-
-        ui.add_space(9.0);
-        fix_all_deps
-    }
-
     pub(super) fn render_mod_list_pane(
         &mut self,
         ui: &mut Ui,
@@ -145,338 +23,99 @@ impl ModsApp {
         let mut reset_order_clicked = false;
         let mut auto_sort_clicked = false;
         let mut bulk_action: Option<bool> = None;
-        let mut fix_all_deps = false;
         let mut toggle_density_clicked = false;
 
         if total_count > 0 {
-            if ui.available_width() >= 420.0 {
-                fix_all_deps = self.render_health_strip(ui, p, enabled_count, total_count);
-            }
-
-            // Row 1: macOS Segmented Filter + Pill Search Bar + Clean Utility Controls
             ui.horizontal_wrapped(|ui| {
-                egui::Frame::new()
-                    .fill(p.bg_input)
-                    .stroke(Stroke::NONE)
-                    .corner_radius(CornerRadius::same(9))
-                    .inner_margin(Margin::same(3))
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.x = 2.0;
-                        ui.spacing_mut().button_padding = vec2(7.0, 3.5);
-                        ui.horizontal(|ui| {
-                            for (filter, label) in [
-                                (ModListFilter::All, format!("All ({total_count})")),
-                                (ModListFilter::Enabled, format!("Enabled ({enabled_count})")),
-                                (
-                                    ModListFilter::Disabled,
-                                    format!("Disabled ({disabled_count})"),
-                                ),
-                            ] {
-                                let active = self.mod_filter == filter;
-                                let btn = egui::Button::new(
-                                    RichText::new(label).size(12.0).strong().color(if active {
-                                        p.text_primary
-                                    } else {
-                                        p.text_secondary
-                                    }),
-                                )
-                                .fill(if active {
-                                    if p.is_dark {
-                                        p.bg_card_hover
-                                    } else {
-                                        p.bg_card
-                                    }
-                                } else {
-                                    Color32::TRANSPARENT
-                                })
-                                .stroke(if active {
-                                    Stroke::new(1.0, p.border_subtle)
-                                } else {
-                                    Stroke::NONE
-                                })
-                                .corner_radius(CornerRadius::same(7));
-                                if ui.add(btn).clicked() {
-                                    self.mod_filter = filter;
-                                }
-                            }
-                        });
-                    });
+                for (filter, label) in [
+                    (ModListFilter::All, format!("All ({total_count})")),
+                    (ModListFilter::Enabled, format!("On ({enabled_count})")),
+                    (ModListFilter::Disabled, format!("Off ({disabled_count})")),
+                ] {
+                    if ui.selectable_label(self.mod_filter == filter, label).clicked() {
+                        self.mod_filter = filter;
+                    }
+                }
 
-                // Sleek Pill Search Box
-                let search_w = if ui.available_width() < 260.0 {
-                    68.0
-                } else {
-                    92.0
-                };
-                egui::Frame::new()
-                    .fill(p.bg_input)
-                    .stroke(Stroke::NONE)
-                    .corner_radius(CornerRadius::same(16))
-                    .inner_margin(Margin::symmetric(9, 4))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 5.0;
-                            let (ic_r, _) =
-                                ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
-                            theme::draw_icon(ui.painter(), ic_r, Icon::Search, p.text_muted);
-                            let search_resp = ui.add(
-                                egui::TextEdit::singleline(&mut self.search_query)
-                                    .frame(egui::Frame::NONE)
-                                    .desired_width(search_w)
-                                    .hint_text("Search…"),
-                            );
-                            if self.search_focus_pending {
-                                search_resp.request_focus();
-                                self.search_focus_pending = false;
-                            }
-                        });
-                    });
-                if !self.search_query.is_empty() && ui.small_button("Clear").clicked() {
+                let search = ui.add(
+                    egui::TextEdit::singleline(&mut self.search_query)
+                        .desired_width(150.0)
+                        .hint_text("Search mods"),
+                );
+                search.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Search mods")
+                });
+                if self.search_focus_pending {
+                    search.request_focus();
+                    self.search_focus_pending = false;
+                }
+                if !self.search_query.is_empty() && ui.button("Clear").clicked() {
                     self.search_query.clear();
                 }
 
-                if ui
-                    .add(
-                        egui::Button::new(
-                            RichText::new("Categories")
-                                .size(12.0)
-                                .strong()
-                                .color(if self.categories_bar_open {
-                                    p.accent_highlight
-                                } else {
-                                    p.text_secondary
-                                }),
-                        )
-                        .fill(if self.categories_bar_open {
-                            p.accent_soft
-                        } else {
-                            p.bg_input
-                        })
-                        .stroke(Stroke::NONE)
-                        .corner_radius(CornerRadius::same(8)),
-                    )
-                    .clicked()
-                {
-                    self.categories_bar_open = !self.categories_bar_open;
-                }
-                if ui
-                    .add(
-                        egui::Button::new(
-                            RichText::new("Bulk")
-                                .size(12.0)
-                                .strong()
-                                .color(if self.bulk_select_mode {
-                                    p.accent_highlight
-                                } else {
-                                    p.text_secondary
-                                }),
-                        )
-                        .fill(if self.bulk_select_mode {
-                            p.accent_soft
-                        } else {
-                            p.bg_input
-                        })
-                        .stroke(Stroke::NONE)
-                        .corner_radius(CornerRadius::same(8)),
-                    )
-                    .on_hover_text("Toggle bulk multi-select checkboxes")
-                    .clicked()
-                {
-                    self.bulk_select_mode = !self.bulk_select_mode;
-                    if !self.bulk_select_mode {
-                        self.bulk_selected.clear();
-                    }
-                }
+                menu(ui, "View ▾", "View", false, p, |ui| {
+                    self.render_view_menu(ui, p, &mods_snapshot, fav_count, &mut toggle_density_clicked);
+                });
 
-                let (dens_icon, dens_label, dens_tip) = match self.view_density {
-                    ViewDensity::Comfortable => (
-                        Icon::CompactView,
-                        "Compact view",
-                        "Switch to dense single-line MO2/Gale rows",
-                    ),
-                    ViewDensity::Compact => (
-                        Icon::CardView,
-                        "Comfortable view",
-                        "Switch back to rich 2-row cards",
-                    ),
-                };
-                if theme::icon_button(ui, p, dens_icon, 24.0, dens_label, dens_tip, false, false, true)
-                    .clicked()
+                let has_ooo = !self.out_of_order_mods.is_empty();
+                if !game_running && total_count > 1 && (has_ooo || self.explicit_load_order.is_some())
                 {
-                    toggle_density_clicked = true;
-                }
-
-                if !wide_layout
-                    && ui
-                        .add(
-                            egui::Button::new(
-                                RichText::new("Inspector")
-                                    .size(12.0)
-                                    .strong()
-                                    .color(if self.compact_inspector_open {
-                                        p.accent_highlight
-                                    } else {
-                                        p.text_secondary
-                                    }),
+                    menu(ui, "Load order ▾", "Load order", false, p, |ui| {
+                        if ui
+                            .button("Fix load order")
+                            .on_hover_text("Puts every mod after the mods it needs")
+                            .clicked()
+                        {
+                            auto_sort_clicked = true;
+                            ui.close();
+                        }
+                        if ui
+                            .add_enabled(
+                                self.explicit_load_order.is_some(),
+                                egui::Button::new("Reset order"),
                             )
-                            .fill(if self.compact_inspector_open {
-                                p.accent_soft
-                            } else {
-                                p.bg_input
-                            })
-                            .stroke(Stroke::NONE)
-                            .corner_radius(CornerRadius::same(8)),
-                        )
-                        .clicked()
-                {
-                    self.compact_inspector_open = !self.compact_inspector_open;
+                            .on_hover_text("Go back to the automatic order")
+                            .clicked()
+                        {
+                            reset_order_clicked = true;
+                            ui.close();
+                        }
+                    });
                 }
-            });
 
-            // Row 2: Format chips, Favorites chip, Sort menu, Auto-sort & Reset order
-            let mut format_counts: BTreeMap<ModFormatTag, usize> = BTreeMap::new();
-            for m in &mods_snapshot {
-                if let Some(tags) = self.mod_formats.get(&m.mod_id) {
-                    for &t in tags {
-                        *format_counts.entry(t).or_insert(0) += 1;
-                    }
-                }
-            }
-            let show_format_chips = format_counts.len() >= 2 || self.format_filter.is_some();
-            let has_ooo = !self.out_of_order_mods.is_empty();
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 5.0;
-                if show_format_chips {
-                    let all_active = self.format_filter.is_none();
+                // Filters chosen in the menu stay visible, so a short list is never a mystery.
+                if let Some(tag) = self.format_filter {
                     if ui
-                        .add(
-                            egui::Button::new(
-                                RichText::new("All types")
-                                    .size(11.5)
-                                    .strong()
-                                    .color(if all_active {
-                                        p.accent_highlight
-                                    } else {
-                                        p.text_secondary
-                                    }),
-                            )
-                            .fill(if all_active {
-                                p.accent_soft
-                            } else {
-                                p.bg_input
-                            })
-                            .stroke(Stroke::NONE)
-                            .corner_radius(CornerRadius::same(12)),
-                        )
+                        .button(format!("Only {} ×", tag.label()))
+                        .on_hover_text("Show all types")
                         .clicked()
                     {
                         self.format_filter = None;
                     }
-                    for (tag, count) in format_counts {
-                        let active = self.format_filter == Some(tag);
-                        let (fg, bg) = format_tag_colors(p, tag);
-                        if ui
-                            .add(
-                                egui::Button::new(
-                                    RichText::new(format!("{} ({count})", tag.label()))
-                                        .size(11.5)
-                                        .strong()
-                                        .color(if active { fg } else { p.text_secondary }),
-                                )
-                                .fill(if active { bg } else { p.bg_input })
-                                .stroke(Stroke::NONE)
-                                .corner_radius(CornerRadius::same(12)),
-                            )
-                            .clicked()
-                        {
-                            self.format_filter = if active { None } else { Some(tag) };
-                        }
-                    }
                 }
-
-                if fav_count > 0 || self.favorites_only {
-                    let fav_btn = egui::Button::new(
-                        RichText::new(format!("Favorites ({fav_count})"))
-                            .size(11.5)
-                            .strong()
-                            .color(if self.favorites_only {
-                                p.gold
-                            } else {
-                                p.text_secondary
-                            }),
-                    )
-                    .fill(if self.favorites_only {
-                        p.gold_soft
-                    } else {
-                        p.bg_input
-                    })
-                    .stroke(Stroke::NONE)
-                    .corner_radius(CornerRadius::same(12));
-                    if ui.add(fav_btn).clicked() {
-                        self.favorites_only = !self.favorites_only;
-                    }
+                if self.favorites_only
+                    && ui
+                        .button("Only favourites ×")
+                        .on_hover_text("Show all mods")
+                        .clicked()
+                {
+                    self.favorites_only = false;
                 }
-
-                if self.conflicts_only && ui.small_button("Clear conflicts filter").clicked() {
+                if self.conflicts_only
+                    && ui
+                        .button("Only file conflicts ×")
+                        .on_hover_text("Show all mods")
+                        .clicked()
+                {
                     self.conflicts_only = false;
                 }
-
-                // Compact Sort menu (never takes extra label space)
-                ui.menu_button(
-                    RichText::new(format!("Sort: {} ▾", self.sort_mode.label()))
-                        .size(11.5)
-                        .color(p.text_secondary),
-                    |ui| {
-                        for mode in [
-                            ModSortMode::LoadOrder,
-                            ModSortMode::NameAsc,
-                            ModSortMode::ConflictsDesc,
-                            ModSortMode::SizeDesc,
-                            ModSortMode::RecentDesc,
-                        ] {
-                            if ui
-                                .selectable_label(self.sort_mode == mode, mode.label())
-                                .clicked()
-                            {
-                                self.sort_mode = mode;
-                                ui.close();
-                            }
-                        }
-                    },
-                );
-
-                if !game_running && total_count > 1 && (has_ooo || self.explicit_load_order.is_some())
-                {
-                    let sort_btn = egui::Button::new(
-                        RichText::new("Auto-sort")
-                            .size(11.5)
-                            .strong()
-                            .color(if has_ooo { p.gold } else { p.text_secondary }),
-                    )
-                    .fill(if has_ooo {
-                        p.gold_soft
-                    } else {
-                        Color32::TRANSPARENT
-                    })
-                    .stroke(Stroke::new(
-                        1.0,
-                        if has_ooo { p.gold } else { p.border_subtle },
-                    ))
-                    .corner_radius(CornerRadius::same(10));
-                    if ui
-                        .add(sort_btn)
-                        .on_hover_text(
-                            "Topologically sort load order so every dependency loads before its dependents",
-                        )
+                if self.sort_mode != ModSortMode::LoadOrder
+                    && ui
+                        .button(format!("Sorted: {} ×", self.sort_mode.label()))
+                        .on_hover_text("Show in load order")
                         .clicked()
-                    {
-                        auto_sort_clicked = true;
-                    }
-                }
-
-                if self.explicit_load_order.is_some() && ui.small_button("Reset order").clicked() {
-                    reset_order_clicked = true;
+                {
+                    self.sort_mode = ModSortMode::LoadOrder;
                 }
             });
 
@@ -518,7 +157,7 @@ impl ModsApp {
                                 let active = self.new_category_color == key;
                                 if ui
                                     .add(
-                                        egui::Button::new(RichText::new("●").size(11.0).color(fg))
+                                        egui::Button::new(RichText::new("●").size(12.0).color(fg))
                                             .fill(if active { bg } else { Color32::TRANSPARENT })
                                             .stroke(Stroke::new(
                                                 1.0,
@@ -583,7 +222,7 @@ impl ModsApp {
                             if ui
                                 .add_enabled(
                                     !self.bulk_selected.is_empty(),
-                                    egui::Button::new("Enable selected"),
+                                    egui::Button::new("Switch on selected"),
                                 )
                                 .clicked()
                             {
@@ -592,7 +231,7 @@ impl ModsApp {
                             if ui
                                 .add_enabled(
                                     !self.bulk_selected.is_empty(),
-                                    egui::Button::new("Disable selected"),
+                                    egui::Button::new("Switch off selected"),
                                 )
                                 .clicked()
                             {
@@ -607,9 +246,6 @@ impl ModsApp {
         if toggle_density_clicked {
             self.toggle_density();
         }
-        if fix_all_deps {
-            self.fix_all_disabled_deps();
-        }
         if auto_sort_clicked {
             self.auto_sort_load_order();
         }
@@ -621,7 +257,7 @@ impl ModsApp {
                 } else {
                     self.push_toast(
                         false,
-                        "Cleared fablex_load_order.json — using automatic dependency order."
+                        "Load order reset. Mods now load in the automatic order."
                             .to_owned(),
                         Some(UndoEntry::LoadOrder {
                             previous_order: prev,
@@ -638,100 +274,14 @@ impl ModsApp {
         }
 
         if mods_snapshot.is_empty() {
-            let proxy_ready = self.in_sample_mode
-                || self
-                    .game_dir
-                    .as_deref()
-                    .is_some_and(|g| g.join("version.dll").is_file());
-            let mut pick_first_mod = false;
-            let mut open_creator = false;
-            ui.add_space(16.0);
-            theme::card_frame(p, false, 14)
-                .inner_margin(Margin::same(22))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width().min(540.0));
-                    ui.label(
-                        RichText::new("Get Started with Fable Mod Manager")
-                            .size(18.0)
-                            .strong()
-                            .color(p.text_primary),
-                    );
-                    ui.add_space(4.0);
-                    ui.label(
-                        RichText::new(
-                            "Your FableExtMods workspace is ready — complete these quick steps to start playing modded.",
-                        )
-                        .size(12.5)
-                        .color(p.text_secondary),
-                    );
-                    ui.add_space(12.0);
-                    for (done, title, detail) in [
-                        (
-                            true,
-                            "1. FableExtMods/ layout initialized",
-                            "Config, loadouts, runtime, and staging directories are ready.",
-                        ),
-                        (
-                            proxy_ready,
-                            "2. FableExt proxy (version.dll)",
-                            if proxy_ready {
-                                "Detected next to Fable.exe — ready to load mods."
-                            } else {
-                                "Place FableExt's version.dll next to Fable.exe before launching Modded."
-                            },
-                        ),
-                        (
-                            false,
-                            "3. Install your first mod",
-                            "Drag and drop a .zip archive anywhere on this window, pick one below, or scaffold a starter mod.",
-                        ),
-                    ] {
-                        ui.horizontal_wrapped(|ui| {
-                            theme::badge_pill(
-                                ui,
-                                if done { "✓ Done" } else { "Next" },
-                                if done { p.accent_highlight } else { p.gold },
-                                if done { p.accent_soft } else { p.gold_soft },
-                            );
-                            ui.vertical(|ui| {
-                                ui.label(RichText::new(title).strong().color(p.text_primary));
-                                ui.label(RichText::new(detail).size(12.0).color(p.text_muted));
-                            });
-                        });
-                        ui.add_space(6.0);
-                    }
-                    ui.add_space(8.0);
-                    ui.horizontal_wrapped(|ui| {
-                        if ui
-                            .add_enabled(
-                                !game_running,
-                                egui::Button::new(
-                                    RichText::new("Install first mod archive…")
-                                        .strong()
-                                        .color(Color32::WHITE),
-                                )
-                                .fill(p.accent)
-                                .stroke(Stroke::NONE)
-                                .corner_radius(CornerRadius::same(8)),
-                            )
-                            .clicked()
-                        {
-                            pick_first_mod = true;
-                        }
-                        if ui.button("Open Mod Creator Wizard").clicked() {
-                            open_creator = true;
-                        }
-                    });
-                });
-            if pick_first_mod {
-                if let Some(path) = self.platform.pick_mod_archive() {
-                    self.queue_install_path(path);
-                }
-            }
-            if open_creator {
-                self.tools.tab = ToolsTab::ModCreator;
-                self.navigate_to_page(ActivePage::Tools);
-            }
+            theme::page_header(
+                ui,
+                p,
+                "No mods yet",
+                "Add a zip file or a folder. You can also drop one anywhere on this window.",
+                None,
+            );
+            self.add_mod_menu(ui, p, "Add your first mod", !game_running);
             self.last_visible_mod_ids.clear();
             return;
         }
@@ -913,7 +463,7 @@ impl ModsApp {
                                                         .map(|(_, m)| m.mod_id.clone())
                                                         .collect();
                                                     if ui
-                                                        .small_button("Disable all")
+                                                        .small_button("All off")
                                                         .on_hover_text(format!(
                                                             "Switch OFF all mods in '{}'",
                                                             sep.title
@@ -927,7 +477,7 @@ impl ModsApp {
                                                         ));
                                                     }
                                                     if ui
-                                                        .small_button("Enable all")
+                                                        .small_button("All on")
                                                         .on_hover_text(format!(
                                                             "Switch ON all mods in '{}'",
                                                             sep.title
@@ -1092,7 +642,7 @@ impl ModsApp {
                     Ok(enabled) => {
                         self.push_toast(
                             false,
-                            format!("Enabled required dependencies: {}.", enabled.join(", ")),
+                            format!("Switched on: {}.", enabled.join(", ")),
                             None,
                         );
                         self.refresh_all();
@@ -1115,6 +665,152 @@ impl ModsApp {
         }
         if let Some(req) = remove_request {
             self.pending_remove = Some(req);
+        }
+    }
+
+    /// The most important problem of a mod, as one button that leads to the fix.
+    fn render_row_problem(
+        &self,
+        ui: &mut Ui,
+        p: &Palette,
+        entry: &ModListEntry,
+        select_request: &mut Option<(String, Option<InspectorTab>)>,
+        enable_deps_mod: &mut Option<String>,
+    ) {
+        let chip = |ui: &mut Ui, text: String, fg: Color32, bg: Color32| {
+            ui.add(
+                egui::Button::new(RichText::new(text).size(12.0).color(fg))
+                    .fill(bg)
+                    .stroke(Stroke::NONE),
+            )
+            .clicked()
+        };
+        let id = &entry.mod_id;
+        let missing = self.mod_disabled_deps.get(id).map_or(0, Vec::len);
+        let overridden = self
+            .conflict_report
+            .per_mod
+            .get(id)
+            .map_or(0, |c| c.overridden_by_mods.len());
+        let overview = Some((id.clone(), Some(InspectorTab::Overview)));
+        match entry.state {
+            ModLoadState::NotLoaded { .. } => {
+                if chip(ui, "Cannot load".to_owned(), p.coral, p.coral_soft) {
+                    *select_request = overview;
+                }
+            }
+            ModLoadState::OmittedFromLoadOrder => {
+                if chip(ui, "Not in load order".to_owned(), p.gold, p.gold_soft) {
+                    *select_request = overview;
+                }
+            }
+            _ if entry.player_off => {}
+            _ if missing > 0 => {
+                if chip(ui, format!("Turn on {missing} needed"), p.gold, p.gold_soft) {
+                    *enable_deps_mod = Some(id.clone());
+                }
+            }
+            _ if self.out_of_order_mods.contains_key(id) => {
+                if chip(ui, "Wrong order".to_owned(), p.gold, p.gold_soft) {
+                    *select_request = overview;
+                }
+            }
+            _ if overridden > 0 => {
+                if chip(ui, format!("Overridden by {overridden}"), p.gold, p.gold_soft) {
+                    *select_request = Some((id.clone(), Some(InspectorTab::Conflicts)));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// What is listed, in which order and how: the choices most people rarely change.
+    fn render_view_menu(
+        &mut self,
+        ui: &mut Ui,
+        p: &Palette,
+        mods: &[ModListEntry],
+        fav_count: usize,
+        toggle_density: &mut bool,
+    ) {
+        let heading = |ui: &mut Ui, text: &str| {
+            ui.label(RichText::new(text).size(12.0).color(p.text_muted));
+        };
+        let mut format_counts: BTreeMap<ModFormatTag, usize> = BTreeMap::new();
+        for tags in mods.iter().filter_map(|m| self.mod_formats.get(&m.mod_id)) {
+            for &tag in tags {
+                *format_counts.entry(tag).or_insert(0) += 1;
+            }
+        }
+        heading(ui, "Show only");
+        for (tag, count) in format_counts {
+            let active = self.format_filter == Some(tag);
+            if ui
+                .selectable_label(active, format!("{} ({count})", tag.label()))
+                .clicked()
+            {
+                self.format_filter = (!active).then_some(tag);
+                ui.close();
+            }
+        }
+        if ui
+            .selectable_label(self.favorites_only, format!("Favourites ({fav_count})"))
+            .clicked()
+        {
+            self.favorites_only = !self.favorites_only;
+            ui.close();
+        }
+        if ui
+            .selectable_label(self.conflicts_only, "With file conflicts")
+            .clicked()
+        {
+            self.conflicts_only = !self.conflicts_only;
+            ui.close();
+        }
+        ui.separator();
+        heading(ui, "Sort by");
+        for mode in [
+            ModSortMode::LoadOrder,
+            ModSortMode::NameAsc,
+            ModSortMode::ConflictsDesc,
+            ModSortMode::SizeDesc,
+            ModSortMode::RecentDesc,
+        ] {
+            if ui
+                .selectable_label(self.sort_mode == mode, mode.label())
+                .clicked()
+            {
+                self.sort_mode = mode;
+                ui.close();
+            }
+        }
+        ui.separator();
+        if ui
+            .button(match self.view_density {
+                ViewDensity::Comfortable => "Compact view",
+                ViewDensity::Compact => "Comfortable view",
+            })
+            .clicked()
+        {
+            *toggle_density = true;
+            ui.close();
+        }
+        if ui
+            .selectable_label(self.categories_bar_open, "Edit categories")
+            .clicked()
+        {
+            self.categories_bar_open = !self.categories_bar_open;
+            ui.close();
+        }
+        if ui
+            .selectable_label(self.bulk_select_mode, "Select several mods")
+            .clicked()
+        {
+            self.bulk_select_mode = !self.bulk_select_mode;
+            if !self.bulk_select_mode {
+                self.bulk_selected.clear();
+            }
+            ui.close();
         }
     }
 
@@ -1177,17 +873,29 @@ impl ModsApp {
             }
         });
 
+        let row_facts = RowFacts {
+            can_reorder,
+            is_first: order_idx == 0,
+            is_last: order_idx + 1 >= total_count,
+            is_fav,
+            is_configurable,
+            game_running,
+        };
+        let mut menu_action: Option<RowAction> = None;
+
+        // The same actions sit behind the row's "…" button and a right-click.
         let (zone_resp, dropped_idx) = ui.dnd_drop_zone::<usize, ()>(frame, |ui| {
             ui.set_width(ui.available_width());
 
             // Row 1: Priority + Mod Emblem Avatar + Pill Toggle + Title + Quiet Version | Whisper-Quiet Actions
             ui.horizontal(|ui| {
+                ui.set_min_height(30.0);
                 if can_reorder {
                     let drag_id = ui.scope_id().with(("drag_mod", &entry.mod_id));
                     ui.dnd_drag_source(drag_id, order_idx, |ui| {
                         ui.label(
                             RichText::new(format!("#{}", order_idx + 1))
-                                .size(11.0)
+                                .size(12.0)
                                 .monospace()
                                 .color(p.text_muted),
                         );
@@ -1195,7 +903,7 @@ impl ModsApp {
                 } else {
                     ui.label(
                         RichText::new(format!("#{}", order_idx + 1))
-                            .size(11.0)
+                            .size(12.0)
                             .monospace()
                             .color(p.text_muted),
                     );
@@ -1203,8 +911,7 @@ impl ModsApp {
 
                 if self.bulk_select_mode {
                     let mut checked = self.bulk_selected.contains(&entry.mod_id);
-                    if ui
-                        .checkbox(&mut checked, format!("Select {}", entry.mod_id))
+                    if theme::checkbox(ui, p, &mut checked, format!("Select {}", entry.mod_id))
                         .changed()
                     {
                         if checked {
@@ -1215,17 +922,17 @@ impl ModsApp {
                     }
                 }
 
-                // Crisp Visual Mod Emblem Avatar
-                let emblem_sz = if compact { 20.0 } else { 28.0 };
-                let (emblem_rect, _) =
-                    ui.allocate_exact_size(vec2(emblem_sz, emblem_sz), Sense::hover());
-                theme::draw_mod_emblem(
-                    ui.painter(),
-                    emblem_rect,
-                    p,
-                    primary_tag,
-                    !entry.player_off,
-                );
+                if !compact {
+                    let (emblem_rect, _) =
+                        ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
+                    theme::draw_mod_emblem(
+                        ui.painter(),
+                        emblem_rect,
+                        p,
+                        primary_tag,
+                        !entry.player_off,
+                    );
+                }
 
                 let mut enabled = !entry.player_off;
                 let switch_label = format!("{} ({})", entry.name, entry.mod_id);
@@ -1238,16 +945,45 @@ impl ModsApp {
                 } else {
                     p.text_primary
                 };
+                let title = egui::Label::new(
+                    RichText::new(&entry.name)
+                        .size(14.0)
+                        .strong()
+                        .color(title_col),
+                )
+                .truncate()
+                .sense(Sense::click());
+                if compact {
+                    // The right side is placed first, so a long name is shortened instead of
+                    // pushing the buttons out of view.
+                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                        menu(ui, "…", &format!("More for {}", entry.mod_id), false, p, |ui| {
+                            menu_action = row_menu(ui, p, entry, &row_facts).or(menu_action);
+                        });
+                        self.render_row_problem(ui, p, entry, select_request, enable_deps_mod);
+                        if is_fav {
+                            let (star, response) =
+                                ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+                            theme::draw_icon(ui.painter(), star, Icon::StarFilled, p.gold);
+                            response.on_hover_text("Favourite");
+                        }
+                        if entry.trust_level != ModTrustLevel::Sandboxed {
+                            render_trust_badge(ui, p, entry.trust_level);
+                        }
+                        ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
+                            if ui.add(title).on_hover_text(&entry.name).clicked() {
+                                *select_request = Some((entry.mod_id.clone(), None));
+                            }
+                        });
+                    });
+                    return;
+                }
                 if ui
-                    .add(
-                        egui::Label::new(
-                            RichText::new(&entry.name)
-                                .size(if compact { 13.0 } else { 14.5 })
-                                .strong()
-                                .color(title_col),
-                        )
-                        .sense(Sense::click()),
-                    )
+                    .scope(|ui| {
+                        ui.set_max_width((ui.available_width() - 210.0).max(80.0));
+                        ui.add(title).on_hover_text(&entry.name)
+                    })
+                    .inner
                     .clicked()
                 {
                     *select_request = Some((entry.mod_id.clone(), None));
@@ -1256,59 +992,14 @@ impl ModsApp {
                 if !entry.version.is_empty() {
                     ui.label(
                         RichText::new(format!("v{}", entry.version))
-                            .size(11.5)
+                            .size(12.0)
                             .color(p.text_muted),
                     );
                 }
 
-                if !compact {
-                    // On cards, surface trust badges ONLY when elevated (Native / Game memory) to stay calm.
-                    // Full trust level (including Sandboxed) is always displayed in the Inspector.
-                    if entry.trust_level != ModTrustLevel::Sandboxed {
-                        render_trust_badge(ui, p, entry.trust_level);
-                    }
-                } else {
-                    // Compact single-line inline pills (Config + conflict indicator)
-                    if is_configurable
-                        && ui
-                            .add(
-                                egui::Button::new(
-                                    RichText::new("Config")
-                                        .size(10.5)
-                                        .strong()
-                                        .color(p.accent_highlight),
-                                )
-                                .fill(p.accent_soft)
-                                .stroke(Stroke::NONE)
-                                .corner_radius(CornerRadius::same(10)),
-                            )
-                            .clicked()
-                    {
-                        *select_request =
-                            Some((entry.mod_id.clone(), Some(InspectorTab::Settings)));
-                    }
-                    if let Some(conf) = self.conflict_report.per_mod.get(&entry.mod_id) {
-                        if !conf.overridden_by_mods.is_empty()
-                            && ui
-                                .add(
-                                    egui::Button::new(
-                                        RichText::new(format!(
-                                            "Overridden by {}",
-                                            conf.overridden_by_mods.len()
-                                        ))
-                                        .size(10.5)
-                                        .color(p.gold),
-                                    )
-                                    .fill(p.gold_soft)
-                                    .stroke(Stroke::NONE)
-                                    .corner_radius(CornerRadius::same(10)),
-                                )
-                                .clicked()
-                        {
-                            *select_request =
-                                Some((entry.mod_id.clone(), Some(InspectorTab::Conflicts)));
-                        }
-                    }
+                // Every mod shows its access level in the details. Rows only flag the elevated ones.
+                if entry.trust_level != ModTrustLevel::Sandboxed {
+                    render_trust_badge(ui, p, entry.trust_level);
                 }
 
                 // Whisper-quiet right-aligned icon cluster (fades in smoothly on hover or selection)
@@ -1442,7 +1133,7 @@ impl ModsApp {
                         if !author.trim().is_empty() {
                             ui.label(
                                 RichText::new(format!("by {author}"))
-                                    .size(11.5)
+                                    .size(12.0)
                                     .color(p.text_muted),
                             );
                         }
@@ -1454,7 +1145,7 @@ impl ModsApp {
                             if ui
                                 .add(
                                     egui::Button::new(
-                                        RichText::new(tag.label()).size(11.0).strong().color(fg),
+                                        RichText::new(tag.label()).size(12.0).strong().color(fg),
                                     )
                                     .fill(bg)
                                     .stroke(Stroke::NONE)
@@ -1485,7 +1176,7 @@ impl ModsApp {
                     if let Some(note) = self.mod_layout.notes.get(&entry.mod_id) {
                         let badge = ui.add(
                             egui::Button::new(
-                                RichText::new("Note").size(11.0).color(p.text_secondary),
+                                RichText::new("Note").size(12.0).color(p.text_secondary),
                             )
                             .fill(p.bg_input)
                             .stroke(Stroke::NONE)
@@ -1506,7 +1197,7 @@ impl ModsApp {
                                             "Overrides {}",
                                             conf.overrides_mods.len()
                                         ))
-                                        .size(11.0)
+                                        .size(12.0)
                                         .strong()
                                         .color(p.accent_highlight),
                                     )
@@ -1527,7 +1218,7 @@ impl ModsApp {
                                             "Overridden by {}",
                                             conf.overridden_by_mods.len()
                                         ))
-                                        .size(11.0)
+                                        .size(12.0)
                                         .strong()
                                         .color(p.gold),
                                     )
@@ -1549,13 +1240,13 @@ impl ModsApp {
                                     .add(
                                         egui::Button::new(
                                             RichText::new(format!(
-                                                "Enable deps for {} ({})",
+                                                "Switch on mods that {} needs ({})",
                                                 entry.mod_id,
                                                 disabled_deps.len()
                                             ))
-                                            .size(11.0)
+                                            .size(12.0)
                                             .strong()
-                                            .color(Color32::WHITE),
+                                            .color(p.on_accent),
                                         )
                                         .fill(p.accent)
                                         .stroke(Stroke::NONE)
@@ -1576,7 +1267,7 @@ impl ModsApp {
                         if bytes > 0 {
                             ui.label(
                                 RichText::new(format_bytes(bytes))
-                                    .size(11.0)
+                                    .size(12.0)
                                     .color(p.text_muted),
                             );
                         }
@@ -1588,81 +1279,20 @@ impl ModsApp {
         // Right-click Context Menu (MO2 / BG3MM / Modrinth staple!)
         let card_rect = zone_resp.response.rect;
         zone_resp.response.context_menu(|ui| {
-            ui.label(RichText::new(&entry.name).strong().color(p.text_primary));
-            ui.separator();
-            let toggle_txt = if entry.player_off {
-                "Enable mod"
-            } else {
-                "Disable mod"
-            };
-            if ui.button(toggle_txt).clicked() {
-                *toggle_action = Some((entry.mod_id.clone(), entry.player_off));
-                ui.close();
-            }
-            if can_reorder {
-                ui.separator();
-                if ui.add_enabled(order_idx > 0, egui::Button::new("Move to Top")).clicked() {
-                    *move_edge_request = Some((entry.mod_id.clone(), true));
-                    ui.close();
-                }
-                if ui.add_enabled(order_idx > 0, egui::Button::new("Move Up")).clicked() {
-                    *move_request = Some((entry.mod_id.clone(), -1));
-                    ui.close();
-                }
-                if ui
-                    .add_enabled(order_idx + 1 < total_count, egui::Button::new("Move Down"))
-                    .clicked()
-                {
-                    *move_request = Some((entry.mod_id.clone(), 1));
-                    ui.close();
-                }
-                if ui
-                    .add_enabled(order_idx + 1 < total_count, egui::Button::new("Move to Bottom"))
-                    .clicked()
-                {
-                    *move_edge_request = Some((entry.mod_id.clone(), false));
-                    ui.close();
-                }
-            }
-            ui.separator();
-            if ui
-                .button(if is_fav {
-                    "Unpin favorite"
-                } else {
-                    "Pin favorite"
-                })
-                .clicked()
-            {
-                *favorite_toggle = Some(entry.mod_id.clone());
-                ui.close();
-            }
-            if is_configurable && ui.button("Open mod settings").clicked() {
-                *select_request = Some((entry.mod_id.clone(), Some(InspectorTab::Settings)));
-                ui.close();
-            }
-            if ui.button("Inspect conflicts").clicked() {
-                *select_request = Some((entry.mod_id.clone(), Some(InspectorTab::Conflicts)));
-                ui.close();
-            }
-            if ui.button("Open mod folder").clicked() {
-                *open_mod_folder_path = Some(entry.path.clone());
-                ui.close();
-            }
-            if ui.button("Copy mod ID").clicked() {
-                *copy_mod_id_req = Some(entry.mod_id.clone());
-                ui.close();
-            }
-            if !game_running && entry.managed_by_installer {
-                ui.separator();
-                if ui
-                    .button(RichText::new("Remove to Recycle Bin").color(p.coral))
-                    .clicked()
-                {
-                    *remove_request = Some((entry.mod_id.clone(), entry.name.clone()));
-                    ui.close();
-                }
-            }
+            menu_action = row_menu(ui, p, entry, &row_facts).or(menu_action);
         });
+        let id = || entry.mod_id.clone();
+        match menu_action {
+            Some(RowAction::Inspect(tab)) => *select_request = Some((id(), tab)),
+            Some(RowAction::Toggle) => *toggle_action = Some((id(), entry.player_off)),
+            Some(RowAction::Move(delta)) => *move_request = Some((id(), delta)),
+            Some(RowAction::MoveToEdge(top)) => *move_edge_request = Some((id(), top)),
+            Some(RowAction::Favorite) => *favorite_toggle = Some(id()),
+            Some(RowAction::OpenFolder) => *open_mod_folder_path = Some(entry.path.clone()),
+            Some(RowAction::CopyId) => *copy_mod_id_req = Some(id()),
+            Some(RowAction::Remove) => *remove_request = Some((id(), entry.name.clone())),
+            None => {}
+        }
 
         // Paint subtle hover lift border + crisp 3px left status stripe on the card
         let hovered = ui.rect_contains_pointer(card_rect);
@@ -1705,43 +1335,83 @@ impl ModsApp {
     }
 }
 
-pub(super) fn render_metric_cell(
-    ui: &mut Ui,
-    p: &Palette,
-    label: &str,
-    value: &str,
-    value_col: Color32,
-    highlighted: bool,
-    interactive: bool,
-) -> egui::Response {
-    let resp = egui::Frame::new()
-        .fill(if highlighted {
-            p.gold_soft
-        } else {
-            Color32::TRANSPARENT
-        })
-        .stroke(Stroke::NONE)
-        .corner_radius(CornerRadius::same(8))
-        .inner_margin(Margin::symmetric(8, 3))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label(
-                RichText::new(label)
-                    .size(10.5)
-                    .color(p.text_muted),
-            );
-            ui.add_space(1.0);
-            ui.label(RichText::new(value).size(14.0).strong().color(value_col));
-        })
-        .response;
-    if interactive && ui.rect_contains_pointer(resp.rect) {
-        ui.painter().rect_filled(
-            resp.rect,
-            CornerRadius::same(8),
-            p.bg_card_hover.linear_multiply(0.55),
-        );
+/// An action from a row's menu.
+#[derive(Clone, Copy)]
+enum RowAction {
+    Inspect(Option<InspectorTab>),
+    Toggle,
+    Move(isize),
+    MoveToEdge(bool),
+    Favorite,
+    OpenFolder,
+    CopyId,
+    Remove,
+}
+
+/// What a row's menu needs to know to enable its entries.
+struct RowFacts {
+    can_reorder: bool,
+    is_first: bool,
+    is_last: bool,
+    is_fav: bool,
+    is_configurable: bool,
+    game_running: bool,
+}
+
+/// Contents of the "…" button and the right-click menu of a mod.
+fn row_menu(ui: &mut Ui, p: &Palette, entry: &ModListEntry, row: &RowFacts) -> Option<RowAction> {
+    let mut picked = None;
+    let mut item = |ui: &mut Ui, enabled: bool, text: &str, action: RowAction| {
+        if ui.add_enabled(enabled, egui::Button::new(text)).clicked() {
+            picked = Some(action);
+            ui.close();
+        }
+    };
+    item(ui, true, "Show details", RowAction::Inspect(None));
+    if row.is_configurable {
+        let settings = RowAction::Inspect(Some(InspectorTab::Settings));
+        item(ui, true, "Open mod settings", settings);
     }
-    resp.interact(Sense::click())
+    let conflicts = RowAction::Inspect(Some(InspectorTab::Conflicts));
+    item(ui, true, "Show file conflicts", conflicts);
+    let switch = if entry.player_off {
+        "Switch on"
+    } else {
+        "Switch off"
+    };
+    item(ui, true, switch, RowAction::Toggle);
+    let favorite = if row.is_fav {
+        "Remove from favourites"
+    } else {
+        "Add to favourites"
+    };
+    item(ui, true, favorite, RowAction::Favorite);
+    if row.can_reorder {
+        ui.separator();
+        item(ui, !row.is_first, "Move up", RowAction::Move(-1));
+        item(ui, !row.is_last, "Move down", RowAction::Move(1));
+        item(ui, !row.is_first, "Move to top", RowAction::MoveToEdge(true));
+        item(ui, !row.is_last, "Move to bottom", RowAction::MoveToEdge(false));
+    }
+    ui.separator();
+    item(ui, true, "Open mod folder", RowAction::OpenFolder);
+    item(ui, true, "Copy mod ID", RowAction::CopyId);
+    let removable = !row.game_running && entry.managed_by_installer;
+    let remove = ui
+        .add_enabled(
+            removable,
+            egui::Button::new(RichText::new("Move to Recycle Bin").color(p.coral)),
+        )
+        .on_disabled_hover_text(if row.game_running {
+            "Close the game before removing mods."
+        } else {
+            "This mod was not installed here. Remove it where you installed it."
+        });
+    if remove.clicked() {
+        picked = Some(RowAction::Remove);
+        ui.close();
+    }
+    picked
 }
 
 pub(super) fn format_tag_colors(p: &Palette, tag: ModFormatTag) -> (Color32, Color32) {

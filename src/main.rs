@@ -152,7 +152,10 @@ fn main() -> eframe::Result {
                 app.set_view_density(prefs.load_density());
                 app.set_accent_color(prefs.load_accent());
                 app.set_ui_scale(prefs.load_scale());
-                app.set_auto_check_updates(prefs.load_auto_update_check());
+                // Without a saved answer the app asks first and contacts nobody.
+                if let Some(enabled) = prefs.load_auto_update_check() {
+                    app.set_auto_check_updates(enabled);
+                }
                 let prefs_for_theme = prefs.clone();
                 app.set_on_theme_changed(move |mode| {
                     let _ = prefs_for_theme.save_theme(mode);

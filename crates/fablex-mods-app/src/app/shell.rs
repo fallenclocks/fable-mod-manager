@@ -1,17 +1,18 @@
 //! One frame of the window: input, panels, the active page and dialogs.
 
 use super::*;
-use crate::mod_insights::ReadinessCheck;
+
+/// How long a message about a finished action stays on screen.
+const TOAST_LIFETIME: Duration = Duration::from_secs(12);
 
 /// Facts about the game and window worked out once per frame and shared by the panels.
-pub(super) struct FrameFacts {
+pub(crate) struct FrameFacts {
     pub(super) game_running: bool,
     pub(super) has_ready_mods: bool,
-    pub(super) has_exe: bool,
     pub(super) can_launch_vanilla: bool,
     pub(super) can_launch_modded: bool,
     pub(super) viewport_w: f32,
-    pub(super) readiness_checks: Vec<ReadinessCheck>,
+    pub(crate) attention: Vec<AttentionItem>,
 }
 
 impl ModsApp {
@@ -48,6 +49,11 @@ impl ModsApp {
             } else if self.ipc_server.is_some() {
                 ctx.request_repaint_after(Duration::from_millis(500));
             }
+        }
+
+        // Escape closes the dialog on top, or the mod details that fill a small window.
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !self.close_top_dialog() {
+            self.compact_inspector_open = false;
         }
 
         // Global shortcuts: Ctrl+K (Command Palette), Ctrl+F (Search), Ctrl+Z (Undo)
@@ -89,6 +95,7 @@ impl ModsApp {
             && self.has_ready_mods_dir()
             && !self.any_modal_open()
             && !wants_kb
+            && ctx.memory(|m| m.focused().is_none())
         {
             let (alt_up, alt_down, up, down, space, delete) = ctx.input(|i| {
                 (
@@ -160,13 +167,13 @@ impl ModsApp {
             if self.is_game_running() {
                 self.push_toast(
                     true,
-                    "Close the game before installing dropped archives or folders.".to_owned(),
+                    "Close the game before adding mods.".to_owned(),
                     None,
                 );
             } else if !self.has_ready_mods_dir() {
                 self.push_toast(
                     true,
-                    "Set up FableExtMods first before installing dropped mods.".to_owned(),
+                    "Finish the setup steps on Home before adding mods.".to_owned(),
                     None,
                 );
             } else {
@@ -177,6 +184,12 @@ impl ModsApp {
                     self.advance_install_queue();
                 }
             }
+        }
+
+        // Good news leaves by itself. Problems stay until they are dismissed.
+        if self.auto_refresh_enabled {
+            self.toasts
+                .retain(|t| t.is_error || t.shown_at.elapsed() < TOAST_LIFETIME);
         }
 
         let game_running = self.is_game_running();
@@ -213,15 +226,26 @@ impl ModsApp {
         let frame = FrameFacts {
             game_running,
             has_ready_mods,
-            has_exe,
             can_launch_vanilla,
             can_launch_modded,
             viewport_w,
-            readiness_checks,
+            attention: self.attention_items(game_running, &readiness_checks),
         };
 
         self.render_header(ui, p, &frame);
-        self.render_status_bar(ui, p, &frame);
+        self.render_update_question(ui, p);
+        self.render_attention_line(ui, p, &frame);
+
+        // The latest message has its own bar, so it never covers a control.
+        let dialog_open = self.any_modal_open();
+        match theme::paint_toast_bar(ui, &p, &self.toasts, !dialog_open) {
+            ToastAction::None => {}
+            ToastAction::Dismiss(id) => self.toasts.retain(|t| t.id != id),
+            ToastAction::Undo(id) => {
+                self.toasts.retain(|t| t.id != id);
+                self.execute_undo();
+            }
+        }
         self.render_sidebar(ui, p, &frame);
 
         // 4. Master-Detail Right Inspector Panel (shown only on ActivePage::Mods)
@@ -231,7 +255,7 @@ impl ModsApp {
             && has_ready_mods
             && has_any_mods
             && self.selected_mod_id.is_some()
-            && (wide_layout || self.compact_inspector_open);
+            && wide_layout;
 
         if show_inspector {
             let inspector_frame = egui::Frame::new()
@@ -257,18 +281,6 @@ impl ModsApp {
             theme::paint_drop_overlay(&ctx, &p, hovered_count);
         }
 
-        // Floating Bottom-Right Toast Stack (zero layout shift + inline Undo!)
-        if !self.any_modal_open() {
-            match theme::paint_toast_stack(&ctx, &p, &self.toasts) {
-                ToastAction::None => {}
-                ToastAction::Dismiss(id) => self.toasts.retain(|t| t.id != id),
-                ToastAction::Undo(id) => {
-                    self.toasts.retain(|t| t.id != id);
-                    self.execute_undo();
-                }
-            }
-        }
-
         // Paint smooth scrim ONLY when a focused confirmation / overlay modal is active
         if self.any_modal_open() {
             theme::paint_modal_scrim(&ctx, &p);
@@ -283,5 +295,6 @@ impl ModsApp {
         self.render_diff_viewer_modal(&ctx, &p);
         self.render_file_preview_modal(&ctx, &p);
         self.render_shortcuts_overlay_modal(&ctx, &p);
+        theme::paint_focus_ring(&ctx, &p);
     }
 }
