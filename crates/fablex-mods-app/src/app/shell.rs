@@ -306,6 +306,7 @@ impl ModsApp {
         self.render_disable_guard_modal(&ctx, &p);
         self.render_launch_options_modal(&ctx, &p);
         self.render_vanilla_restore_confirm_modal(&ctx, &p);
+        self.render_clear_history_modal(&ctx);
         self.render_command_palette_modal(&ctx, &p);
         self.render_diff_viewer_modal(&ctx, &p);
         self.render_file_preview_modal(&ctx, &p);

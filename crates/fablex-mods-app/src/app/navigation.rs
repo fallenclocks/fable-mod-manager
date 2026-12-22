@@ -164,6 +164,8 @@ impl ModsApp {
             self.command_palette_open = false;
         } else if self.confirm_vanilla_restore_open {
             self.confirm_vanilla_restore_open = false;
+        } else if self.tools.confirm_clear_history {
+            self.tools.confirm_clear_history = false;
         } else if self.launch_options_open {
             self.launch_options_open = false;
         } else if self.pending_disable_guard.is_some() {

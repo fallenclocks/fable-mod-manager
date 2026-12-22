@@ -374,13 +374,53 @@ impl ModsApp {
             }
         }
         if do_clear {
-            if let Err(err) = history::clear_history(mods_dir) {
-                self.push_toast(true, err, None);
-            } else {
+            self.tools.confirm_clear_history = true;
+        }
+    }
+
+    pub(crate) fn render_clear_history_modal(&mut self, ctx: &egui::Context) {
+        if !self.tools.confirm_clear_history {
+            return;
+        }
+        let mut answer = None;
+        egui::Window::new("Clear the change history?")
+            .collapsible(false)
+            .resizable(false)
+            .default_width(380.0)
+            .order(egui::Order::Foreground)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                theme::dialog_body(ui, |ui| {
+                    ui.label(
+                        "You can no longer go back to the setups in it. Your mods and settings stay as they are.\nThis cannot be undone.",
+                    );
+                });
+                theme::dialog_footer(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        let clear = RichText::new("Delete the history").strong().color(theme::ON_DANGER);
+                        if ui.add(egui::Button::new(clear).fill(theme::DANGER)).clicked() {
+                            answer = Some(true);
+                        }
+                        if ui.button("Cancel").clicked() {
+                            answer = Some(false);
+                        }
+                    });
+                });
+            });
+        let Some(clear) = answer else {
+            return;
+        };
+        self.tools.confirm_clear_history = false;
+        let Some(mods_dir) = self.mods_dir.clone().filter(|_| clear) else {
+            return;
+        };
+        match history::clear_history(&mods_dir) {
+            Ok(()) => {
                 self.library_edited();
                 self.history_entries.clear();
-                self.push_toast(false, "Cleared local change history.".to_owned(), None);
+                self.push_toast(false, "Change history deleted.".to_owned(), None);
             }
+            Err(err) => self.push_toast(true, err, None),
         }
     }
 

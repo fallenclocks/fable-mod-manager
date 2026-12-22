@@ -108,6 +108,8 @@ pub(crate) struct ToolsModalState {
     pub(crate) scanned_downloads: Vec<ScannedArchive>,
     // Security & Integrity Auditor
     pub(crate) security_audits: Vec<ModSecurityAudit>,
+    /// Asks before the change history is deleted.
+    pub(crate) confirm_clear_history: bool,
     pub(crate) integrity_report: Option<IntegrityReport>,
     // Mod Creator Wizard
     pub(crate) creator_mod_id: String,
@@ -139,6 +141,7 @@ impl Default for ToolsModalState {
             downloads_scan_path: String::new(),
             scanned_downloads: Vec::new(),
             security_audits: Vec::new(),
+            confirm_clear_history: false,
             integrity_report: None,
             creator_mod_id: String::new(),
             creator_name: String::new(),

@@ -269,6 +269,28 @@ fn a_dragged_mod_lands_where_the_line_shows() {
 }
 
 #[test]
+fn clearing_the_history_asks_first() {
+    let mut w = window(&["alpha"], ViewDensity::Compact, [1280.0, 800.0]);
+    w.h.state_mut().request_mod_toggle("alpha".to_owned(), false);
+    w.h.state_mut().tools.tab = ToolsTab::History;
+    w.h.state_mut().navigate_to_page(ActivePage::Tools);
+    w.h.run();
+    let clear = w.rect("Clear history").center();
+    let saved = |w: &Window| history::load_history(w.app().mods_dir().unwrap()).len();
+    w.click(clear, LEFT);
+    w.click(w.rect("Cancel").center(), LEFT);
+    assert_eq!((w.app().history_entries.len(), saved(&w)), (1, 1));
+    w.click(clear, LEFT);
+    w.h.key_press(egui::Key::Escape);
+    w.h.run();
+    assert!(!w.app().any_modal_open());
+    assert_eq!((w.app().history_entries.len(), saved(&w)), (1, 1));
+    w.click(clear, LEFT);
+    w.click(w.rect("Delete the history").center(), LEFT);
+    assert_eq!((w.app().history_entries.len(), saved(&w)), (0, 0));
+}
+
+#[test]
 fn a_row_is_one_stop_for_the_tab_key_and_opens_with_enter() {
     let mut w = window(&["alpha", "bravo"], ViewDensity::Compact, [1280.0, 800.0]);
     let name = w.h.get_all_by_label("bravo").next().unwrap();

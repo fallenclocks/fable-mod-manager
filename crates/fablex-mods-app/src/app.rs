@@ -1528,6 +1528,7 @@ impl ModsApp {
             || self.pending_disable_guard.is_some()
             || self.launch_options_open
             || self.confirm_vanilla_restore_open
+            || self.tools.confirm_clear_history
             || self.command_palette_open
             || self.active_diff_view.is_some()
             || self.active_file_preview.is_some()
