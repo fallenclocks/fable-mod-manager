@@ -382,6 +382,24 @@ fn each_mod_opens_at_the_top_of_its_details() {
 }
 
 #[test]
+fn searching_moves_nothing_beside_the_search_field() {
+    let mut w = window(&["alpha", "bravo"], ViewDensity::Compact, [1280.0, 800.0]);
+    let search = w.h.get_by_role_and_label(egui::Role::TextInput, "Search mods").rect();
+    let view = w.rect("View");
+    w.click(search.center(), LEFT);
+    w.h.event(Event::Text("bra".to_owned()));
+    w.h.run();
+    assert_eq!(w.app().last_visible_mod_ids, ["bravo"]);
+    assert_eq!(w.rect("View"), view);
+    let clear = w.rect("Clear");
+    assert!(search.expand(1.0).contains_rect(clear), "{clear:?} in {search:?}");
+    assert!(clear.width() >= 27.9 && clear.height() >= 27.9, "{clear:?}");
+    w.click(pos2(clear.right() - 2.0, clear.center().y), LEFT);
+    assert!(w.app().search_query.is_empty());
+    assert_eq!(w.rect("View"), view);
+}
+
+#[test]
 fn an_open_window_keeps_clicks_from_the_page_behind() {
     let mut w = window(&["alpha", "bravo"], ViewDensity::Compact, [1280.0, 800.0]);
     let row = w.card("bravo");

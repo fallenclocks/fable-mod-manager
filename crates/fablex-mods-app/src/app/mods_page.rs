@@ -40,6 +40,8 @@ impl ModsApp {
                 let search = ui.add(
                     egui::TextEdit::singleline(&mut self.search_query)
                         .desired_width(150.0)
+                        // Room for the button that clears it, so nothing beside it ever moves.
+                        .margin(Margin { left: 8, right: 28, top: 4, bottom: 4 })
                         .hint_text("Search mods"),
                 );
                 search.widget_info(|| {
@@ -49,8 +51,24 @@ impl ModsApp {
                     search.request_focus();
                     self.search_focus_pending = false;
                 }
-                if !self.search_query.is_empty() && ui.button("Clear").clicked() {
-                    self.search_query.clear();
+                if !self.search_query.is_empty() {
+                    let field = search.rect;
+                    let at = Rect::from_min_max(
+                        pos2(field.right() - 28.0, field.top()),
+                        field.right_bottom(),
+                    );
+                    let cross = egui::Button::new(RichText::new("×").size(15.0).color(p.text_secondary))
+                        .fill(Color32::TRANSPARENT)
+                        .stroke(Stroke::NONE);
+                    let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(at));
+                    inside.spacing_mut().button_padding = egui::Vec2::ZERO;
+                    let clear = inside.add_sized(at.size(), cross);
+                    clear.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, "Clear")
+                    });
+                    if clear.on_hover_text("Clear the search").clicked() {
+                        self.search_query.clear();
+                    }
                 }
 
                 menu(ui, "View ▾", "View", false, p, |ui| {
