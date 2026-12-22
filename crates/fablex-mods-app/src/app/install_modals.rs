@@ -1,6 +1,7 @@
 //! Install preview and remove confirmation dialogs.
 
 use fablex_install::InstallError;
+use fablex_scene::Diagnostic;
 
 use super::*;
 
@@ -49,7 +50,7 @@ impl ModsApp {
                             ));
                             ui.label(format!("Installs to: {}", id.target_file.display()));
                         }
-                        PlannedPayload::Mods { mods, check_report } => {
+                        PlannedPayload::Mods { mods, check_report, existing_problems } => {
                             for (idx, item) in mods.iter().enumerate() {
                                 let ver_line = match (&item.existing_version, item.already_installed) {
                                     (Some(old), _) => {
@@ -137,26 +138,29 @@ impl ModsApp {
                             ui.separator();
                             let errs = check_report.summary.errors;
                             let warns = check_report.summary.warnings;
+                            let (old_errs, old_warns) = count_problems(existing_problems);
                             if errs == 0 && warns == 0 {
                                 ui.colored_label(
                                     p.accent_highlight,
-                                    "No problems found.",
+                                    if old_errs + old_warns == 0 {
+                                        "No problems found."
+                                    } else {
+                                        "No new problems found."
+                                    },
                                 );
                             } else {
                                 ui.colored_label(
                                     p.gold,
                                     format!("{errs} problem(s), {warns} warning(s):"),
                                 );
-                                for d in check_report
-                                    .diagnostics
-                                    .iter()
-                                    .filter(|d| d.severity != Severity::Info)
-                                    .take(8)
-                                {
-                                    let code = d.code.as_str();
-                                    let title = codes::lookup(code).map_or("", |h| h.title);
-                                    ui.label(format!("• {title}: {} ({code})", d.what));
-                                }
+                                list_problems(ui, &check_report.diagnostics);
+                            }
+                            if old_errs + old_warns > 0 {
+                                egui::CollapsingHeader::new(format!(
+                                    "Already in your library: {old_errs} problem(s), {old_warns} warning(s)"
+                                ))
+                                .id_salt(("existing_problems", plan.source_path()))
+                                .show(ui, |ui| list_problems(ui, existing_problems));
                             }
                         }
                     }
@@ -345,9 +349,29 @@ fn describe_install(
     }
 }
 
+/// Number of errors and of warnings.
+fn count_problems(diagnostics: &[Diagnostic]) -> (usize, usize) {
+    let count = |severity| diagnostics.iter().filter(|d| d.severity == severity).count();
+    (count(Severity::Error), count(Severity::Warning))
+}
+
+fn list_problems(ui: &mut Ui, diagnostics: &[Diagnostic]) {
+    const SHOWN: usize = 8;
+    let problems = || diagnostics.iter().filter(|d| d.severity != Severity::Info);
+    for d in problems().take(SHOWN) {
+        let code = d.code.as_str();
+        let title = codes::lookup(code).map_or("", |h| h.title);
+        ui.label(format!("• {title}: {} ({code})", d.what));
+    }
+    let more = problems().count().saturating_sub(SHOWN);
+    if more > 0 {
+        ui.label(format!("and {more} more"));
+    }
+}
+
 /// What the player must have seen before installing, however long the details are.
 fn render_install_warnings(ui: &mut Ui, p: &Palette, payload: &PlannedPayload) {
-    let PlannedPayload::Mods { mods, check_report } = payload else {
+    let PlannedPayload::Mods { mods, check_report, .. } = payload else {
         return;
     };
     let native = mods.iter().filter(|m| m.has_native_files).count();

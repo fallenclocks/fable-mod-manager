@@ -598,6 +598,45 @@ fn an_applied_loadout_is_undone_with_its_switches_order_and_settings() {
     }
 }
 
+/// Writes a mod folder that is not installed yet.
+fn new_mod(w: &Window, id: &str, needs: &str) -> std::path::PathBuf {
+    let dir = w._game.path().join("downloads").join(id);
+    std::fs::create_dir_all(&dir).unwrap();
+    let needs = if needs.is_empty() { String::new() } else { format!(r#""{needs}": "*""#) };
+    let manifest = format!(
+        r#"{{"schema_version": 1, "mod_id": "{id}", "name": "{id}", "version": "1.0.0", "dependencies": {{{needs}}}}}"#
+    );
+    std::fs::write(dir.join("manifest.json"), manifest).unwrap();
+    dir
+}
+
+#[test]
+fn the_install_window_folds_problems_the_library_already_has() {
+    let mut w = window(&["alpha"], ViewDensity::Compact, [1280.0, 800.0]);
+    let broken = new_mod(&w, "broken", "missing_old");
+    std::fs::rename(broken, w._game.path().join("FableExtMods/broken")).unwrap();
+    let old = "Already in your library: 1 problem(s), 0 warning(s)";
+
+    let fine = new_mod(&w, "fine", "");
+    w.h.state_mut().queue_install_path(fine);
+    w.h.run();
+    assert!(w.h.query_by_label("No new problems found.").is_some());
+    assert!(w.h.query_by_label_contains("missing_old").is_none());
+    assert!(w.h.query_by_label_contains("The check found").is_none());
+    w.click(w.rect(old).center(), LEFT);
+    assert!(w.h.query_by_label_contains("missing_old").is_some());
+    w.click(w.rect("Cancel").center(), LEFT);
+
+    let needy = new_mod(&w, "needy", "missing_new");
+    w.h.state_mut().queue_install_path(needy);
+    w.h.run();
+    assert!(w.h.query_by_label("1 problem(s), 0 warning(s):").is_some());
+    assert!(w.h.query_by_label_contains("missing_new").is_some());
+    assert!(w.h.query_by_label_contains("missing_old").is_none());
+    assert!(w.h.query_by_label("The check found 1 problem(s). They are listed above.").is_some());
+    assert!(w.h.query_by_label(old).is_some());
+}
+
 #[test]
 fn a_menu_shows_all_its_entries_when_the_window_has_room() {
     let mut w = window(&["alpha", "bravo"], ViewDensity::Compact, [1280.0, 800.0]);

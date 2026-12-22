@@ -27,7 +27,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use fablex_addrlib::{IdTable, ID_TABLE_FILE};
 use fablex_scene::{
-    check_mods_dir, discover_mods_dir_with_options, CheckReport, LoadOrderFile,
+    check_mods_dir, discover_mods_dir_with_options, CheckReport, Diagnostic, LoadOrderFile,
     LoadOrderSolver, ManifestParseOptions, ModCandidate, ModManifest, ModTrustLevel,
     SceneCheckOptions, Severity, SolveOptions,
 };
@@ -173,8 +173,11 @@ pub enum PlannedPayload {
     Mods {
         /// Mods to be installed/updated.
         mods: Vec<PlannedModInstall>,
-        /// Full scene check report simulating the staged mod(s) alongside currently installed mods.
+        /// Scene check of the staged mod(s) alongside the installed ones. Has only the problems
+        /// that this install brings, or that concern one of its mods.
         check_report: CheckReport,
+        /// Problems the library has with or without this install.
+        existing_problems: Vec<Diagnostic>,
     },
     /// A validated standalone address-library ID table (`FableExtMods/_bin/fablex-ids.json`).
     IdTable(PlannedIdTableInstall),
@@ -389,7 +392,7 @@ pub fn prepare_install(
                 });
             }
 
-            let check_report = preview_scene_check(mods_dir, &planned);
+            let (check_report, existing_problems) = preview_scene_check(mods_dir, &planned);
 
             Ok(InstallPlan {
                 mods_dir: mods_dir.to_path_buf(),
@@ -398,6 +401,7 @@ pub fn prepare_install(
                 payload: PlannedPayload::Mods {
                     mods: planned,
                     check_report,
+                    existing_problems,
                 },
             })
         }
@@ -406,7 +410,25 @@ pub fn prepare_install(
 
 /// Runs `fablex-scene`'s full check over currently installed mods combined with the staged
 /// mod(s) so conflicts, missing dependencies, and version mismatches are shown before commit.
-fn preview_scene_check(mods_dir: &Path, planned: &[PlannedModInstall]) -> CheckReport {
+/// Problems that are there without the staged mod(s) too are returned apart.
+fn preview_scene_check(
+    mods_dir: &Path,
+    planned: &[PlannedModInstall],
+) -> (CheckReport, Vec<Diagnostic>) {
+    let (_, before) = solve_with(mods_dir, &[]);
+    let (load_order, after) = solve_with(mods_dir, planned);
+    let (existing, new) = after.into_iter().partition(|d| {
+        let concerns_staged = planned.iter().any(|m| d.mods.contains(&m.manifest.mod_id));
+        !concerns_staged
+            && before.iter().any(|b| {
+                (&b.code, b.severity, &b.what, &b.mods) == (&d.code, d.severity, &d.what, &d.mods)
+            })
+    });
+    (CheckReport::from_parts(load_order, new, false), existing)
+}
+
+/// Load order and diagnostics of the library once `planned` is in it.
+fn solve_with(mods_dir: &Path, planned: &[PlannedModInstall]) -> (Vec<String>, Vec<Diagnostic>) {
     let parse_opts = ManifestParseOptions::runtime();
     let mut discovered = discover_mods_dir_with_options(mods_dir, &parse_opts).unwrap_or_default();
 
@@ -440,7 +462,7 @@ fn preview_scene_check(mods_dir: &Path, planned: &[PlannedModInstall]) -> CheckR
             ..SolveOptions::default()
         },
     );
-    CheckReport::from_parts(solved.load_order_ids, solved.diagnostics, false)
+    (solved.load_order_ids, solved.diagnostics)
 }
 
 /// Commits a previously staged [`InstallPlan`] into `FableExtMods/`.
