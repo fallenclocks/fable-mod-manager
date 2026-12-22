@@ -177,6 +177,68 @@ fn setup_check_shows_progress_and_ignores_repeat_clicks() {
 }
 
 #[test]
+fn file_check_runs_in_the_background_and_belongs_to_the_shown_file() {
+    let tmp = TempDir::new().unwrap();
+    let (first, _) = two_games(&tmp);
+    let mut app = app(Some(&first), &[]);
+    let (gate, pass) = Gate::new();
+    app.file_check.hash = Arc::new(move |path, stop| {
+        pass();
+        crate::updater::sha256_file_hex_until(path, stop)
+    });
+    let paths = [tmp.path().join("one.zip"), tmp.path().join("two.zip")];
+    for path in &paths {
+        std::fs::write(path, path.to_string_lossy().as_bytes()).unwrap();
+    }
+    let sums = paths.each_ref().map(|p| crate::updater::sha256_file_hex(p).unwrap());
+    app.updater.package_path = paths[0].display().to_string();
+    app.updater.expected_sha256 = format!(" {} ", sums[0].to_uppercase());
+    app.active_page = ActivePage::Updates;
+    let mut h = window(app);
+    let ctx = h.ctx.clone();
+    h.get_by_label("Advanced").click();
+    h.run_steps(8);
+
+    click(&mut h, "Check file");
+    gate.wait_until_working();
+    h.get_by_label("Checking the file…");
+    assert!(is_disabled(&h, "Check file") && is_disabled(&h, "Replace file"));
+    for _ in 0..3 {
+        h.state_mut().request_file_check(&ctx);
+        h.step();
+    }
+    gate.release();
+    draw_until(&mut h, |app| !app.is_checking_file());
+    h.get_by_label("The file matches the checksum.");
+    assert_eq!(gate.visits(), 1, "read once, whatever was clicked");
+
+    // Another file is chosen while the first is read: its result must not be shown for it.
+    click(&mut h, "Check file");
+    gate.wait_until_working();
+    assert!(h.state().updater.verification.is_none());
+    h.state_mut().updater.package_path = paths[1].display().to_string();
+    h.step();
+    assert!(!h.state().is_checking_file());
+    gate.release();
+    click(&mut h, "Check file");
+    gate.wait_until_working();
+    gate.release();
+    draw_until(&mut h, |app| !app.is_checking_file());
+    let result = h.state().updater.verification.clone().unwrap();
+    assert_eq!((result.verified, result.actual_hex), (false, sums[1].clone()));
+    h.get_by_label("The file does not match. Do not use it.");
+
+    // A file that cannot be read is reported, and the check can be repeated.
+    std::fs::remove_file(&paths[1]).unwrap();
+    click(&mut h, "Check file");
+    gate.wait_until_working();
+    gate.release();
+    draw_until(&mut h, |app| !app.is_checking_file());
+    h.get_by_label_contains("Could not check the file:");
+    assert!(!is_disabled(&h, "Check file"));
+}
+
+#[test]
 fn setup_check_from_before_an_edit_is_run_again() {
     let tmp = TempDir::new().unwrap();
     let (first, _) = two_games(&tmp);

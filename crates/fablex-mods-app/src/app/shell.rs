@@ -49,6 +49,7 @@ impl ModsApp {
         self.collect_folder_opening();
         self.collect_game_search();
         self.collect_setup_check();
+        self.collect_file_check();
         self.collect_library_jobs();
         self.collect_background_scan();
 

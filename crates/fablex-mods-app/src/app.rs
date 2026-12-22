@@ -67,6 +67,7 @@ mod action_benchmark;
 mod attention;
 mod background;
 mod fableext_dialog;
+mod file_check;
 mod game_search;
 #[cfg(test)]
 mod game_search_tests;
@@ -272,6 +273,7 @@ pub struct ModsApp {
     game_search: GameSearch,
     folder_opening: open_folder::FolderOpening,
     setup_check: setup_check::SetupCheck,
+    file_check: file_check::FileCheck,
     jobs: library_jobs::LibraryJobs,
     pub(crate) report: Option<ModListReport>,
     pub(crate) id_table_status: String,
@@ -440,6 +442,7 @@ impl ModsApp {
             game_search,
             folder_opening: open_folder::FolderOpening::default(),
             setup_check: setup_check::SetupCheck::default(),
+            file_check: file_check::FileCheck::default(),
             jobs: library_jobs::LibraryJobs::default(),
             report: None,
             id_table_status: "Checking...".to_owned(),

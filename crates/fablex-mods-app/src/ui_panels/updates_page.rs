@@ -34,6 +34,7 @@ impl ModsApp {
         let mut pick_manifest = false;
         let mut do_load_manifest = false;
         let mut do_verify = false;
+        let checking_file = self.is_checking_file();
         let mut do_apply = false;
 
         ScrollArea::vertical()
@@ -322,7 +323,8 @@ impl ModsApp {
                             )
                             .labelled_by(lbl.id);
                             if ui
-                                .add(
+                                .add_enabled(
+                                    !checking_file,
                                     egui::Button::new(
                                         RichText::new("Check file")
                                             .strong()
@@ -336,6 +338,10 @@ impl ModsApp {
                             }
                         });
 
+                        if checking_file {
+                            ui.add_space(4.0);
+                            theme::working(ui, p, "Checking the file…");
+                        }
                         if let Some(ref res) = self.updater.verification {
                             ui.add_space(4.0);
                             let (fill, col) = if res.verified {
@@ -471,57 +477,7 @@ impl ModsApp {
         }
 
         if do_verify {
-            let pkg_p = PathBuf::from(self.updater.package_path.trim());
-            let expected = self.updater.expected_sha256.trim().to_owned();
-            if pkg_p.as_os_str().is_empty() {
-                self.push_toast(
-                    true,
-                    "Choose the downloaded file first.".to_owned(),
-                    None,
-                );
-            } else if expected.is_empty() {
-                match updater::sha256_file_hex(&pkg_p) {
-                    Ok(actual) => {
-                        self.updater.verification = Some(VerificationResult {
-                            verified: false,
-                            actual_hex: actual,
-                            summary:
-                                "This is the file's checksum. Enter the expected one to compare."
-                                    .to_owned(),
-                            package_path: pkg_p,
-                        });
-                    }
-                    Err(err) => {
-                        self.push_toast(true, format!("Could not hash package: {err}"), None);
-                    }
-                }
-            } else {
-                match (
-                    updater::sha256_file_hex(&pkg_p),
-                    updater::verify_sha256(&pkg_p, &expected),
-                ) {
-                    (Ok(actual), Ok(true)) => {
-                        self.updater.verification = Some(VerificationResult {
-                            verified: true,
-                            actual_hex: actual,
-                            summary: "The file matches the checksum."
-                                .to_owned(),
-                            package_path: pkg_p,
-                        });
-                    }
-                    (Ok(actual), Ok(false)) => {
-                        self.updater.verification = Some(VerificationResult {
-                            verified: false,
-                            actual_hex: actual,
-                            summary: "The file does not match. Do not use it.".to_owned(),
-                            package_path: pkg_p,
-                        });
-                    }
-                    (Err(err), _) | (_, Err(err)) => {
-                        self.push_toast(true, format!("Could not verify package: {err}"), None);
-                    }
-                }
-            }
+            self.request_file_check(ui.ctx());
         }
 
         if do_apply {
