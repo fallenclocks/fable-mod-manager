@@ -1,6 +1,7 @@
 //! Windows shell helpers for `FableExt Mods.exe` and `Fable Mod Manager` (`#287`):
 //! - single-instance named mutex (`Local\FableExtModsApp`)
 //! - native file and folder pickers (`IFileOpenDialog`)
+//! - reading registry values without starting `reg.exe`, which would flash a console window
 //! - opening local folders/logs in Explorer/default viewer (`ShellExecuteW`)
 //! - loading Windows system UI fonts (`Segoe UI` / `Consolas`) so no bundled fonts are needed.
 
@@ -17,6 +18,10 @@ use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER,
     COINIT_APARTMENTTHREADED,
+};
+use windows::Win32::System::Registry::{
+    RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_NOEXPAND, RRF_RT_REG_EXPAND_SZ,
+    RRF_RT_REG_SZ,
 };
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
@@ -251,6 +256,72 @@ pub fn open_web_address(url: &SourceUrl) -> Result<(), String> {
     Ok(())
 }
 
+/// Opens a `steam://` address, such as the one that starts the game.
+///
+/// The shell hands the address to Steam itself. `cmd /C start` would show a console window.
+#[allow(unsafe_code)]
+pub(crate) fn open_steam_address(address: &str) -> std::io::Result<()> {
+    if !address.starts_with("steam://") {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    let verb = to_wide_null(OsStr::new("open"));
+    let target = to_wide_null(OsStr::new(address));
+    // SAFETY: Both `verb` and `target` are NUL-terminated UTF-16 strings alive across the call.
+    let res = unsafe {
+        ShellExecuteW(
+            None,
+            PCWSTR(verb.as_ptr()),
+            PCWSTR(target.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if (res.0 as usize) <= 32 {
+        return Err(std::io::Error::other("Windows could not open Steam."));
+    }
+    Ok(())
+}
+
+/// Part of the registry a value is read from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RegistryRoot {
+    CurrentUser,
+    LocalMachine,
+}
+
+/// Reads a text value. `None` when it is missing, empty, unreadable or not text.
+#[allow(unsafe_code)]
+pub(crate) fn read_registry_string(root: RegistryRoot, key: &str, value: &str) -> Option<String> {
+    let root = match root {
+        RegistryRoot::CurrentUser => HKEY_CURRENT_USER,
+        RegistryRoot::LocalMachine => HKEY_LOCAL_MACHINE,
+    };
+    let (key, value) = (to_wide_null(OsStr::new(key)), to_wide_null(OsStr::new(value)));
+    // Longer than any path Windows accepts. A longer value is an error and is ignored.
+    let mut text = vec![0u16; 32 * 1024];
+    let mut bytes = u32::try_from(std::mem::size_of_val(text.as_slice())).ok()?;
+    // SAFETY: `key` and `value` are NUL-terminated UTF-16 strings, and `bytes` is the size of the
+    // buffer `text` points to. All of them outlive the call.
+    let status = unsafe {
+        RegGetValueW(
+            root,
+            PCWSTR(key.as_ptr()),
+            PCWSTR(value.as_ptr()),
+            RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND,
+            None,
+            Some(text.as_mut_ptr().cast()),
+            Some(&mut bytes),
+        )
+    };
+    status.ok().ok()?;
+    text.truncate(bytes as usize / 2);
+    let end = text.iter().position(|&c| c == 0).unwrap_or(text.len());
+    let text = String::from_utf16(&text[..end]).ok()?;
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
 /// Loads Windows' system UI fonts (`Segoe UI` and `Consolas`, with standard fallbacks) into an
 /// [`egui::FontDefinitions`] table so `FableExt Mods.exe` needs zero bundled third-party fonts.
 #[must_use]
@@ -305,4 +376,22 @@ pub fn load_windows_fonts() -> FontDefinitions {
 /// Installs Windows' system UI fonts onto `ctx`.
 pub fn install_windows_fonts(ctx: &egui::Context) {
     ctx.set_fonts(load_windows_fonts());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn registry_text_is_read_and_anything_else_is_none() {
+        let version = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+        let read = |key, value| read_registry_string(RegistryRoot::LocalMachine, key, value);
+        let root = read(version, "SystemRoot").unwrap();
+        assert!(Path::new(&root).is_dir(), "{root:?}");
+        assert_eq!(read(version, "No such value"), None);
+        assert_eq!(read(r"SOFTWARE\No such key", "SystemRoot"), None);
+        assert_eq!(read(version, "InstallDate"), None, "a number is not text");
+        let user = read_registry_string(RegistryRoot::CurrentUser, "Environment", "No such value");
+        assert_eq!(user, None);
+    }
 }

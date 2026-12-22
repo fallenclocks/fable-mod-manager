@@ -9,6 +9,9 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+#[cfg(windows)]
+use crate::win_shell::{read_registry_string, RegistryRoot};
+
 /// Official Steam AppID for *Fable* (2027).
 pub const STEAM_APP_ID: &str = "2769570";
 
@@ -93,44 +96,45 @@ pub fn is_valid_game_or_vanilla(dir: &Path) -> bool {
     dir.is_absolute() && classify_install(dir).is_some()
 }
 
+/// Looks in one store and returns folders that may hold the game.
+type StoreSearch = fn() -> Vec<PathBuf>;
+
 /// Discover all *Fable* installations across supported Windows storefronts.
 ///
-/// Deduplicates canonical paths and sorts modded installs before vanilla installs.
+/// Deduplicates canonical paths and sorts modded installs before vanilla installs. A sleeping or
+/// disconnected drive can hold this up for many seconds. Stores are searched side by side, so such a
+/// drive is only waited for once.
 #[must_use]
 pub fn discover_all() -> Vec<DiscoveredInstall> {
-    let mut found = Vec::new();
+    let searches: [(Store, StoreSearch); 4] = [
+        (Store::Steam, discover_steam_paths),
+        (Store::Xbox, discover_xbox_paths),
+        (Store::Epic, discover_epic_paths),
+        (Store::Registry, discover_registry_paths),
+    ];
+    let candidates = side_by_side(searches, |(store, search)| {
+        search()
+            .into_iter()
+            .filter(|path| path.is_absolute())
+            .filter_map(|path| {
+                let state = classify_install(&path)?;
+                let key = path
+                    .canonicalize()
+                    .unwrap_or_else(|_| path.clone())
+                    .to_string_lossy()
+                    .to_ascii_lowercase();
+                Some((key, DiscoveredInstall { path, store, state }))
+            })
+            .collect::<Vec<_>>()
+    });
+
     let mut seen = HashSet::new();
-
-    let mut push = |path: PathBuf, store: Store| {
-        if !path.is_absolute() {
-            return;
-        }
-        let Some(state) = classify_install(&path) else {
-            return;
-        };
-        let key = path
-            .canonicalize()
-            .unwrap_or_else(|_| path.clone())
-            .to_string_lossy()
-            .to_ascii_lowercase();
-        if seen.insert(key) {
-            found.push(DiscoveredInstall { path, store, state });
-        }
-    };
-
-    for path in discover_steam_paths() {
-        push(path, Store::Steam);
-    }
-    for path in discover_xbox_paths() {
-        push(path, Store::Xbox);
-    }
-    for path in discover_epic_paths() {
-        push(path, Store::Epic);
-    }
-    for path in discover_registry_paths() {
-        push(path, Store::Registry);
-    }
-
+    let mut found: Vec<DiscoveredInstall> = candidates
+        .into_iter()
+        .flatten()
+        .filter(|(key, _)| seen.insert(key.clone()))
+        .map(|(_, install)| install)
+        .collect();
     found.sort_by_key(|item| {
         let state_rank = match item.state {
             InstallState::Modded => 0u8,
@@ -145,6 +149,28 @@ pub fn discover_all() -> Vec<DiscoveredInstall> {
 #[must_use]
 pub fn discover_best() -> Option<PathBuf> {
     discover_all().into_iter().next().map(|d| d.path)
+}
+
+/// Runs `work` for every item on a thread of its own and returns the results in order.
+fn side_by_side<T: Send, R: Send>(
+    items: impl IntoIterator<Item = T>,
+    work: impl Fn(T) -> R + Sync,
+) -> Vec<R> {
+    std::thread::scope(|scope| {
+        let work = &work;
+        let threads: Vec<_> = items
+            .into_iter()
+            .map(|item| scope.spawn(move || work(item)))
+            .collect();
+        threads
+            .into_iter()
+            .map(|thread| {
+                thread
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
+            .collect()
+    })
 }
 
 /// Parse Steam `libraryfolders.vdf` content and return all library root paths.
@@ -181,39 +207,34 @@ pub fn parse_appmanifest_installdir(content: &str) -> Option<String> {
 /// Inspect a list of Steam library roots for `appmanifest_2769570.acf`.
 #[must_use]
 pub fn find_steam_installs_in_roots(roots: &[PathBuf]) -> Vec<PathBuf> {
-    let mut installs = Vec::new();
-    for root in roots {
+    side_by_side(roots, |root| {
         let steamapps = root.join("steamapps");
         let manifest = steamapps.join(format!("appmanifest_{STEAM_APP_ID}.acf"));
-        if let Ok(content) = fs::read_to_string(&manifest) {
-            if let Some(dir_name) = parse_appmanifest_installdir(&content) {
-                if !dir_name.contains("..") {
-                    let candidate = steamapps.join("common").join(dir_name);
-                    if candidate.is_dir() {
-                        installs.push(candidate);
-                    }
-                }
-            }
+        let dir_name = parse_appmanifest_installdir(&fs::read_to_string(manifest).ok()?)?;
+        if dir_name.contains("..") {
+            return None;
         }
-    }
-    installs
+        let candidate = steamapps.join("common").join(dir_name);
+        candidate.is_dir().then_some(candidate)
+    })
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 fn discover_steam_paths() -> Vec<PathBuf> {
     let mut roots = Vec::new();
 
     #[cfg(windows)]
-    {
-        for key in [
-            r"HKCU\Software\Valve\Steam",
-            r"HKLM\SOFTWARE\WOW6432Node\Valve\Steam",
-            r"HKLM\SOFTWARE\Valve\Steam",
-        ] {
-            if let Some(val) = query_registry_value(key, "SteamPath")
-                .or_else(|| query_registry_value(key, "InstallPath"))
-            {
-                roots.push(PathBuf::from(val));
-            }
+    for (root, key) in [
+        (RegistryRoot::CurrentUser, r"Software\Valve\Steam"),
+        (RegistryRoot::LocalMachine, r"SOFTWARE\WOW6432Node\Valve\Steam"),
+        (RegistryRoot::LocalMachine, r"SOFTWARE\Valve\Steam"),
+    ] {
+        if let Some(path) = read_registry_string(root, key, "SteamPath")
+            .or_else(|| read_registry_string(root, key, "InstallPath"))
+        {
+            roots.push(PathBuf::from(path));
         }
     }
 
@@ -245,24 +266,24 @@ fn discover_steam_paths() -> Vec<PathBuf> {
 }
 
 fn discover_xbox_paths() -> Vec<PathBuf> {
+    let drives = ('C'..='Z').map(|drive| PathBuf::from(format!("{drive}:\\XboxGames")));
+    side_by_side(drives, |root| xbox_paths_in(&root))
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
+fn xbox_paths_in(root: &Path) -> Vec<PathBuf> {
     let mut paths = Vec::new();
-    for drive in 'C'..='Z' {
-        let root = PathBuf::from(format!("{drive}:\\XboxGames"));
-        if !root.is_dir() {
-            continue;
-        }
-        if let Ok(entries) = fs::read_dir(&root) {
-            for entry in entries.flatten() {
-                let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-                if name.contains("fable") {
-                    let candidate = entry.path();
-                    let content = candidate.join("Content");
-                    if content.is_dir() {
-                        paths.push(content);
-                    }
-                    paths.push(candidate);
-                }
+    for entry in fs::read_dir(root).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        if name.contains("fable") {
+            let candidate = entry.path();
+            let content = candidate.join("Content");
+            if content.is_dir() {
+                paths.push(content);
             }
+            paths.push(candidate);
         }
     }
     paths
@@ -301,53 +322,18 @@ fn discover_epic_paths() -> Vec<PathBuf> {
 }
 
 fn discover_registry_paths() -> Vec<PathBuf> {
-    let mut paths = Vec::new();
     #[cfg(windows)]
     {
         let key = format!(
-            r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Steam App {STEAM_APP_ID}"
+            r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Steam App {STEAM_APP_ID}"
         );
-        if let Some(val) = query_registry_value(&key, "InstallLocation") {
-            paths.push(PathBuf::from(val));
-        }
+        read_registry_string(RegistryRoot::LocalMachine, &key, "InstallLocation")
+            .map(PathBuf::from)
+            .into_iter()
+            .collect()
     }
-    paths
-}
-
-#[cfg(windows)]
-fn query_registry_value(key: &str, value_name: &str) -> Option<String> {
-    let output = std::process::Command::new("reg")
-        .args(["query", key, "/v", value_name])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    parse_reg_query_output(&stdout, value_name)
-}
-
-/// Parse `reg.exe query` output for the value of `value_name`.
-#[must_use]
-pub fn parse_reg_query_output(stdout: &str, value_name: &str) -> Option<String> {
-    for line in stdout.lines() {
-        let trimmed = line.trim();
-        let Some(rest) = trimmed.strip_prefix(value_name) else {
-            continue;
-        };
-        let rest = rest.trim_start();
-        let Some(rest) = rest
-            .strip_prefix("REG_SZ")
-            .or_else(|| rest.strip_prefix("REG_EXPAND_SZ"))
-        else {
-            continue;
-        };
-        let val = rest.trim();
-        if !val.is_empty() {
-            return Some(val.to_owned());
-        }
-    }
-    None
+    #[cfg(not(windows))]
+    Vec::new()
 }
 
 fn extract_quoted_pairs(line: &str) -> Option<(String, String)> {
@@ -505,16 +491,22 @@ mod tests {
     }
 
     #[test]
-    fn parses_reg_query_and_epic_json_field() {
-        let out = "HKEY_CURRENT_USER\\Software\\Valve\\Steam\r\n    SteamPath    REG_SZ    C:\\Steam\r\n";
-        assert_eq!(
-            parse_reg_query_output(out, "SteamPath").as_deref(),
-            Some(r"C:\Steam")
-        );
+    fn parses_epic_json_field() {
         let epic = r#"{ "DisplayName": "Fable", "InstallLocation": "E:\\Epic\\Fable" }"#;
         assert_eq!(
             extract_json_string_field(epic, "InstallLocation").as_deref(),
             Some(r"E:\Epic\Fable")
         );
+    }
+
+    #[test]
+    fn work_runs_side_by_side_and_keeps_its_order() {
+        // Each one waits for all the others, so this only ends when they overlap.
+        let together = std::sync::Barrier::new(3);
+        let out = side_by_side(0..3, |n| {
+            together.wait();
+            n * 10
+        });
+        assert_eq!(out, [0, 10, 20]);
     }
 }

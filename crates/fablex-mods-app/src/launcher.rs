@@ -109,11 +109,7 @@ pub fn launch(
     prepare_launch_mode(game_dir, mode)?;
     let target = build_launch_target(game_dir, use_steam, extra_args)?;
     match target {
-        LaunchTarget::SteamProtocol(uri) => {
-            std::process::Command::new("cmd")
-                .args(["/C", "start", "", &uri])
-                .spawn()?;
-        }
+        LaunchTarget::SteamProtocol(uri) => crate::win_shell::open_steam_address(&uri)?,
         LaunchTarget::DirectExe { exe, args } => {
             std::process::Command::new(&exe)
                 .current_dir(game_dir)
