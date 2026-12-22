@@ -64,7 +64,7 @@ impl ModsApp {
             ui.centered_and_justified(|ui| {
                 ui.label(
                     RichText::new(
-                        "Select a mod to inspect its overview, settings, conflicts, and files.",
+                        "Choose a mod to see its details.",
                     )
                     .color(p.text_muted),
                 );
@@ -109,24 +109,18 @@ impl ModsApp {
             );
             ui.add_space(4.0);
             ui.vertical(|ui| {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(&entry.name)
-                            .size(17.5)
-                            .strong()
-                            .color(p.text_primary),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                // The star goes first, so that a long name wraps beside it.
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
                         if theme::quiet_icon_button(
                             ui,
                             p,
                             if is_fav { Icon::StarFilled } else { Icon::Star },
                             26.0,
-                            "Toggle favorite",
+                            "Favourite",
                             if is_fav {
-                                "Remove from favorites"
+                                "Remove from favourites"
                             } else {
-                                "Pin as favorite"
+                                "Add to favourites"
                             },
                             is_fav,
                             false,
@@ -137,6 +131,16 @@ impl ModsApp {
                         {
                             fav_clicked = true;
                         }
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(&entry.name)
+                                    .size(17.5)
+                                    .strong()
+                                    .color(p.text_primary),
+                            )
+                            .wrap(),
+                        );
                     });
                 });
                 let mut meta_parts: Vec<String> = Vec::new();
@@ -151,7 +155,7 @@ impl ModsApp {
                 meta_parts.push(entry.mod_id.clone());
                 ui.label(
                     RichText::new(meta_parts.join("  ·  "))
-                        .size(11.5)
+                        .size(12.0)
                         .color(p.text_muted),
                 );
             });
@@ -160,13 +164,13 @@ impl ModsApp {
         ui.add_space(6.0);
         ui.horizontal_wrapped(|ui| {
             let (status_lbl, status_fg, status_bg) = if entry.player_off {
-                ("○ Mod disabled", p.text_secondary, p.bg_input)
+                ("○ Off", p.text_secondary, p.bg_input)
             } else {
-                ("● Mod active", p.accent_highlight, p.accent_soft)
+                ("● On", p.accent_highlight, p.accent_soft)
             };
             if ui
                 .add(
-                    egui::Button::new(RichText::new(status_lbl).size(11.5).strong().color(status_fg))
+                    egui::Button::new(RichText::new(status_lbl).size(12.0).strong().color(status_fg))
                         .fill(status_bg)
                         .stroke(Stroke::NONE)
                         .corner_radius(CornerRadius::same(11)),
@@ -199,7 +203,7 @@ impl ModsApp {
                 ui.horizontal(|ui| {
                     let tabs: [(InspectorTab, String); 4] = [
                         (InspectorTab::Overview, "Overview".to_owned()),
-                        (InspectorTab::Settings, "Settings".to_owned()),
+                        (InspectorTab::Settings, "Mod settings".to_owned()),
                         (
                             InspectorTab::Conflicts,
                             if conflict_count > 0 {
@@ -208,7 +212,7 @@ impl ModsApp {
                                 "Conflicts".to_owned()
                             },
                         ),
-                        (InspectorTab::FilesLogs, "Files & Logs".to_owned()),
+                        (InspectorTab::FilesLogs, "Files and logs".to_owned()),
                     ];
                     for (tab, label) in tabs {
                         let active = self.inspector_tab == tab;
@@ -343,10 +347,10 @@ impl ModsApp {
                         }
                         if let Some(ref desc) = entry.description {
                             ui.label(RichText::new(desc).color(p.text_primary));
+                            ui.add_space(8.0);
+                            ui.separator();
+                            ui.add_space(4.0);
                         }
-                        ui.add_space(8.0);
-                        ui.separator();
-                        ui.add_space(4.0);
                         if let Some(ref author) = entry.author {
                             ui.horizontal(|ui| {
                                 ui.label(RichText::new("Author").size(12.0).color(p.text_muted));
@@ -395,7 +399,7 @@ impl ModsApp {
                                 .show(ui, |ui| {
                                     ui.label(
                                         RichText::new(
-                                            "External / manual install (no .fablex-install.json). Switches work here; manage files in the original manager.",
+                                            "Installed outside this app. You can switch it on or off here. To remove it, use the program or folder it came from.",
                                         )
                                         .size(12.0)
                                         .color(p.gold),
@@ -419,7 +423,7 @@ impl ModsApp {
                             ui.colored_label(
                                 p.gold,
                                 RichText::new(format!(
-                                    "Load order warning: loads before required {}",
+                                    "Wrong order: this loads before {}, which it needs",
                                     late_deps.join(", ")
                                 ))
                                 .strong(),
@@ -428,9 +432,9 @@ impl ModsApp {
                             if ui
                                 .add(
                                     egui::Button::new(
-                                        RichText::new("Auto-sort load order")
+                                        RichText::new("Fix load order")
                                             .strong()
-                                            .color(Color32::WHITE),
+                                            .color(p.on_accent),
                                     )
                                     .fill(p.accent),
                                 )
@@ -449,7 +453,7 @@ impl ModsApp {
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.label(
-                                RichText::new("Dependency Relationships")
+                                RichText::new("Needed mods")
                                     .size(12.0)
                                     .strong()
                                     .color(p.text_secondary),
@@ -458,14 +462,14 @@ impl ModsApp {
                                 ui.add_space(4.0);
                                 ui.horizontal_wrapped(|ui| {
                                     ui.label(
-                                        RichText::new("Requires:").size(11.5).color(p.text_muted),
+                                        RichText::new("Needs:").size(12.0).color(p.text_muted),
                                     );
                                     for dep_id in &requires_list {
                                         let installed = installed_ids.contains(dep_id);
                                         if installed {
                                             if ui
                                                 .small_button(dep_id)
-                                                .on_hover_text("Jump to required mod")
+                                                .on_hover_text("Show this mod")
                                                 .clicked()
                                             {
                                                 jump_to_mod = Some(dep_id.clone());
@@ -485,14 +489,14 @@ impl ModsApp {
                                 ui.add_space(4.0);
                                 ui.horizontal_wrapped(|ui| {
                                     ui.label(
-                                        RichText::new("Required by:")
-                                            .size(11.5)
+                                        RichText::new("Needed by:")
+                                            .size(12.0)
                                             .color(p.text_muted),
                                     );
                                     for child_id in &required_by_list {
                                         if ui
                                             .small_button(child_id)
-                                            .on_hover_text("Jump to dependent mod")
+                                            .on_hover_text("Show this mod")
                                             .clicked()
                                         {
                                             jump_to_mod = Some(child_id.clone());
@@ -521,7 +525,7 @@ impl ModsApp {
                                 egui::TextEdit::multiline(&mut note_text)
                                     .desired_rows(2)
                                     .desired_width(f32::INFINITY)
-                                    .hint_text("Add personal notes or load-order reminders…"),
+                                    .hint_text("Your own notes"),
                             )
                             .labelled_by(lbl.id);
                         if resp.changed() {
@@ -549,7 +553,7 @@ impl ModsApp {
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.label(
-                            RichText::new("Load-Order Rules & Pinning")
+                            RichText::new("Load order rules")
                                 .size(12.0)
                                 .strong()
                                 .color(p.text_secondary),
@@ -557,16 +561,16 @@ impl ModsApp {
                         ui.add_space(5.0);
                         ui.horizontal_wrapped(|ui| {
                             for (pin_opt, label) in [
-                                (Some(LoadOrderPin::Top), "Pin Top"),
-                                (Some(LoadOrderPin::Bottom), "Pin Bottom"),
-                                (None, "Unpinned"),
+                                (Some(LoadOrderPin::Top), "Always first"),
+                                (Some(LoadOrderPin::Bottom), "Always last"),
+                                (None, "Automatic"),
                             ] {
                                 let active = cur_pin == pin_opt;
                                 if ui
                                     .add(
                                         egui::Button::new(
                                             RichText::new(label)
-                                                .size(11.5)
+                                                .size(12.0)
                                                 .strong()
                                                 .color(if active {
                                                     p.accent_highlight
@@ -590,7 +594,7 @@ impl ModsApp {
                         });
                         if !other_mods.is_empty() {
                             ui.add_space(5.0);
-                            ui.menu_button("Add 'Load after…' rule ▾", |ui| {
+                            ui.menu_button("Load after… ▾", |ui| {
                                 for target in &other_mods {
                                     if ui.button(format!("Load after {target}")).clicked() {
                                         add_after_rule = Some(target.clone());
@@ -605,7 +609,7 @@ impl ModsApp {
                                 for after_id in &my_rules {
                                     if ui
                                         .small_button(format!("After {after_id} ×"))
-                                        .on_hover_text("Remove custom load-order rule")
+                                        .on_hover_text("Remove this rule")
                                         .clicked()
                                     {
                                         remove_after_rule = Some(after_id.clone());
@@ -628,13 +632,13 @@ impl ModsApp {
                                 .find(|s| s.id == id)
                                 .map(|s| s.title.as_str())
                         })
-                        .unwrap_or("Uncategorized");
+                        .unwrap_or("No category");
 
                     egui::ComboBox::from_label("Category")
                         .selected_text(current_title)
                         .show_ui(ui, |ui| {
                             if ui
-                                .selectable_label(current_cat.is_none(), "Uncategorized")
+                                .selectable_label(current_cat.is_none(), "No category")
                                 .clicked()
                             {
                                 category_change = Some(None);
@@ -664,7 +668,7 @@ impl ModsApp {
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.label(
-                                RichText::new("Required Dependencies")
+                                RichText::new("Needed mods")
                                     .strong()
                                     .color(p.text_primary),
                             );
@@ -672,18 +676,18 @@ impl ModsApp {
                             if !deps.disabled_deps.is_empty() {
                                 ui.colored_label(
                                     p.gold,
-                                    format!("Disabled: {}", deps.disabled_deps.join(", ")),
+                                    format!("Switched off: {}", deps.disabled_deps.join(", ")),
                                 );
                                 ui.add_space(4.0);
                                 if ui
                                     .add(
                                         egui::Button::new(
                                             RichText::new(format!(
-                                                "Enable required dependencies ({})",
+                                                "Switch on needed mods ({})",
                                                 deps.disabled_deps.len()
                                             ))
                                             .strong()
-                                            .color(Color32::WHITE),
+                                            .color(p.on_accent),
                                         )
                                         .fill(p.accent),
                                     )
@@ -705,7 +709,7 @@ impl ModsApp {
                 if !entry.diagnostics.is_empty() {
                     ui.add_space(8.0);
                     ui.label(
-                        RichText::new("Diagnostics")
+                        RichText::new("Problems")
                             .size(12.5)
                             .strong()
                             .color(p.text_secondary),
@@ -752,7 +756,7 @@ impl ModsApp {
                     if ui.button("Open mod folder").clicked() {
                         open_folder_clicked = true;
                     }
-                    if ui.button("Inspect mod logs").clicked() {
+                    if ui.button("Show logs of this mod").clicked() {
                         jump_to_logs = true;
                     }
                 });
@@ -842,7 +846,7 @@ impl ModsApp {
                         self.push_toast(
                             false,
                             format!(
-                                "Enabled required dependencies: {} (applies on next game start).",
+                                "Switched on: {}. Applies the next time you start the game.",
                                 enabled.join(", ")
                             ),
                             None,
@@ -883,14 +887,14 @@ impl ModsApp {
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.label(
-                        RichText::new("No configurable settings")
+                        RichText::new("No settings")
                             .strong()
                             .color(p.text_secondary),
                     );
                     ui.add_space(4.0);
                     ui.label(
                         RichText::new(
-                            "This mod does not ship a config.defaults.toml file. If it stores custom files, open its mod folder from Overview.",
+                            "This mod has no settings to change here.",
                         )
                         .size(12.5)
                         .color(p.text_muted),
@@ -907,7 +911,7 @@ impl ModsApp {
         ui.horizontal_wrapped(|ui| {
             ui.label(
                 RichText::new(format!("_config/{}.toml", doc.mod_id))
-                    .size(11.5)
+                    .size(12.0)
                     .monospace()
                     .color(p.text_muted),
             );
@@ -973,7 +977,7 @@ impl ModsApp {
                         ui.add_space(2.0);
                         ui.label(
                             RichText::new(sec.to_ascii_uppercase())
-                                .size(10.5)
+                                .size(12.0)
                                 .strong()
                                 .color(p.text_muted),
                         );
@@ -1055,7 +1059,7 @@ impl ModsApp {
                                 });
                                 if let Some(ref desc) = field.description {
                                     ui.add_space(2.0);
-                                    ui.label(RichText::new(desc).size(11.5).color(p.text_muted));
+                                    ui.label(RichText::new(desc).size(12.0).color(p.text_muted));
                                 }
                             }
                         });
@@ -1067,7 +1071,7 @@ impl ModsApp {
         ui.horizontal_wrapped(|ui| {
             if ui
                 .add(
-                    egui::Button::new(RichText::new("Save settings").strong().color(Color32::WHITE))
+                    egui::Button::new(RichText::new("Save settings").strong().color(p.on_accent))
                         .fill(p.accent)
                         .stroke(Stroke::NONE)
                         .corner_radius(CornerRadius::same(8)),
@@ -1085,7 +1089,7 @@ impl ModsApp {
             {
                 do_reset_all = true;
             }
-            if doc.override_path.is_file() && ui.button("Open override TOML").clicked() {
+            if doc.override_path.is_file() && ui.button("Open settings file").clicked() {
                 open_override = true;
             }
         });
@@ -1112,7 +1116,7 @@ impl ModsApp {
                             );
                         }
                         let msg = format!(
-                            "Saved settings to _config/{}.toml (applies on next game start).",
+                            "Settings for {} saved. They apply the next time you start the game.",
                             doc.mod_id
                         );
                         self.push_toast(false, msg, None);
@@ -1157,7 +1161,7 @@ impl ModsApp {
                             ui.set_width(ui.available_width());
                             ui.colored_label(
                                 p.accent_highlight,
-                                "No active file conflicts with other enabled mods.",
+                                "No other active mod changes the same files.",
                             );
                         });
                 } else {
@@ -1206,20 +1210,20 @@ impl ModsApp {
                                 if is_winner {
                                     ui.colored_label(
                                         p.accent_highlight,
-                                        format!("Winner: {} (this mod)", c.winner),
+                                        format!("In use: {} (this mod)", c.winner),
                                     );
                                 } else {
                                     ui.colored_label(
                                         p.gold,
-                                        format!("Overridden by winner: {}", c.winner),
+                                        format!("Replaced by {}", c.winner),
                                     );
                                 }
                                 ui.label(
                                     RichText::new(format!(
-                                        "Order: {}",
+                                        "Load order: {}",
                                         c.participants.join(" -> ")
                                     ))
-                                    .size(11.5)
+                                    .size(12.0)
                                     .color(p.text_muted),
                                 );
                                 ui.add_space(4.0);
@@ -1227,10 +1231,10 @@ impl ModsApp {
                                     if ui
                                         .add_enabled(
                                             !game_running,
-                                            egui::Button::new(format!("Hide {}", c.rel_path)),
+                                            egui::Button::new(format!("Ignore {}", c.rel_path)),
                                         )
                                         .on_hover_text(
-                                            "Renames to .fmm-hidden without deleting the file",
+                                            "Renames the file so the game skips it. Nothing is deleted.",
                                         )
                                         .clicked()
                                     {
@@ -1239,17 +1243,13 @@ impl ModsApp {
                                     if !is_winner
                                         && ui
                                             .add(
-                                                egui::Button::new(
-                                                    RichText::new(format!(
-                                                        "Win over {}",
-                                                        c.winner
-                                                    ))
-                                                    .color(Color32::WHITE),
-                                                )
-                                                .fill(p.accent),
+                                                egui::Button::new(format!(
+                                                    "Use this mod instead of {}",
+                                                    c.winner
+                                                )),
                                             )
                                             .on_hover_text(
-                                                "Moves this mod after the current winner in load order",
+                                                "Moves this mod later in the load order",
                                             )
                                             .clicked()
                                     {
@@ -1265,7 +1265,7 @@ impl ModsApp {
                                         };
                                         if ui
                                             .small_button(format!("Compare {}", c.rel_path))
-                                            .on_hover_text("Open built-in side-by-side line diff")
+                                            .on_hover_text("See the two files line by line")
                                             .clicked()
                                         {
                                             compare_req =
@@ -1284,7 +1284,7 @@ impl ModsApp {
                     ui.separator();
                     ui.add_space(4.0);
                     ui.label(
-                        RichText::new(format!("Hidden files ({})", hidden_files.len()))
+                        RichText::new(format!("Ignored files ({})", hidden_files.len()))
                             .strong()
                             .color(p.text_secondary),
                     );
@@ -1310,13 +1310,13 @@ impl ModsApp {
                 Ok(_) => {
                     self.push_toast(
                         false,
-                        format!("Hidden '{rel}' in {} (.fmm-hidden).", entry.mod_id),
+                        format!("The file '{rel}' in {} is now ignored.", entry.mod_id),
                         None,
                     );
                     self.refresh_all();
                 }
                 Err(err) => {
-                    self.push_toast(true, format!("Could not hide file: {err}"), None);
+                    self.push_toast(true, format!("Could not ignore the file: {err}"), None);
                 }
             }
         }
@@ -1375,7 +1375,7 @@ impl ModsApp {
                         ui.add_space(4.0);
                         if files.is_empty() {
                             ui.label(
-                                RichText::new("No content files found (manifest only).")
+                                RichText::new("This mod has no other files.")
                                     .color(p.text_muted),
                             );
                         } else {
@@ -1394,7 +1394,7 @@ impl ModsApp {
                                     );
                                     ui.label(
                                         RichText::new(format_bytes(f.size_bytes))
-                                            .size(11.0)
+                                            .size(12.0)
                                             .color(p.text_muted),
                                     );
                                     if !f.hidden
@@ -1439,7 +1439,7 @@ impl ModsApp {
                         if mod_logs.is_empty() {
                             ui.label(
                                 RichText::new(
-                                    "No recent runtime log entries reference this mod.",
+                                    "The game log does not mention this mod.",
                                 )
                                 .size(12.0)
                                 .color(p.text_muted),
@@ -1456,7 +1456,7 @@ impl ModsApp {
                                     ui.colored_label(
                                         color,
                                         RichText::new(format!("[{}]", log.level.label()))
-                                            .size(11.5)
+                                            .size(12.0)
                                             .monospace(),
                                     );
                                     ui.label(RichText::new(&log.message).size(12.5));

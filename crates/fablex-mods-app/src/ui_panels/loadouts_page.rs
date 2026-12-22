@@ -12,9 +12,9 @@ impl ModsApp {
         let mut close = theme::page_header(
             ui,
             p,
-            "Loadouts & Share Codes",
-            "Snapshot mod switches, load order, pinned versions, and configs with diff preview, Markdown export, and one-click undo.",
-            "Close loadouts",
+            "Loadouts",
+            "Save which mods are on, their order and settings. Switch between sets or share them.",
+            None,
         );
         let mut do_save = false;
         let mut do_undo = false;
@@ -60,7 +60,7 @@ impl ModsApp {
                                     egui::Button::new(
                                         RichText::new("Save loadout")
                                             .strong()
-                                            .color(Color32::WHITE),
+                                            .color(p.on_accent),
                                     )
                                     .fill(p.accent),
                                 )
@@ -100,12 +100,12 @@ impl ModsApp {
                     if let Some(ref matched) = active_match_name {
                         theme::badge_pill(
                             ui,
-                            &format!("Matches active: {matched}"),
+                            &format!("In use: {matched}"),
                             p.accent_highlight,
                             p.accent_soft,
                         );
                     } else if !self.loadouts.is_empty() {
-                        theme::badge_pill(ui, "Current setup modified", p.gold, p.gold_soft);
+                        theme::badge_pill(ui, "Changed since last loadout", p.gold, p.gold_soft);
                     }
                 });
                 ui.add_space(6.0);
@@ -120,7 +120,7 @@ impl ModsApp {
                             ui.set_width(ui.available_width());
                             ui.label(
                                 RichText::new(
-                                    "No loadouts saved yet. Enter a name above and click Save loadout.",
+                                    "No loadouts yet. Type a name above and press Save loadout.",
                                 )
                                 .color(p.text_muted),
                             );
@@ -171,7 +171,7 @@ impl ModsApp {
                                             if ui
                                                 .small_button("Share")
                                                 .on_hover_text(format!(
-                                                    "Copy FMM1 share code for '{}'",
+                                                    "Copy a share code for '{}'",
                                                     lo.name
                                                 ))
                                                 .clicked()
@@ -222,9 +222,9 @@ impl ModsApp {
                             ui.add_space(4.0);
                             if preview.is_empty() {
                                 ui.label(if preview.missing_mods.is_empty() {
-                                    "No switch, order, or config changes needed — current setup already matches this loadout."
+                                    "Nothing to change. You are already using this loadout."
                                 } else {
-                                    "No switch, order, or config changes needed for the mods you have."
+                                    "Nothing to change for the mods you have."
                                 });
                             } else {
                                 if !preview.switch_on.is_empty() {
@@ -245,7 +245,7 @@ impl ModsApp {
                                     ui.colored_label(
                                         p.accent_highlight,
                                         format!(
-                                            "Load order will update ({} mods)",
+                                            "Load order changes ({} mods)",
                                             preview.target_load_order.len()
                                         ),
                                     );
@@ -254,7 +254,7 @@ impl ModsApp {
                                     ui.colored_label(
                                         p.accent_highlight,
                                         format!(
-                                            "Config overrides to update ({}): {}",
+                                            "Mod settings that change ({}): {}",
                                             preview.config_changes.len(),
                                             preview.config_changes.join(", ")
                                         ),
@@ -282,7 +282,7 @@ impl ModsApp {
                                         egui::Button::new(
                                             RichText::new("Apply loadout")
                                                 .strong()
-                                                .color(Color32::WHITE),
+                                                .color(p.on_accent),
                                         )
                                         .fill(p.accent),
                                     )
@@ -290,7 +290,7 @@ impl ModsApp {
                                 {
                                     do_apply = true;
                                 }
-                                if ui.button("Cancel preview").clicked() {
+                                if ui.button("Cancel").clicked() {
                                     clear_preview = true;
                                 }
                             });
@@ -315,14 +315,14 @@ impl ModsApp {
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.label(
-                                RichText::new("Compare Two Loadouts")
+                                RichText::new("Compare two loadouts")
                                     .strong()
                                     .color(p.text_primary),
                             );
                             ui.add_space(6.0);
                             ui.horizontal_wrapped(|ui| {
                                 let left_name = self.loadouts[self.loadout_compare_left].name.clone();
-                                egui::ComboBox::from_label("Compare A")
+                                egui::ComboBox::from_label("First loadout")
                                     .selected_text(left_name)
                                     .show_ui(ui, |ui| {
                                         for (i, lo) in self.loadouts.iter().enumerate() {
@@ -335,7 +335,7 @@ impl ModsApp {
                                     });
                                 let right_name =
                                     self.loadouts[self.loadout_compare_right].name.clone();
-                                egui::ComboBox::from_label("Compare B")
+                                egui::ComboBox::from_label("Second loadout")
                                     .selected_text(right_name)
                                     .show_ui(ui, |ui| {
                                         for (i, lo) in self.loadouts.iter().enumerate() {
@@ -361,13 +361,13 @@ impl ModsApp {
                             if d.is_identical() {
                                 ui.colored_label(
                                     p.accent_highlight,
-                                    "Both loadouts have identical switches, order, configs, and pinned versions.",
+                                    "Both loadouts are the same.",
                                 );
                             } else {
                                 if !d.only_enabled_in_left.is_empty() {
                                     ui.label(
                                         RichText::new(format!(
-                                            "Enabled only in {}: {}",
+                                            "On only in {}: {}",
                                             d.left_name,
                                             d.only_enabled_in_left.join(", ")
                                         ))
@@ -378,7 +378,7 @@ impl ModsApp {
                                 if !d.only_enabled_in_right.is_empty() {
                                     ui.label(
                                         RichText::new(format!(
-                                            "Enabled only in {}: {}",
+                                            "On only in {}: {}",
                                             d.right_name,
                                             d.only_enabled_in_right.join(", ")
                                         ))
@@ -388,7 +388,7 @@ impl ModsApp {
                                 }
                                 if d.order_changed {
                                     ui.label(
-                                        RichText::new("Explicit load order differs between loadouts.")
+                                        RichText::new("The load order is different.")
                                             .size(12.0)
                                             .color(p.text_secondary),
                                     );
@@ -396,7 +396,7 @@ impl ModsApp {
                                 if !d.config_diffs.is_empty() {
                                     ui.label(
                                         RichText::new(format!(
-                                            "Config differences: {}",
+                                            "Different settings: {}",
                                             d.config_diffs.join(", ")
                                         ))
                                         .size(12.0)
@@ -414,14 +414,14 @@ impl ModsApp {
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.label(
-                            RichText::new("Share, Export & Backup")
+                            RichText::new("Share and back up")
                                 .strong()
                                 .color(p.text_primary),
                         );
                         ui.add_space(6.0);
                         if !self.last_share_code.is_empty() {
                             ui.horizontal_wrapped(|ui| {
-                                let lbl = ui.label("Exported code:");
+                                let lbl = ui.label("Share code:");
                                 let mut ro = self.last_share_code.clone();
                                 ui.add(egui::TextEdit::singleline(&mut ro).desired_width(300.0))
                                     .labelled_by(lbl.id);
@@ -429,7 +429,7 @@ impl ModsApp {
                                     ui.ctx().copy_text(self.last_share_code.clone());
                                     self.push_toast(
                                         false,
-                                        "Copied loadout share code to clipboard.".to_owned(),
+                                        "Share code copied.".to_owned(),
                                         None,
                                     );
                                 }
@@ -441,10 +441,10 @@ impl ModsApp {
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.import_share_code_input)
                                     .desired_width(280.0)
-                                    .hint_text("Paste FMM1:... code"),
+                                    .hint_text("Paste a share code"),
                             )
                             .labelled_by(lbl.id);
-                            if ui.button("Import code").clicked() {
+                            if ui.button("Add loadout").clicked() {
                                 do_import_code = true;
                             }
                         });
@@ -453,42 +453,46 @@ impl ModsApp {
                         ui.add_space(6.0);
                         ui.horizontal_wrapped(|ui| {
                             if ui
-                                .button("Copy Markdown modlist")
-                                .on_hover_text("Copy active load order as a Markdown table for Discord or Nexus")
+                                .button("Copy mod list (Markdown)")
+                                .on_hover_text("A table for Discord or Nexus")
                                 .clicked()
                             {
                                 do_copy_markdown = true;
                             }
                             if ui
-                                .button("Copy Plain Text modlist")
-                                .on_hover_text("Copy active load order as plain text (+ / -)")
+                                .button("Copy mod list (text)")
+                                .on_hover_text("One mod per line, + for on and - for off")
                                 .clicked()
                             {
                                 do_copy_plain = true;
                             }
                             if ui
-                                .button("Backup configs (.zip)")
-                                .on_hover_text("Archive _config/, _loadouts/, and fablex_load_order.json into FableExtMods/_backups/")
+                                .button("Back up settings")
+                                .on_hover_text("Saves mod settings, loadouts and load order as a zip in FableExtMods/_backups/")
                                 .clicked()
                             {
                                 do_backup_zip = true;
                             }
                             if ui
-                                .button("Export Modpack (.fmmpack.zip)")
-                                .on_hover_text("Export a portable bundle with loadout manifest, FMM1 share code, configs, and optional sandboxed mod folders")
+                                .button("Export modpack")
+                                .on_hover_text("One file (.fmmpack.zip) with the loadout, a share code, the settings and, if you want, the mods")
                                 .clicked()
                             {
                                 do_export_modpack = true;
                             }
                         });
                         ui.add_space(4.0);
-                        ui.checkbox(
+                        theme::checkbox(
+                            ui,
+                            p,
                             &mut self.modpack_include_mods,
-                            "Include sandboxed mod folders in portable .fmmpack.zip (native DLLs excluded for safety)",
+                            "Include the mods in the modpack (mods with DLLs are left out for safety)",
                         );
-                        ui.checkbox(
+                        theme::checkbox(
+                            ui,
+                            p,
                             &mut self.source_links.include_in_pack,
-                            "Include links to where mods came from in the modpack",
+                            "Include links to where you got the mods",
                         );
                     });
             });
@@ -499,7 +503,7 @@ impl ModsApp {
             ui.ctx().copy_text(text);
             self.push_toast(
                 false,
-                "Copied Markdown modlist table to clipboard.".to_owned(),
+                "Mod list copied.".to_owned(),
                 None,
             );
         }
@@ -509,7 +513,7 @@ impl ModsApp {
             ui.ctx().copy_text(text);
             self.push_toast(
                 false,
-                "Copied plain-text modlist to clipboard.".to_owned(),
+                "Mod list copied.".to_owned(),
                 None,
             );
         }
@@ -518,7 +522,7 @@ impl ModsApp {
                 Ok(path) => {
                     self.push_toast(
                         false,
-                        format!("Saved config & loadout backup to {}.", path.display()),
+                        format!("Backup saved to {}.", path.display()),
                         None,
                     );
                 }
@@ -533,7 +537,7 @@ impl ModsApp {
                 Ok(path) => {
                     self.push_toast(
                         false,
-                        format!("Exported portable modpack to {}.", path.display()),
+                        format!("Modpack saved to {}.", path.display()),
                         None,
                     );
                 }
@@ -574,7 +578,7 @@ impl ModsApp {
                             "You already have a loadout named '{taken}', so this one was saved as '{}'.",
                             imported.name
                         ),
-                        None => format!("Imported loadout '{}'.", imported.name),
+                        None => format!("Added loadout '{}'.", imported.name),
                     };
                     self.import_share_code_input.clear();
                     self.loadouts = list_loadouts(&mods_dir);
@@ -587,7 +591,7 @@ impl ModsApp {
                         Some(preview_loadout(&mods_dir, &imported, &installed_ids));
                     self.push_toast(
                         false,
-                        format!("{saved_as} Review preview before applying.{left_out}"),
+                        format!("{saved_as} Check what changes before you apply it.{left_out}"),
                         None,
                     );
                 }
@@ -657,7 +661,7 @@ impl ModsApp {
                         self.push_toast(
                             false,
                             format!(
-                                "Applied loadout '{}' (applies on next game start).",
+                                "Now using '{}'. It applies the next time you start the game.",
                                 preview.name
                             ),
                             None,
@@ -680,7 +684,7 @@ impl ModsApp {
                         close = true;
                         self.push_toast(
                             false,
-                            format!("Undid loadout '{last_name}' and restored previous setup."),
+                            format!("Went back to the setup before '{last_name}'."),
                             None,
                         );
                         self.refresh_all();

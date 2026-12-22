@@ -5,7 +5,7 @@
 //! - Mod Scaffolding & Packaging Wizard (`render_tools_mod_creator_tab`)
 //! - Color-coded Conflict Diff Viewer modal (`render_diff_viewer_modal`)
 //! - Read-only Text/Script File Preview modal (`render_file_preview_modal`)
-//! - Apple-style `?` Keyboard Shortcuts overlay (`render_shortcuts_overlay_modal`)
+//! - `?` Keyboard Shortcuts overlay (`render_shortcuts_overlay_modal`)
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -14,7 +14,7 @@ use egui::{Color32, CornerRadius, Margin, RichText, ScrollArea, Stroke, Ui};
 use fablex_scene::ModTrustLevel;
 
 use crate::app::{render_trust_badge, ActivePage, ModsApp};
-use crate::benchmark::{self, ImpactTier, FRAME_BUDGET_120_FPS_MS, FRAME_BUDGET_60_FPS_MS};
+use crate::benchmark;
 use crate::diff_view::DiffLineKind;
 use crate::history;
 use crate::inspector::InspectorTab;
@@ -64,14 +64,14 @@ impl ModsApp {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(
-                    RichText::new("Downloads Shelf & Local Archive Scanner")
+                    RichText::new("Downloaded mods")
                         .size(15.0)
                         .strong()
                         .color(p.text_primary),
                 );
                 ui.label(
                     RichText::new(
-                        "Scan FableExtMods/_downloads/ or your local Downloads folder offline to discover new mods, newer updates, or reinstall archives cleanly.",
+                        "Find mod zips in a folder on this PC. Nothing is downloaded.",
                     )
                     .size(12.0)
                     .color(p.text_secondary),
@@ -91,9 +91,9 @@ impl ModsApp {
                     if ui
                         .add(
                             egui::Button::new(
-                                RichText::new("Scan archives")
+                                RichText::new("Find mods")
                                     .strong()
-                                    .color(Color32::WHITE),
+                                    .color(p.on_accent),
                             )
                             .fill(p.accent)
                             .stroke(Stroke::NONE)
@@ -103,7 +103,7 @@ impl ModsApp {
                     {
                         do_scan = true;
                     }
-                    if ui.button("Open _downloads").clicked() {
+                    if ui.button("Open folder").clicked() {
                         open_shelf = true;
                     }
                 });
@@ -126,7 +126,7 @@ impl ModsApp {
                             !game_running,
                             egui::Button::new(
                                 RichText::new(format!(
-                                    "Batch queue {actionable_count} new/update archive(s)"
+                                    "Install {actionable_count} new or updated mod(s)"
                                 ))
                                 .strong()
                                 .color(p.accent_highlight),
@@ -150,7 +150,7 @@ impl ModsApp {
                     ui.set_width(ui.available_width());
                     ui.label(
                         RichText::new(
-                            "No FableExt mod .zip archives found in the scanned folder. Place downloaded .zip files in FableExtMods/_downloads/ or enter a folder path above and click Scan archives.",
+                            "No mod zips found here. Choose another folder and press Find mods.",
                         )
                         .color(p.text_muted),
                     );
@@ -170,7 +170,7 @@ impl ModsApp {
                             );
                             ui.label(
                                 RichText::new(format!("v{} · {}", item.version, item.mod_id))
-                                    .size(11.5)
+                                    .size(12.0)
                                     .color(p.text_muted),
                             );
                             match &item.status {
@@ -204,7 +204,7 @@ impl ModsApp {
                             }
                             ui.label(
                                 RichText::new(format_bytes(item.size_bytes))
-                                    .size(11.5)
+                                    .size(12.0)
                                     .color(p.text_muted),
                             );
                             let action_lbl = match item.status {
@@ -279,7 +279,7 @@ impl ModsApp {
                 ui.set_width(ui.available_width());
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
-                        RichText::new("Change History & Time Machine")
+                        RichText::new("What changed")
                             .size(15.0)
                             .strong()
                             .color(p.text_primary),
@@ -297,7 +297,7 @@ impl ModsApp {
                 });
                 ui.label(
                     RichText::new(
-                        "Every switch, reorder, install, config save, loadout apply, and game launch is logged locally with a one-click rollback snapshot.",
+                        "Switches, order, installs, settings and game starts. The list stays on this PC.",
                     )
                     .size(12.0)
                     .color(p.text_secondary),
@@ -312,7 +312,7 @@ impl ModsApp {
                     ui.set_width(ui.available_width());
                     ui.label(
                         RichText::new(
-                            "No history events recorded yet. Toggle a mod, reorder, or launch Fable to start building your timeline.",
+                            "Nothing yet. Changes you make appear here.",
                         )
                         .color(p.text_muted),
                     );
@@ -332,7 +332,7 @@ impl ModsApp {
                             );
                             ui.label(
                                 RichText::new(&item.timestamp)
-                                    .size(11.0)
+                                    .size(12.0)
                                     .monospace()
                                     .color(p.text_muted),
                             );
@@ -343,9 +343,9 @@ impl ModsApp {
                             );
                             if item.snapshot_off.is_some()
                                 && ui
-                                    .small_button(format!("Restore snapshot #{idx}"))
+                                    .small_button(format!("Go back to #{idx}"))
                                     .on_hover_text(
-                                        "Restore mod switches and load order to this exact point in time",
+                                        "Restores mod switches and load order from that moment",
                                     )
                                     .clicked()
                             {
@@ -363,12 +363,12 @@ impl ModsApp {
                     Ok(()) => {
                         self.push_toast(
                             false,
-                            format!("Time Machine restored setup from {}.", entry.timestamp),
+                            format!("Went back to your setup from {}.", entry.timestamp),
                             None,
                         );
                         self.refresh_all();
                     }
-                    Err(err) => self.push_toast(true, format!("Rollback failed: {err}"), None),
+                    Err(err) => self.push_toast(true, format!("Could not go back: {err}"), None),
                 }
             }
         }
@@ -402,14 +402,14 @@ impl ModsApp {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(
-                    RichText::new("Security & Mod Integrity Auditor")
+                    RichText::new("Check mod files")
                         .size(15.0)
                         .strong()
                         .color(p.text_primary),
                 );
                 ui.label(
                     RichText::new(
-                        "Inspect Native DLL / Game Memory mods, SHA-256 hashes, Windows Mark-of-the-Web (MOTW), and verify installed files against a SHA-256 tamper baseline.",
+                        "Remember how your mod files look now, and check later whether any were changed.",
                     )
                     .size(12.0)
                     .color(p.text_secondary),
@@ -419,9 +419,9 @@ impl ModsApp {
                     if ui
                         .add(
                             egui::Button::new(
-                                RichText::new("Record integrity baseline")
+                                RichText::new("Remember current files")
                                     .strong()
-                                    .color(Color32::WHITE),
+                                    .color(p.on_accent),
                             )
                             .fill(p.accent)
                             .stroke(Stroke::NONE)
@@ -431,10 +431,10 @@ impl ModsApp {
                     {
                         do_record = true;
                     }
-                    if ui.button("Verify mod integrity").clicked() {
+                    if ui.button("Check for changes").clicked() {
                         do_verify = true;
                     }
-                    if ui.button("Re-scan security audit").clicked() {
+                    if ui.button("Scan again").clicked() {
                         do_audit = true;
                     }
                 });
@@ -446,7 +446,7 @@ impl ModsApp {
                             p.accent_highlight,
                             p.accent_soft,
                             format!(
-                                "Integrity verified — {} file(s) match baseline ({})",
+                                "No changes. {} file(s) are the same as on {}.",
                                 rep.verified_ok, rep.baseline_timestamp
                             ),
                         )
@@ -455,7 +455,7 @@ impl ModsApp {
                             p.coral,
                             p.coral_soft,
                             format!(
-                                "Integrity drift detected — {} modified, {} missing, {} added",
+                                "Files changed: {} modified, {} missing, {} added",
                                 rep.modified.len(),
                                 rep.missing.len(),
                                 rep.added.len()
@@ -473,21 +473,21 @@ impl ModsApp {
                             for f in rep.modified.iter().take(6) {
                                 ui.label(
                                     RichText::new(format!("Modified: {f}"))
-                                        .size(11.5)
+                                        .size(12.0)
                                         .monospace(),
                                 );
                             }
                             for f in rep.missing.iter().take(6) {
                                 ui.label(
                                     RichText::new(format!("Missing: {f}"))
-                                        .size(11.5)
+                                        .size(12.0)
                                         .monospace(),
                                 );
                             }
                             for f in rep.added.iter().take(6) {
                                 ui.label(
                                     RichText::new(format!("Added: {f}"))
-                                        .size(11.5)
+                                        .size(12.0)
                                         .monospace(),
                                 );
                             }
@@ -523,7 +523,7 @@ impl ModsApp {
                                 "{} · {} file(s)",
                                 audit.mod_id, audit.total_files
                             ))
-                            .size(11.5)
+                            .size(12.0)
                             .color(p.text_muted),
                         );
                     });
@@ -532,7 +532,7 @@ impl ModsApp {
                         ui.horizontal_wrapped(|ui| {
                             ui.label(
                                 RichText::new(&bin.rel_path)
-                                    .size(11.5)
+                                    .size(12.0)
                                     .monospace()
                                     .strong()
                                     .color(p.coral),
@@ -540,9 +540,9 @@ impl ModsApp {
                             theme::badge_pill(
                                 ui,
                                 if bin.has_motw {
-                                    "MOTW present"
+                                    "From the internet"
                                 } else {
-                                    "Local / Unblocked"
+                                    "Not blocked by Windows"
                                 },
                                 if bin.has_motw {
                                     p.gold
@@ -561,7 +561,7 @@ impl ModsApp {
                                     &bin.sha256[..bin.sha256.len().min(16)],
                                     format_bytes(bin.size_bytes)
                                 ))
-                                .size(11.0)
+                                .size(12.0)
                                 .monospace()
                                 .color(p.text_muted),
                             );
@@ -581,7 +581,7 @@ impl ModsApp {
                     self.push_toast(
                         false,
                         format!(
-                            "Recorded SHA-256 integrity baseline for {} file(s).",
+                            "Remembered {} file(s).",
                             b.files.len()
                         ),
                         None,
@@ -598,9 +598,9 @@ impl ModsApp {
                     self.push_toast(
                         !clean,
                         if clean {
-                            "Integrity check passed: all mod files match baseline.".to_owned()
+                            "No mod files changed.".to_owned()
                         } else {
-                            "Integrity drift detected — review modified/missing files in Security."
+                            "Some mod files changed. See the list on this page."
                                 .to_owned()
                         },
                         None,
@@ -625,14 +625,14 @@ impl ModsApp {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(
-                    RichText::new("Mod Scaffolding & Packaging Wizard")
+                    RichText::new("Your new mod")
                         .size(15.0)
                         .strong()
                         .color(p.text_primary),
                 );
                 ui.label(
                     RichText::new(
-                        "Scaffold a schema-validated FableExt mod (manifest.json + Lua 5.4 script + config.defaults.toml) and pack a shareable .zip in FableExtMods/_exports/.",
+                        "Creates the files a mod needs and a zip you can share (in FableExtMods/_exports/).",
                     )
                     .size(12.0)
                     .color(p.text_secondary),
@@ -685,31 +685,33 @@ impl ModsApp {
                     .labelled_by(lbl.id);
                 });
                 ui.add_space(8.0);
-                ui.checkbox(
+                theme::checkbox(
+                    ui,
+                    p,
                     &mut self.tools.creator_include_lua,
-                    "Include starter scripts/init.lua (sandboxed Lua 5.4)",
+                    "Add an example script (scripts/init.lua)",
                 );
-                ui.checkbox(
+                theme::checkbox(
+                    ui,
+                    p,
                     &mut self.tools.creator_include_config,
-                    "Include config.defaults.toml (visual settings editor ready)",
+                    "Add example settings (config.defaults.toml)",
                 );
-                ui.checkbox(
+                theme::checkbox(
+                    ui,
+                    p,
                     &mut self.tools.creator_install_now,
-                    "Also install directly into FableExtMods/",
+                    "Also install it now",
                 );
                 ui.add_space(10.0);
-                if ui
-                    .add_enabled(
-                        !(game_running && self.tools.creator_install_now),
-                        egui::Button::new(
-                            RichText::new("Create & Pack Mod (.zip)")
-                                .strong()
-                                .color(Color32::WHITE),
-                        )
-                        .fill(p.accent)
-                        .stroke(Stroke::NONE)
-                        .corner_radius(CornerRadius::same(8)),
-                    )
+                if theme::primary_button(
+                    ui,
+                    p,
+                    None,
+                    "Create mod",
+                    !(game_running && self.tools.creator_install_now),
+                    "Close the game first.",
+                )
                     .clicked()
                 {
                     do_create = true;
@@ -762,7 +764,7 @@ impl ModsApp {
         };
         let mut close = ctx.input(|i| i.key_pressed(egui::Key::Escape));
 
-        egui::Window::new("Conflict Diff Viewer")
+        egui::Window::new("Compare files")
             .collapsible(false)
             .resizable(true)
             .order(egui::Order::Foreground)
@@ -807,7 +809,7 @@ impl ModsApp {
                 } else {
                     ui.label(
                         RichText::new(format!(
-                            "+{} line(s) added in winner, -{} line(s) removed from overridden mod",
+                            "{} line(s) only in the file in use, {} line(s) only in the other file",
                             diff.added_count, diff.removed_count
                         ))
                         .size(12.0)
@@ -841,7 +843,7 @@ impl ModsApp {
                                                 ui.set_width(ui.available_width());
                                                 ui.label(
                                                     RichText::new(format!("{prefix} {}", line.text))
-                                                        .size(11.5)
+                                                        .size(12.0)
                                                         .monospace()
                                                         .color(fg),
                                                 );
@@ -851,7 +853,7 @@ impl ModsApp {
                         });
                 }
                 ui.add_space(10.0);
-                if ui.button("Close diff viewer").clicked() {
+                if ui.button("Close").clicked() {
                     close = true;
                 }
             });
@@ -867,7 +869,7 @@ impl ModsApp {
         };
         let mut close = ctx.input(|i| i.key_pressed(egui::Key::Escape));
 
-        egui::Window::new("Read-Only File Preview")
+        egui::Window::new("File preview")
             .collapsible(false)
             .resizable(true)
             .order(egui::Order::Foreground)
@@ -910,7 +912,7 @@ impl ModsApp {
                                 .show(ui, |ui| {
                                     ui.label(
                                         RichText::new(&preview.content)
-                                            .size(11.8)
+                                            .size(12.0)
                                             .monospace()
                                             .color(p.text_primary),
                                     );
@@ -918,7 +920,7 @@ impl ModsApp {
                         });
                 }
                 ui.add_space(10.0);
-                if ui.button("Close file preview").clicked() {
+                if ui.button("Close").clicked() {
                     close = true;
                 }
             });
@@ -934,39 +936,41 @@ impl ModsApp {
         }
         let mut close = ctx.input(|i| i.key_pressed(egui::Key::Escape));
 
-        egui::Window::new("Keyboard Shortcuts")
+        egui::Window::new("Keyboard shortcuts")
             .collapsible(false)
             .resizable(false)
             .order(egui::Order::Foreground)
             .default_size([460.0, 290.0])
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                ui.label(
-                    RichText::new("Navigate Fable Mod Manager without leaving the keyboard.")
-                        .size(12.5)
-                        .color(p.text_secondary),
-                );
-                ui.add_space(8.0);
-                for (keys, desc) in [
-                    ("Ctrl + K", "Open Spotlight Command Palette (mods, settings & actions)"),
-                    ("Ctrl + F", "Focus mod library search bar"),
-                    ("Ctrl + Z", "Undo last mod switch, bulk toggle, or load-order change"),
-                    ("?", "Toggle this Keyboard Shortcuts cheat-sheet"),
-                    ("↑ / ↓", "Select previous or next mod in the library"),
-                    ("Space", "Toggle the currently selected mod on or off"),
-                    ("Alt + ↑ / ↓", "Move selected mod up or down in load order"),
-                    ("Delete", "Prompt Recycle Bin removal for selected managed mod"),
-                ] {
-                    ui.horizontal(|ui| {
-                        theme::badge_pill(ui, keys, p.accent_highlight, p.bg_input);
-                        ui.label(RichText::new(desc).size(12.5).color(p.text_primary));
-                    });
-                    ui.add_space(3.0);
-                }
-                ui.add_space(10.0);
-                if ui.button("Close shortcuts").clicked() {
-                    close = true;
-                }
+                theme::dialog_body(ui, |ui| {
+                    ui.label(
+                        RichText::new("Tab moves between buttons. Enter or Space presses them. Escape closes dialogs.")
+                            .size(12.5)
+                            .color(p.text_secondary),
+                    );
+                    ui.add_space(8.0);
+                    for (keys, desc) in [
+                        ("Ctrl + K", "Search mods, settings and actions"),
+                        ("Ctrl + F", "Search your mods"),
+                        ("Ctrl + Z", "Undo the last switch or order change"),
+                        ("?", "Show or hide this list"),
+                        ("↑ / ↓", "Previous or next mod"),
+                        ("Space", "Switch the selected mod on or off"),
+                        ("Alt + ↑ / ↓", "Move selected mod up or down in load order"),
+                        ("Delete", "Move the selected mod to the Recycle Bin (asks first)"),
+                    ] {
+                        ui.horizontal(|ui| {
+                            theme::badge_pill(ui, keys, p.accent_highlight, p.bg_input);
+                            ui.label(RichText::new(desc).size(12.5).color(p.text_primary));
+                        });
+                        ui.add_space(3.0);
+                    }
+                    ui.add_space(10.0);
+                    if ui.button("Close").clicked() {
+                        close = true;
+                    }
+                });
             });
 
         if close {
@@ -1008,414 +1012,125 @@ impl ModsApp {
         }
 
         let Some(report) = self.tools.benchmark_report.clone() else {
-            ui.label(
-                RichText::new("Select a Fable folder to benchmark your mod load order.")
-                    .color(p.text_muted),
-            );
+            ui.label(RichText::new("Choose your game folder first.").color(p.text_muted));
             return;
         };
 
-        let (grade_fg, grade_bg) = match report.overall_tier {
-            ImpactTier::Negligible => (p.accent_highlight, p.accent_soft),
-            ImpactTier::Light => (p.blue, p.blue_soft),
-            ImpactTier::Moderate => (p.gold, p.gold_soft),
-            ImpactTier::Heavy => (p.coral, p.coral_soft),
-        };
+        ui.horizontal_wrapped(|ui| {
+            if theme::primary_button(ui, p, None, "Measure again", true, "").clicked() {
+                do_run = true;
+            }
+            if ui.button("Copy report").clicked() {
+                do_copy_md = true;
+            }
+        });
+        ui.add_space(8.0);
 
-        // 1. Hero Summary Card (Grade + Key Metrics + Measured Pipeline in one cohesive Apple card)
-        theme::card_frame(p, false, 12)
+        let t = &report.timings;
+        theme::card_frame(p, false, 10)
             .inner_margin(Margin::symmetric(14, 10))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    // Grade badge tile (explicit compact width so vertical_centered does not consume the row)
-                    egui::Frame::new()
-                        .fill(grade_bg)
-                        .stroke(Stroke::new(1.5, grade_fg.linear_multiply(0.55)))
-                        .corner_radius(CornerRadius::same(11))
-                        .inner_margin(Margin::symmetric(10, 6))
-                        .show(ui, |ui| {
-                            ui.set_width(68.0);
-                            ui.vertical_centered(|ui| {
-                                ui.label(
-                                    RichText::new(report.grade)
-                                        .size(21.0)
-                                        .strong()
-                                        .color(grade_fg),
-                                );
-                                ui.label(
-                                    RichText::new(report.overall_tier.label())
-                                        .size(10.0)
-                                        .strong()
-                                        .color(grade_fg),
-                                );
-                            });
-                        });
-
-                    ui.add_space(6.0);
-
-                    ui.vertical(|ui| {
-                        ui.label(
-                            RichText::new("Performance Self-Benchmark & Expected Game Impact")
-                                .size(14.5)
-                                .strong()
-                                .color(p.text_primary),
-                        );
-                        ui.label(
-                            RichText::new(format!(
-                                "{} · {} of {} mods active",
-                                report.overall_tier.expected_fps_band(),
-                                report.active_mods,
-                                report.total_mods
-                            ))
-                            .size(11.8)
-                            .color(p.text_secondary),
-                        );
-                        ui.add_space(3.0);
-                        ui.horizontal_wrapped(|ui| {
-                            if ui
-                                .add(
-                                    egui::Button::new(
-                                        RichText::new("Run Self-Benchmark")
-                                            .size(12.0)
-                                            .strong()
-                                            .color(Color32::WHITE),
-                                    )
-                                    .fill(p.accent)
-                                    .stroke(Stroke::NONE)
-                                    .corner_radius(CornerRadius::same(8)),
-                                )
-                                .clicked()
-                            {
-                                do_run = true;
-                            }
-                            if ui.button("Copy Markdown report").clicked() {
-                                do_copy_md = true;
-                            }
-                        });
+                ui.label(
+                    RichText::new("Measured on this PC")
+                        .size(15.0)
+                        .strong()
+                        .color(p.text_primary),
+                );
+                ui.label(
+                    RichText::new(format!(
+                        "{} of {} mods on. The game itself is not started or timed.",
+                        report.active_mods, report.total_mods
+                    ))
+                    .color(p.text_secondary),
+                );
+                ui.add_space(6.0);
+                egui::Grid::new("load_times_grid")
+                    .num_columns(2)
+                    .spacing([24.0, 4.0])
+                    .show(ui, |ui| {
+                        for (label, value) in [
+                            ("Find mods", format!("{:.1} ms", t.manifest_scan_ms)),
+                            ("Work out load order", format!("{:.1} ms", t.scene_solve_ms)),
+                            ("Check file conflicts", format!("{:.1} ms", t.conflict_scan_ms)),
+                            (
+                                "Read mod files",
+                                format!(
+                                    "{:.1} ms for {}",
+                                    t.disk_stream_ms,
+                                    format_bytes(t.bytes_streamed)
+                                ),
+                            ),
+                        ] {
+                            ui.label(RichText::new(label).color(p.text_secondary));
+                            ui.label(RichText::new(value).strong().color(p.text_primary));
+                            ui.end_row();
+                        }
                     });
-                });
-
-                ui.add_space(7.0);
-
-                // 3-Column Metrics Row
-                let metric_cols = if ui.available_width() >= 540.0 { 3 } else { 1 };
-                ui.columns(metric_cols, |cols| {
-                    // Metric 1: Estimated Frame Budget
-                    egui::Frame::new()
-                        .fill(p.bg_input)
-                        .corner_radius(CornerRadius::same(9))
-                        .inner_margin(Margin::symmetric(10, 7))
-                        .show(&mut cols[0], |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.label(
-                                RichText::new("EST. FRAME OVERHEAD")
-                                    .size(9.5)
-                                    .strong()
-                                    .color(p.text_muted),
-                            );
-                            ui.label(
-                                RichText::new(format!("{:.2} ms / frame", report.estimated_frame_ms))
-                                    .size(15.0)
-                                    .strong()
-                                    .color(grade_fg),
-                            );
-                            let pct60 = (report.estimated_frame_ms / FRAME_BUDGET_60_FPS_MS) * 100.0;
-                            let pct120 = (report.estimated_frame_ms / FRAME_BUDGET_120_FPS_MS) * 100.0;
-                            ui.label(
-                                RichText::new(format!(
-                                    "{pct60:.1}% of 60 FPS · {pct120:.1}% of 120 FPS"
-                                ))
-                                .size(10.5)
-                                .color(p.text_secondary),
-                            );
-                            ui.add_space(3.0);
-                            let bar_frac =
-                                (report.estimated_frame_ms / FRAME_BUDGET_120_FPS_MS).clamp(0.02, 1.0)
-                                    as f32;
-                            let (bar_r, _) = ui.allocate_exact_size(
-                                egui::vec2(ui.available_width(), 5.0),
-                                egui::Sense::hover(),
-                            );
-                            ui.painter()
-                                .rect_filled(bar_r, CornerRadius::same(3), p.bg_card);
-                            let fill_r = egui::Rect::from_min_size(
-                                bar_r.min,
-                                egui::vec2(bar_r.width() * bar_frac, bar_r.height()),
-                            );
-                            ui.painter()
-                                .rect_filled(fill_r, CornerRadius::same(3), grade_fg);
-                        });
-
-                    // Metric 2: Estimated Resident VRAM & Lua VM RAM Cap
-                    let col1_idx = if metric_cols == 3 { 1 } else { 0 };
-                    egui::Frame::new()
-                        .fill(p.bg_input)
-                        .corner_radius(CornerRadius::same(9))
-                        .inner_margin(Margin::symmetric(10, 7))
-                        .show(&mut cols[col1_idx], |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.label(
-                                RichText::new("EST. VRAM & LUA RAM CAP")
-                                    .size(9.5)
-                                    .strong()
-                                    .color(p.text_muted),
-                            );
-                            let vram_headline = if report.estimated_total_vram_bytes == 0 {
-                                "Minimal (0 B)".to_owned()
-                            } else {
-                                format_bytes(report.estimated_total_vram_bytes)
-                            };
-                            ui.label(
-                                RichText::new(vram_headline)
-                                    .size(15.0)
-                                    .strong()
-                                    .color(p.text_primary),
-                            );
-                            ui.label(
-                                RichText::new(format!(
-                                    "Lua VM cap: {} · {} hot-tick mod(s)",
-                                    format_bytes(report.estimated_lua_memory_cap_bytes as u64),
-                                    report.hot_hook_mods
-                                ))
-                                .size(10.5)
-                                .color(p.text_secondary),
-                            );
-                        });
-
-                    // Metric 3: Measured Drive Throughput & Startup Load
-                    let col2_idx = if metric_cols == 3 { 2 } else { 0 };
-                    egui::Frame::new()
-                        .fill(p.bg_input)
-                        .corner_radius(CornerRadius::same(9))
-                        .inner_margin(Margin::symmetric(10, 7))
-                        .show(&mut cols[col2_idx], |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.label(
-                                RichText::new("MEASURED STARTUP LOAD")
-                                    .size(9.5)
-                                    .strong()
-                                    .color(p.text_muted),
-                            );
-                            let pipeline_ms = report.timings.manifest_scan_ms
-                                + report.timings.scene_solve_ms
-                                + report.timings.conflict_scan_ms
-                                + report.timings.estimated_full_load_ms;
-                            let speed_headline = if report.timings.bytes_streamed >= 256 * 1024
-                                && report.timings.disk_read_mb_s > 0.0
-                            {
-                                format!("{:.0} MB/s", report.timings.disk_read_mb_s)
-                            } else {
-                                format!("{pipeline_ms:.1} ms total")
-                            };
-                            ui.label(
-                                RichText::new(speed_headline)
-                                    .size(15.0)
-                                    .strong()
-                                    .color(p.text_primary),
-                            );
-                            ui.label(
-                                RichText::new(format!(
-                                    "Streamed {} in {:.1} ms",
-                                    format_bytes(report.timings.total_active_disk_bytes),
-                                    report.timings.disk_stream_ms
-                                ))
-                                .size(10.5)
-                                .color(p.text_secondary),
-                            );
-                        });
-                });
-
-                ui.add_space(7.0);
-                ui.horizontal_wrapped(|ui| {
+                if t.total_active_disk_bytes > t.bytes_streamed {
                     ui.label(
-                        RichText::new("MEASURED LOCAL STARTUP PIPELINE")
-                            .size(9.5)
-                            .strong()
-                            .color(p.text_muted),
-                    );
-                    theme::badge_pill(
-                        ui,
-                        &format!("Discover {:.1} ms", report.timings.manifest_scan_ms),
-                        p.text_primary,
-                        p.bg_input,
-                    );
-                    theme::badge_pill(
-                        ui,
-                        &format!("Solve {:.1} ms", report.timings.scene_solve_ms),
-                        p.text_primary,
-                        p.bg_input,
-                    );
-                    theme::badge_pill(
-                        ui,
-                        &format!("Conflicts {:.1} ms", report.timings.conflict_scan_ms),
-                        p.text_primary,
-                        p.bg_input,
-                    );
-                    theme::badge_pill(
-                        ui,
-                        &format!("Disk {:.1} ms", report.timings.disk_stream_ms),
-                        p.accent_highlight,
-                        p.accent_soft,
-                    );
-                });
-                if let Some(first_tip) = report.recommendations.first() {
-                    ui.add_space(4.0);
-                    ui.label(
-                        RichText::new(format!("• {first_tip}"))
-                            .size(11.3)
-                            .color(p.text_secondary),
+                        RichText::new(format!(
+                            "Your active mods hold {}. Only the first part was read.",
+                            format_bytes(t.total_active_disk_bytes)
+                        ))
+                        .size(12.0)
+                        .color(p.text_secondary),
                     );
                 }
             });
+        ui.add_space(12.0);
 
-        ui.add_space(8.0);
-
-        // 3. Per-Mod Impact Breakdown Table (Sorted Heaviest First)
         ui.label(
-            RichText::new("PER-MOD EXPECTED IMPACT (SORTED HEAVIEST FIRST)")
-                .size(10.5)
+            RichText::new("What each mod contains")
+                .size(15.0)
                 .strong()
-                .color(p.text_muted),
+                .color(p.text_primary),
         );
-        ui.add_space(6.0);
-
+        ui.add_space(4.0);
         if report.per_mod.is_empty() {
-            ui.label(RichText::new("No mods installed to benchmark.").color(p.text_muted));
-        } else {
-            for m in &report.per_mod {
-                let (tier_fg, tier_bg) = match m.tier {
-                    ImpactTier::Negligible => (p.accent_highlight, p.accent_soft),
-                    ImpactTier::Light => (p.blue, p.blue_soft),
-                    ImpactTier::Moderate => (p.gold, p.gold_soft),
-                    ImpactTier::Heavy => (p.coral, p.coral_soft),
-                };
-                theme::card_frame(p, false, 10)
-                    .inner_margin(Margin::symmetric(12, 9))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(
-                                RichText::new(&m.name)
-                                    .size(13.5)
-                                    .strong()
-                                    .color(if m.enabled {
-                                        p.text_primary
-                                    } else {
-                                        p.text_muted
-                                    }),
-                            );
-                            if !m.enabled {
-                                theme::badge_pill(ui, "Disabled", p.text_muted, p.bg_input);
-                            }
-                            theme::badge_pill(
-                                ui,
-                                &format!("{} (score {})", m.tier.label(), m.score),
-                                tier_fg,
-                                tier_bg,
-                            );
-                            if m.estimated_frame_ms > 0.005 {
-                                theme::badge_pill(
-                                    ui,
-                                    &format!("~{:.2} ms/frame", m.estimated_frame_ms),
-                                    p.text_secondary,
-                                    p.bg_input,
-                                );
-                            }
-                            if m.estimated_vram_bytes > 0 {
-                                theme::badge_pill(
-                                    ui,
-                                    &format!("VRAM ~{}", format_bytes(m.estimated_vram_bytes)),
-                                    p.gold,
-                                    p.gold_soft,
-                                );
-                            }
-                            if m.hot_tick_hooks > 0 {
-                                theme::badge_pill(
-                                    ui,
-                                    &format!("{} tick hook(s)", m.hot_tick_hooks),
-                                    p.blue,
-                                    p.blue_soft,
-                                );
-                            }
-                            if m.has_native_dll {
-                                theme::badge_pill(ui, "Native DLL", p.coral, p.coral_soft);
-                            }
-                            if m.observed_slow_events > 0 {
-                                theme::badge_pill(
-                                    ui,
-                                    &format!("{} log overrun(s)", m.observed_slow_events),
-                                    p.coral,
-                                    p.coral_soft,
-                                );
-                            }
-                            if ui
-                                .small_button(format!("Inspect {}", m.mod_id))
-                                .clicked()
-                            {
-                                inspect_mod_id = Some(m.mod_id.clone());
-                            }
-                            if !game_running {
-                                let verb = if m.enabled { "Disable" } else { "Enable" };
-                                if ui
-                                    .small_button(format!("{verb} {}", m.mod_id))
-                                    .clicked()
-                                {
-                                    toggle_mod_req = Some((m.mod_id.clone(), !m.enabled));
-                                }
-                            }
-                        });
-
-                        let detail = if m.reasons.is_empty() {
-                            format!(
-                                "Lightweight declarative/data mod ({} on disk).",
-                                format_bytes(m.disk_bytes)
-                            )
-                        } else {
-                            m.reasons.join(" · ")
-                        };
-                        ui.label(RichText::new(detail).size(11.5).color(p.text_secondary));
-                    });
-                ui.add_space(5.0);
-            }
+            ui.label(RichText::new("No mods installed.").color(p.text_muted));
         }
-
-        if report.recommendations.len() > 1 {
-            ui.add_space(4.0);
-            theme::card_frame(p, false, 10)
-                .inner_margin(Margin::symmetric(12, 8))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(
-                        RichText::new("ADDITIONAL OPTIMIZATION TIPS")
-                            .size(9.5)
-                            .strong()
-                            .color(p.text_muted),
-                    );
-                    for tip in report.recommendations.iter().skip(1) {
-                        ui.label(
-                            RichText::new(format!("• {tip}"))
-                                .size(11.5)
-                                .color(p.text_secondary),
-                        );
+        for m in &report.per_mod {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(&m.name).strong().color(p.text_primary));
+                ui.label(
+                    RichText::new(format!(
+                        "{}, {}",
+                        if m.enabled { "On" } else { "Off" },
+                        format_bytes(m.disk_bytes)
+                    ))
+                    .color(p.text_secondary),
+                );
+                if ui.small_button(format!("Inspect {}", m.mod_id)).clicked() {
+                    inspect_mod_id = Some(m.mod_id.clone());
+                }
+                if !game_running {
+                    let verb = if m.enabled { "Switch off" } else { "Switch on" };
+                    if ui.small_button(format!("{verb} {}", m.mod_id)).clicked() {
+                        toggle_mod_req = Some((m.mod_id.clone(), !m.enabled));
                     }
-                });
+                }
+            });
+            if !m.notes.is_empty() {
+                ui.label(
+                    RichText::new(m.notes.join(". "))
+                        .size(12.5)
+                        .color(if m.observed_slow_events > 0 {
+                            p.gold
+                        } else {
+                            p.text_secondary
+                        }),
+                );
+            }
+            ui.add_space(4.0);
+            ui.separator();
         }
-
-        ui.add_space(6.0);
-        ui.label(
-            RichText::new(
-                "Note: Startup discovery, load-order solving, and disk throughput are benchmarked live on your drive. Expected in-game FPS & VRAM overhead are static estimates calibrated to FableExt's Lua 5.4 frame budgets and automatically factor in real FX-W410/FX-E402 runtime warnings once fablex.jsonl exists.",
-            )
-            .size(11.0)
-            .color(p.text_muted),
-        );
 
         if do_run {
             self.run_performance_benchmark();
             self.push_toast(
                 false,
-                "Completed local performance self-benchmark.".to_owned(),
+                "Load times measured.".to_owned(),
                 None,
             );
         }
@@ -1424,7 +1139,7 @@ impl ModsApp {
                 .copy_text(benchmark::format_benchmark_markdown(&report));
             self.push_toast(
                 false,
-                "Copied Performance Benchmark Markdown report to clipboard.".to_owned(),
+                "Report copied.".to_owned(),
                 None,
             );
         }

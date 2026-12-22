@@ -1,0 +1,135 @@
+//! Fix a problem: what needs attention now, then every tool that helps to find a cause.
+
+use super::*;
+use crate::app::{AttentionAction, FrameFacts};
+
+/// Where a line on this page leads.
+#[derive(Clone, Copy)]
+enum FixLink {
+    Page(ActivePage),
+    Tool(ToolsTab),
+}
+
+/// Title, short description and target of one row.
+type FixEntry<'a> = (&'a str, &'a str, FixLink);
+
+impl ModsApp {
+    pub(crate) fn render_fix_page(&mut self, ui: &mut Ui, p: &Palette, frame: &FrameFacts) {
+        let ready = self.has_ready_mods_dir();
+        let conflicts = self.conflict_report.all_conflicts.len();
+        let conflicts_text = if conflicts == 0 {
+            "No two active mods change the same file.".to_owned()
+        } else {
+            format!("{conflicts} file(s) are changed by more than one mod. Often this is fine.")
+        };
+        let mut run: Option<AttentionAction> = None;
+        let mut open: Option<FixLink> = None;
+
+        ScrollArea::vertical()
+            .id_salt("fix_page_scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                theme::page_header(
+                    ui,
+                    p,
+                    "Fix a problem",
+                    if frame.attention.is_empty() {
+                        "Nothing needs your attention right now."
+                    } else {
+                        "Start with what needs your attention."
+                    },
+                    None,
+                );
+                for item in &frame.attention {
+                    egui::Frame::new()
+                        .fill(p.gold_soft)
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::symmetric(12, 8))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(RichText::new(&item.text).color(p.gold));
+                            if !item.actions.is_empty() {
+                                ui.horizontal_wrapped(|ui| {
+                                    for (label, action) in &item.actions {
+                                        if ui.button(*label).clicked() {
+                                            run = Some(*action);
+                                        }
+                                    }
+                                });
+                            }
+                        });
+                    ui.add_space(4.0);
+                }
+
+                let groups: [(&str, Vec<FixEntry<'_>>); 3] = [
+                    (
+                        "Find the cause",
+                        vec![
+                            (
+                                "Check my setup",
+                                "Looks at the game, FableExt and every mod, and explains what is wrong.",
+                                FixLink::Page(ActivePage::Doctor),
+                            ),
+                            (
+                                "Find a crashing mod",
+                                "Switches mods off in turns until the one that crashes is left.",
+                                FixLink::Page(ActivePage::Bisector),
+                            ),
+                            (
+                                "Game logs",
+                                "Errors and warnings from the last time you played.",
+                                FixLink::Page(ActivePage::Logs),
+                            ),
+                            (
+                                "File conflicts",
+                                &conflicts_text,
+                                FixLink::Page(ActivePage::DataConflicts),
+                            ),
+                        ],
+                    ),
+                    (
+                        "Undo and protect",
+                        [ToolsTab::CleanVanilla, ToolsTab::SaveGuard, ToolsTab::History]
+                            .map(|t| (t.title(), t.summary(), FixLink::Tool(t)))
+                            .to_vec(),
+                    ),
+                    (
+                        "More tools",
+                        [
+                            ToolsTab::SupportBundle,
+                            ToolsTab::Security,
+                            ToolsTab::Benchmark,
+                            ToolsTab::RuntimeF10,
+                        ]
+                        .map(|t| (t.title(), t.summary(), FixLink::Tool(t)))
+                        .to_vec(),
+                    ),
+                ];
+                for (title, links) in groups {
+                    ui.add_space(8.0);
+                    ui.label(
+                        RichText::new(title)
+                            .size(15.0)
+                            .strong()
+                            .color(p.text_primary),
+                    );
+                    for (name, detail, link) in links {
+                        let enabled =
+                            ready || matches!(link, FixLink::Page(ActivePage::Doctor));
+                        if theme::list_row(ui, p, None, name, detail, None, enabled).clicked() {
+                            open = Some(link);
+                        }
+                    }
+                }
+            });
+
+        if let Some(action) = run {
+            self.run_attention_action(action);
+        }
+        match open {
+            Some(FixLink::Page(page)) => self.navigate_to_page(page),
+            Some(FixLink::Tool(tab)) => self.open_tool(tab),
+            None => {}
+        }
+    }
+}

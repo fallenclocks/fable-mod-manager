@@ -5,6 +5,9 @@ use super::*;
 enum PaletteCommand {
     Navigate(ActivePage),
     OpenToolsTab(ToolsTab),
+    AddModFromArchive,
+    AddModFromFolder,
+    OpenModsFolder,
     OpenShortcuts,
     ToggleTheme,
     SetAccent(AccentColor),
@@ -33,12 +36,12 @@ impl ModsApp {
         let has_ready_mods = self.has_ready_mods_dir();
         let needle = self.command_palette_query.trim().to_ascii_lowercase();
         let next_theme_label = match self.theme_mode() {
-            ThemeMode::Dark => "Switch to Albion Light theme",
-            ThemeMode::Light => "Switch to Albion Dark theme",
+            ThemeMode::Dark => "Use light mode",
+            ThemeMode::Light => "Use dark mode",
         };
         let next_density_label = match self.view_density() {
-            ViewDensity::Comfortable => "Switch to Compact row density",
-            ViewDensity::Compact => "Switch to Comfortable card density",
+            ViewDensity::Comfortable => "Compact view",
+            ViewDensity::Compact => "Comfortable view",
         };
 
         let mut items: Vec<(String, &'static str, Icon, PaletteCommand)> = Vec::new();
@@ -62,81 +65,59 @@ impl ModsApp {
                     Icon::Loadouts,
                     PaletteCommand::Navigate(ActivePage::Loadouts),
                 ));
+                for (title, icon, page) in [
+                    ("Game logs", Icon::Logs, ActivePage::Logs),
+                    ("File conflicts", Icon::DataTree, ActivePage::DataConflicts),
+                    ("Find a crashing mod", Icon::Bisector, ActivePage::Bisector),
+                ] {
+                    items.push((
+                        title.to_owned(),
+                        Section::Fix.label(),
+                        icon,
+                        PaletteCommand::Navigate(page),
+                    ));
+                }
+                for tab in ToolsTab::ALL {
+                    items.push((
+                        tab.title().to_owned(),
+                        tab.section().label(),
+                        Icon::Tools,
+                        PaletteCommand::OpenToolsTab(tab),
+                    ));
+                }
                 items.push((
-                    "Go to Data & Conflicts".to_owned(),
-                    "Page",
-                    Icon::DataTree,
-                    PaletteCommand::Navigate(ActivePage::DataConflicts),
-                ));
-                items.push((
-                    "Go to Runtime Logs".to_owned(),
-                    "Page",
-                    Icon::Logs,
-                    PaletteCommand::Navigate(ActivePage::Logs),
-                ));
-                items.push((
-                    "Go to Crash Bisector".to_owned(),
-                    "Page",
-                    Icon::Bisector,
-                    PaletteCommand::Navigate(ActivePage::Bisector),
-                ));
-                items.push((
-                    "Go to Tools".to_owned(),
-                    "Page",
-                    Icon::Tools,
-                    PaletteCommand::Navigate(ActivePage::Tools),
-                ));
-                items.push((
-                    "Run Performance Self-Benchmark & Impact Analyzer".to_owned(),
-                    "Tool",
-                    Icon::Doctor,
-                    PaletteCommand::OpenToolsTab(ToolsTab::Benchmark),
-                ));
-                items.push((
-                    "Open Downloads Shelf & Archive Scanner".to_owned(),
-                    "Tool",
+                    "Add a mod from a zip file…".to_owned(),
+                    "Action",
                     Icon::Folder,
-                    PaletteCommand::OpenToolsTab(ToolsTab::Downloads),
+                    PaletteCommand::AddModFromArchive,
                 ));
                 items.push((
-                    "Open Change History (Time Machine)".to_owned(),
-                    "Tool",
-                    Icon::Refresh,
-                    PaletteCommand::OpenToolsTab(ToolsTab::History),
+                    "Add a mod from a folder…".to_owned(),
+                    "Action",
+                    Icon::Folder,
+                    PaletteCommand::AddModFromFolder,
                 ));
                 items.push((
-                    "Open Security & Integrity Auditor".to_owned(),
-                    "Tool",
-                    Icon::Doctor,
-                    PaletteCommand::OpenToolsTab(ToolsTab::Security),
-                ));
-                items.push((
-                    "Open Mod Creator & Packaging Wizard".to_owned(),
-                    "Tool",
-                    Icon::Tools,
-                    PaletteCommand::OpenToolsTab(ToolsTab::ModCreator),
-                ));
-                items.push((
-                    "Auto-sort load order by dependencies".to_owned(),
+                    "Fix load order".to_owned(),
                     "Action",
                     Icon::Refresh,
                     PaletteCommand::AutoSortOrder,
                 ));
                 items.push((
-                    "Copy Markdown modlist".to_owned(),
+                    "Copy mod list (Markdown)".to_owned(),
                     "Export",
                     Icon::Loadouts,
                     PaletteCommand::CopyMarkdownModlist,
                 ));
                 items.push((
-                    "Backup configs & loadouts (.zip)".to_owned(),
+                    "Back up settings and loadouts".to_owned(),
                     "Backup",
                     Icon::Folder,
                     PaletteCommand::BackupConfigsZip,
                 ));
             }
             items.push((
-                "Go to Preferences".to_owned(),
+                "Go to Settings".to_owned(),
                 "Page",
                 Icon::Preferences,
                 PaletteCommand::Navigate(ActivePage::Preferences),
@@ -147,6 +128,14 @@ impl ModsApp {
                     "Undo",
                     Icon::Refresh,
                     PaletteCommand::UndoLast,
+                ));
+            }
+            if self.mods_dir.is_some() {
+                items.push((
+                    "Open mods folder".to_owned(),
+                    "Action",
+                    Icon::Folder,
+                    PaletteCommand::OpenModsFolder,
                 ));
             }
             items.push((
@@ -164,15 +153,15 @@ impl ModsApp {
             if has_ready_mods && !self.in_sample_mode {
                 if self.vanilla_unmounted {
                     items.push((
-                        "Re-mount modded setup".to_owned(),
-                        "Vanilla",
+                        "Turn mods back on".to_owned(),
+                        "Action",
                         Icon::Play,
                         PaletteCommand::RemountModded,
                     ));
                 } else {
                     items.push((
-                        "Clean Vanilla Restore".to_owned(),
-                        "Vanilla",
+                        "Turn all mods off…".to_owned(),
+                        "Action",
                         Icon::Tools,
                         PaletteCommand::CleanVanillaPrompt,
                     ));
@@ -180,13 +169,19 @@ impl ModsApp {
             }
         }
         items.push((
-            "Run FableExt Doctor".to_owned(),
+            "Go to Fix a problem".to_owned(),
+            "Page",
+            Icon::Tools,
+            PaletteCommand::Navigate(ActivePage::FixProblem),
+        ));
+        items.push((
+            "Check my setup".to_owned(),
             "Page",
             Icon::Doctor,
             PaletteCommand::Navigate(ActivePage::Doctor),
         ));
         items.push((
-            "Updates & SHA-256 Verification".to_owned(),
+            "Updates".to_owned(),
             "Page",
             Icon::Updates,
             PaletteCommand::Navigate(ActivePage::Updates),
@@ -199,7 +194,7 @@ impl ModsApp {
         ));
         if self.update_backend.is_some() {
             items.push((
-                "Check for App Updates (GitHub Releases)".to_owned(),
+                "Check for updates now (GitHub)".to_owned(),
                 "Updates",
                 Icon::Updates,
                 PaletteCommand::CheckForUpdates,
@@ -236,13 +231,13 @@ impl ModsApp {
             PaletteCommand::ToggleDensity,
         ));
         items.push((
-            "Keyboard Shortcuts Cheat-Sheet (?)".to_owned(),
+            "Keyboard shortcuts".to_owned(),
             "Help",
             Icon::Preferences,
             PaletteCommand::OpenShortcuts,
         ));
 
-        // Global Mod Settings Search inside Spotlight!
+        // Settings of every mod can be searched too.
         if !needle.is_empty() {
             for hit in global_config::search_global_configs(&self.global_config_index, &needle, 6) {
                 items.push((
@@ -268,7 +263,7 @@ impl ModsApp {
                     Icon::Mods,
                     PaletteCommand::InspectMod(m.mod_id.clone(), Some(InspectorTab::Overview)),
                 ));
-                let verb = if m.player_off { "Enable" } else { "Disable" };
+                let verb = if m.player_off { "Switch on" } else { "Switch off" };
                 items.push((
                     format!("{verb} {} ({})", m.name, m.mod_id),
                     "Toggle",
@@ -343,7 +338,7 @@ impl ModsApp {
                 ui.horizontal(|ui| {
                     let lbl = ui.label(
                         RichText::new("Command search")
-                            .size(11.0)
+                            .size(12.0)
                             .strong()
                             .color(p.text_muted),
                     );
@@ -353,7 +348,7 @@ impl ModsApp {
                             .add(
                                 egui::Button::new(
                                     RichText::new("ESC")
-                                        .size(10.5)
+                                        .size(12.0)
                                         .strong()
                                         .color(p.text_muted),
                                 )
@@ -361,7 +356,7 @@ impl ModsApp {
                                 .stroke(Stroke::NONE)
                                 .corner_radius(CornerRadius::same(6)),
                             )
-                            .on_hover_text("Close Spotlight palette")
+                            .on_hover_text("Close")
                             .clicked()
                         {
                             close = true;
@@ -416,7 +411,7 @@ impl ModsApp {
                 } else {
                     ScrollArea::vertical()
                         .id_salt("command_palette_scroll")
-                        .max_height(265.0)
+                        .max_height((ctx.content_rect().height() - 240.0).clamp(90.0, 265.0))
                         .show(ui, |ui| {
                             for (row_idx, (idx, title, kind, icon)) in filtered.iter().enumerate() {
                                 let is_sel = row_idx == self.command_palette_selected;
@@ -483,6 +478,9 @@ impl ModsApp {
                                         });
                                     })
                                     .response;
+                                if is_sel && (key_down || key_up) {
+                                    row_resp.scroll_to_me(None);
+                                }
                                 if row_resp.hovered() {
                                     self.command_palette_selected = row_idx;
                                 }
@@ -497,7 +495,7 @@ impl ModsApp {
                 ui.horizontal(|ui| {
                     ui.label(
                         RichText::new("↑↓ Navigate  ·  ↵ Run  ·  Esc Close")
-                            .size(11.0)
+                            .size(12.0)
                             .color(p.text_muted),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -505,7 +503,7 @@ impl ModsApp {
                             .add(
                                 egui::Button::new(
                                     RichText::new("Close palette")
-                                        .size(11.5)
+                                        .size(12.0)
                                         .color(p.text_muted),
                                 )
                                 .fill(Color32::TRANSPARENT)
@@ -526,10 +524,18 @@ impl ModsApp {
             self.command_palette_selected = 0;
             match cmd {
                 PaletteCommand::Navigate(page) => self.navigate_to_page(page),
-                PaletteCommand::OpenToolsTab(tab) => {
-                    self.tools.tab = tab;
-                    self.navigate_to_page(ActivePage::Tools);
+                PaletteCommand::OpenToolsTab(tab) => self.open_tool(tab),
+                PaletteCommand::AddModFromArchive => {
+                    if let Some(path) = self.platform.pick_mod_archive() {
+                        self.queue_install_path(path);
+                    }
                 }
+                PaletteCommand::AddModFromFolder => {
+                    if let Some(path) = self.platform.pick_mod_folder() {
+                        self.queue_install_path(path);
+                    }
+                }
+                PaletteCommand::OpenModsFolder => self.open_mods_folder(),
                 PaletteCommand::OpenShortcuts => self.shortcuts_overlay_open = true,
                 PaletteCommand::ToggleTheme => self.toggle_theme(),
                 PaletteCommand::SetAccent(acc) => {
@@ -546,7 +552,7 @@ impl ModsApp {
                     ctx.copy_text(mod_insights::export_modlist_markdown(&entries, false));
                     self.push_toast(
                         false,
-                        "Copied Markdown modlist table to clipboard.".to_owned(),
+                        "Mod list copied.".to_owned(),
                         None,
                     );
                 }
@@ -555,7 +561,7 @@ impl ModsApp {
                         match export_config_backup_zip(mods_dir) {
                             Ok(path) => self.push_toast(
                                 false,
-                                format!("Saved config backup to {}.", path.display()),
+                                format!("Backup saved to {}.", path.display()),
                                 None,
                             ),
                             Err(err) => {
@@ -567,8 +573,7 @@ impl ModsApp {
                 PaletteCommand::Refresh => self.refresh_all(),
                 PaletteCommand::LaunchOptions => self.launch_options_open = true,
                 PaletteCommand::CleanVanillaPrompt => {
-                    self.active_page = ActivePage::Tools;
-                    self.tools.tab = ToolsTab::CleanVanilla;
+                    self.open_tool(ToolsTab::CleanVanilla);
                     self.confirm_vanilla_restore_open = true;
                 }
                 PaletteCommand::RemountModded => self.execute_remount_modded(),

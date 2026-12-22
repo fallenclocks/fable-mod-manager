@@ -70,7 +70,7 @@ pub fn clean_vanilla_restore(
     mods_dir: &Path,
 ) -> Result<VanillaRestoreOutcome, String> {
     if is_game_running(mods_dir) {
-        return Err("Close Fable before running Clean Vanilla Restore.".to_owned());
+        return Err("Close the game before turning all mods off.".to_owned());
     }
 
     let (previous_mods_state, _) = load_mods_state(mods_dir);
@@ -119,12 +119,12 @@ pub fn clean_vanilla_restore(
 /// Vanilla Restore snapshot in one click.
 pub fn remount_modded_setup(game_dir: &Path, mods_dir: &Path) -> Result<(), String> {
     if is_game_running(mods_dir) {
-        return Err("Close Fable before re-mounting your modded setup.".to_owned());
+        return Err("Close the game before turning mods back on.".to_owned());
     }
 
     let snap_file = snapshot_path(mods_dir);
     let raw = fs::read_to_string(&snap_file)
-        .map_err(|e| format!("Could not read vanilla restore snapshot: {e}"))?;
+        .map_err(|e| format!("Could not read your saved mod setup: {e}"))?;
     let snapshot: VanillaRestoreSnapshot =
         serde_json::from_str(&raw).map_err(|e| format!("Invalid restore snapshot: {e}"))?;
 

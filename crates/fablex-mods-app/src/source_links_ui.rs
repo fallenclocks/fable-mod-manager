@@ -135,6 +135,11 @@ fn address_label(ui: &mut Ui, p: &Palette, url: &SourceUrl) {
     ui.add(egui::Label::new(job).wrap());
 }
 
+/// Height for a list inside a dialog. Low windows get less, so the buttons stay in view.
+fn list_height(ui: &Ui, most: f32) -> f32 {
+    (ui.ctx().content_rect().height() - 320.0).clamp(80.0, most)
+}
+
 /// One optional link field. Returns `false` while it holds something that is not a usable address.
 fn link_field(ui: &mut Ui, p: &Palette, label: &str, text: &mut String) -> bool {
     let lbl = ui.label(small(label, p.text_secondary));
@@ -159,6 +164,13 @@ fn link_field(ui: &mut Ui, p: &Palette, label: &str, text: &mut String) -> bool 
 impl SourceLinksState {
     pub(crate) const fn dialog_open(&self) -> bool {
         self.prompt.is_some() || self.share.is_some()
+    }
+
+    /// Closes the open dialog. Nothing is opened or copied.
+    pub(crate) fn close_dialog(&mut self) {
+        if self.prompt.take().is_none() {
+            self.share = None;
+        }
     }
 
     /// Fills the install dialog's fields with the links the plan would keep.
@@ -434,7 +446,7 @@ impl ModsApp {
                 self.push_toast(
                     false,
                     format!(
-                        "Generated and copied share code for '{}'{links}.",
+                        "Share code for '{}'{links} copied.",
                         loadout.name
                     ),
                     None,
@@ -458,40 +470,39 @@ impl ModsApp {
             .default_width(480.0)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                let links = &dialog.loadout.source_links;
-                ui.label(format!(
-                    "The share code for '{}' can tell others where to get these mods. Anyone with the code can read the links, so leave them out if one is private.",
-                    dialog.loadout.name
-                ));
-                ui.add_space(6.0);
-                ScrollArea::vertical()
-                    .id_salt("share_links_list")
-                    .max_height(240.0)
-                    .show(ui, |ui| {
-                        for (mod_id, url) in links {
-                            ui.label(RichText::new(mod_id).strong().color(p.text_primary));
-                            address_label(ui, p, url);
-                            ui.add_space(4.0);
-                        }
+                theme::dialog_body(ui, |ui| {
+                    let links = &dialog.loadout.source_links;
+                    ui.label(format!(
+                        "The share code for '{}' can tell others where to get these mods. Anyone with the code can read the links, so leave them out if one is private.",
+                        dialog.loadout.name
+                    ));
+                    ui.add_space(6.0);
+                    ScrollArea::vertical()
+                        .id_salt("share_links_list")
+                        .max_height(list_height(ui, 240.0))
+                        .show(ui, |ui| {
+                            for (mod_id, url) in links {
+                                ui.label(RichText::new(mod_id).strong().color(p.text_primary));
+                                address_label(ui, p, url);
+                                ui.add_space(4.0);
+                            }
+                        });
+                    theme::checkbox(
+                        ui,
+                        p,
+                        &mut dialog.include_links,
+                        format!("Include {}", plural_links(links.len())),
+                    );
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        let label = if dialog.include_links {
+                            "Copy code with links"
+                        } else {
+                            "Copy code without links"
+                        };
+                        do_copy = theme::primary_button(ui, p, None, label, true, "").clicked();
+                        do_cancel = ui.button("Cancel sharing").clicked();
                     });
-                ui.checkbox(
-                    &mut dialog.include_links,
-                    format!("Include {}", plural_links(links.len())),
-                );
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    let label = if dialog.include_links {
-                        "Copy code with links"
-                    } else {
-                        "Copy code without links"
-                    };
-                    do_copy = ui
-                        .add(
-                            egui::Button::new(RichText::new(label).strong().color(Color32::WHITE))
-                                .fill(p.accent),
-                        )
-                        .clicked();
-                    do_cancel = ui.button("Cancel sharing").clicked();
                 });
             });
         if do_copy {
@@ -520,33 +531,35 @@ impl ModsApp {
             .default_width(480.0)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                ui.label(
-                    RichText::new(format!("Site: {}", prompt.url.host()))
-                        .size(16.0)
-                        .strong()
-                        .color(p.text_primary),
-                );
-                ui.add_space(4.0);
-                ScrollArea::vertical()
-                    .id_salt("open_link_address")
-                    .max_height(180.0)
-                    .show(ui, |ui| address_label(ui, p, &prompt.url));
-                ui.add_space(6.0);
-                ui.colored_label(p.gold, prompt.origin.text());
-                if prompt.copied {
-                    ui.label(small("Address copied.", p.text_secondary));
-                }
-                if let Some(error) = &prompt.error {
-                    ui.colored_label(p.coral, error);
-                }
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    do_open = ui.button("Open in browser").clicked();
-                    if ui.button("Copy address").clicked() {
-                        ui.ctx().copy_text(prompt.url.to_string());
-                        prompt.copied = true;
+                theme::dialog_body(ui, |ui| {
+                    ui.label(
+                        RichText::new(format!("Site: {}", prompt.url.host()))
+                            .size(16.0)
+                            .strong()
+                            .color(p.text_primary),
+                    );
+                    ui.add_space(4.0);
+                    ScrollArea::vertical()
+                        .id_salt("open_link_address")
+                        .max_height(list_height(ui, 180.0))
+                        .show(ui, |ui| address_label(ui, p, &prompt.url));
+                    ui.add_space(6.0);
+                    ui.colored_label(p.gold, prompt.origin.text());
+                    if prompt.copied {
+                        ui.label(small("Address copied.", p.text_secondary));
                     }
-                    do_cancel = ui.button("Don't open").clicked();
+                    if let Some(error) = &prompt.error {
+                        ui.colored_label(p.coral, error);
+                    }
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        do_open = ui.button("Open in browser").clicked();
+                        if ui.button("Copy address").clicked() {
+                            ui.ctx().copy_text(prompt.url.to_string());
+                            prompt.copied = true;
+                        }
+                        do_cancel = ui.button("Don't open").clicked();
+                    });
                 });
             });
         if do_open {

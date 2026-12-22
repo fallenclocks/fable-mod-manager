@@ -14,12 +14,9 @@ impl ModsApp {
         let close = theme::page_header(
             ui,
             p,
-            "Updates & Integrity Verification",
-            &format!(
-                "Fable Mod Manager v{current_ver}  •  FableExt {}  •  Verified GitHub Releases + offline SHA-256",
-                self.fablex_version
-            ),
-            "Close updates",
+            "Updates",
+            &format!("You have Fable Mod Manager v{current_ver}."),
+            Some(Section::Settings.label()),
         );
 
         let repo_slug = self
@@ -42,103 +39,63 @@ impl ModsApp {
         ScrollArea::vertical()
             .id_salt("updates_page_scroll")
             .show(ui, |ui| {
-                // 1. Automatic GitHub Releases Card (compact single-header bar when idle)
-                theme::card_frame(p, false, 12)
-                    .inner_margin(Margin::symmetric(13, 9))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(
-                                RichText::new("Automatic Updates")
-                                    .size(14.0)
-                                    .strong()
-                                    .color(p.text_primary),
-                            );
-                            theme::badge_pill(
-                                ui,
-                                &format!("github.com/{repo_slug}"),
-                                p.text_secondary,
-                                p.bg_input,
-                            );
-                            let can_check =
-                                has_backend && !self.updater.checking && !self.updater.installing;
-                            if ui
-                                .add_enabled(
-                                    can_check,
-                                    egui::Button::new(
-                                        RichText::new(if self.updater.checking {
-                                            "Checking GitHub…"
-                                        } else {
-                                            "Check for Updates"
-                                        })
-                                        .size(12.0)
-                                        .strong()
-                                        .color(if can_check {
-                                            Color32::WHITE
-                                        } else {
-                                            p.text_muted
-                                        }),
-                                    )
-                                    .fill(if can_check { p.accent } else { p.bg_input })
-                                    .stroke(Stroke::NONE)
-                                    .corner_radius(CornerRadius::same(8)),
-                                )
-                                .on_disabled_hover_text(if !has_backend {
-                                    "Online update backend is not attached in this environment."
-                                } else {
-                                    "An update operation is already in progress."
-                                })
-                                .clicked()
-                            {
-                                do_check_updates = true;
-                            }
+                ui.horizontal_wrapped(|ui| {
+                    let busy = self.updater.checking || self.updater.installing;
+                    // Once an update is found, installing it is the main action.
+                    let has_next = self.updater.available_release.is_some()
+                        || self.updater.installed_update.is_some();
+                    let label = if self.updater.checking {
+                        "Checking…"
+                    } else {
+                        "Check for updates"
+                    };
+                    let clicked = if has_next {
+                        ui.add_enabled(has_backend && !busy, egui::Button::new(label))
+                            .clicked()
+                    } else {
+                        theme::primary_button(
+                            ui,
+                            p,
+                            None,
+                            label,
+                            has_backend && !busy,
+                            if has_backend {
+                                "Wait until the current step is done."
+                            } else {
+                                "Checking for updates is not available here."
+                            },
+                        )
+                        .clicked()
+                    };
+                    if clicked {
+                        do_check_updates = true;
+                    }
+                    if self.updater.installing {
+                        ui.label(
+                            RichText::new("Downloading and checking the file…")
+                                .color(p.text_secondary),
+                        );
+                    } else if self.updater.up_to_date_checked && !has_next {
+                        ui.label(
+                            RichText::new("You have the latest version.").color(p.accent_highlight),
+                        );
+                    }
+                });
+                ui.add_space(6.0);
+                let mut auto_chk = self.auto_check_updates == Some(true);
+                if theme::labeled_pill_toggle(ui, p, &mut auto_chk, "Check automatically on startup")
+                    .changed()
+                {
+                    self.choose_auto_update_check(auto_chk);
+                }
+                ui.label(
+                    RichText::new(format!("Checking contacts GitHub ({repo_slug})."))
+                        .size(12.0)
+                        .color(p.text_secondary),
+                );
 
-                            let mut auto_chk = self.auto_check_updates;
-                            if theme::labeled_pill_toggle(
-                                ui,
-                                p,
-                                &mut auto_chk,
-                                "Check automatically on startup",
-                            )
-                            .changed()
-                            {
-                                self.auto_check_updates = auto_chk;
-                                self.notify_auto_update_changed();
-                            }
-
-                            if self.updater.checking {
-                                theme::badge_pill(ui, "Checking…", p.blue, p.blue_soft);
-                            } else if self.updater.installing {
-                                theme::badge_pill(
-                                    ui,
-                                    "Downloading & verifying SHA-256…",
-                                    p.gold,
-                                    p.gold_soft,
-                                );
-                            } else if let Some(ref inst) = self.updater.installed_update {
-                                theme::badge_pill(
-                                    ui,
-                                    &format!("Ready: v{}", inst.version),
-                                    p.accent_highlight,
-                                    p.accent_soft,
-                                );
-                            } else if let Some(ref rel) = self.updater.available_release {
-                                theme::badge_pill(
-                                    ui,
-                                    &format!("Update available: v{}", rel.version),
-                                    p.accent_highlight,
-                                    p.accent_soft,
-                                );
-                            } else if self.updater.up_to_date_checked {
-                                theme::badge_pill(
-                                    ui,
-                                    &format!("Up to date (v{current_ver})"),
-                                    p.accent_highlight,
-                                    p.accent_soft,
-                                );
-                            }
-                        });
-
+                {
+                    {
                         if let Some(ref err) = self.updater.remote_error {
                             ui.add_space(6.0);
                             egui::Frame::new()
@@ -162,7 +119,7 @@ impl ModsApp {
                                     ui.set_width(ui.available_width());
                                     ui.label(
                                         RichText::new(format!(
-                                            "Fable Mod Manager v{} was SHA-256 verified and installed!",
+                                            "Version {} is installed. Restart to use it.",
                                             inst.version
                                         ))
                                         .strong()
@@ -173,11 +130,11 @@ impl ModsApp {
                                         .add(
                                             egui::Button::new(
                                                 RichText::new(format!(
-                                                    "Restart & Launch v{}",
+                                                    "Restart now (v{})",
                                                     inst.version
                                                 ))
                                                 .strong()
-                                                .color(Color32::WHITE),
+                                                .color(p.on_accent),
                                             )
                                             .fill(p.accent)
                                             .stroke(Stroke::NONE)
@@ -221,14 +178,14 @@ impl ModsApp {
                                     });
                                     if !rel.body.is_empty() {
                                         ui.add_space(4.0);
-                                        let preview = if rel.body.len() > 420 {
-                                            format!("{}…", &rel.body[..420])
-                                        } else {
-                                            rel.body.clone()
-                                        };
+                                        let mut preview: String =
+                                            rel.body.chars().take(420).collect();
+                                        if preview.len() < rel.body.len() {
+                                            preview.push('…');
+                                        }
                                         ui.label(
                                             RichText::new(preview)
-                                                .size(11.8)
+                                                .size(12.0)
                                                 .color(p.text_secondary),
                                         );
                                     }
@@ -237,36 +194,20 @@ impl ModsApp {
                                         let can_install = !game_running
                                             && !self.updater.installing
                                             && rel.sha256_download_url.is_some();
-                                        if ui
-                                            .add_enabled(
-                                                can_install,
-                                                egui::Button::new(
-                                                    RichText::new(format!(
-                                                        "Download, Verify & Install v{}",
-                                                        rel.version
-                                                    ))
-                                                    .strong()
-                                                    .color(if can_install {
-                                                        Color32::WHITE
-                                                    } else {
-                                                        p.text_muted
-                                                    }),
-                                                )
-                                                .fill(if can_install {
-                                                    p.accent
-                                                } else {
-                                                    p.bg_card
-                                                })
-                                                .stroke(Stroke::NONE)
-                                                .corner_radius(CornerRadius::same(8)),
-                                            )
-                                            .on_disabled_hover_text(if game_running {
-                                                "Close Fable before installing an update."
+                                        if theme::primary_button(
+                                            ui,
+                                            p,
+                                            None,
+                                            &format!("Install v{}", rel.version),
+                                            can_install,
+                                            if game_running {
+                                                "Close the game first."
                                             } else if rel.sha256_download_url.is_none() {
-                                                "Release is missing a companion .sha256 manifest required for verified auto-install."
+                                                "This release has no checksum file, so it cannot be installed safely from here."
                                             } else {
-                                                "Update installation is already running."
-                                            })
+                                                "The update is already being installed."
+                                            },
+                                        )
                                             .clicked()
                                         {
                                             install_release = Some(rel.clone());
@@ -277,23 +218,36 @@ impl ModsApp {
                                     });
                                 });
                         }
-                    });
+                    }
+                }
 
-                ui.add_space(6.0);
-                // 2. Manual Offline SHA-256 Verification & Atomic Apply Card
-                theme::card_frame(p, false, 12)
-                    .inner_margin(Margin::symmetric(13, 10))
+                // FableExt itself
+                ui.add_space(8.0);
+                ui.horizontal_wrapped(|ui| {
+                    let status = self.fableext_status();
+                    ui.label(match (&status.version, &status.update_available) {
+                        (_, Some(new)) => format!("FableExt {new} is available."),
+                        (Some(v), None) => format!("FableExt {v} is installed in your game."),
+                        (None, None) => "FableExt loads your mods into the game.".to_owned(),
+                    });
+                    if ui.button(self.fableext_button_label()).clicked() {
+                        self.open_fableext_setup();
+                    }
+                });
+                ui.add_space(12.0);
+                // Manual checksum check, for files downloaded in a browser.
+                egui::CollapsingHeader::new("Advanced")
+                    .id_salt("updates_advanced")
                     .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
                         ui.label(
-                            RichText::new("Manual Offline SHA-256 Verification")
-                                .size(13.0)
-                                .strong()
-                                .color(p.text_primary),
+                            RichText::new(
+                                "Check a file you downloaded yourself against its SHA-256 checksum, then put it in place.",
+                            )
+                            .color(p.text_secondary),
                         );
-                        ui.add_space(2.0);
+                        ui.add_space(4.0);
                         ui.horizontal_wrapped(|ui| {
-                            let lbl = ui.label("Candidate version");
+                            let lbl = ui.label("Version");
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.updater.candidate_version)
                                     .desired_width(140.0)
@@ -331,20 +285,20 @@ impl ModsApp {
 
                         ui.add_space(4.0);
                         ui.horizontal_wrapped(|ui| {
-                            let lbl = ui.label("Update package path");
+                            let lbl = ui.label("Downloaded file");
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.updater.package_path)
                                     .desired_width(300.0)
-                                    .hint_text("Path to downloaded archive or binary"),
+                                    .hint_text("Path to the file"),
                             )
                             .labelled_by(lbl.id);
-                            if ui.button("Browse package…").clicked() {
+                            if ui.button("Browse…").clicked() {
                                 pick_package = true;
                             }
                         });
 
                         ui.horizontal_wrapped(|ui| {
-                            let lbl = ui.label("Checksum manifest path");
+                            let lbl = ui.label("Checksum file");
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.updater.manifest_path)
                                     .desired_width(240.0)
@@ -354,7 +308,7 @@ impl ModsApp {
                             if ui.button("Browse .sha256…").clicked() {
                                 pick_manifest = true;
                             }
-                            if ui.button("Load manifest").clicked() {
+                            if ui.button("Read checksum").clicked() {
                                 do_load_manifest = true;
                             }
                         });
@@ -364,15 +318,15 @@ impl ModsApp {
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.updater.expected_sha256)
                                     .desired_width(320.0)
-                                    .hint_text("64-character hex digest (optional to compute only)"),
+                                    .hint_text("64 characters"),
                             )
                             .labelled_by(lbl.id);
                             if ui
                                 .add(
                                     egui::Button::new(
-                                        RichText::new("Verify SHA-256")
+                                        RichText::new("Check file")
                                             .strong()
-                                            .color(Color32::WHITE),
+                                            .color(p.on_accent),
                                     )
                                     .fill(p.accent),
                                 )
@@ -399,7 +353,7 @@ impl ModsApp {
                                     ui.colored_label(col, RichText::new(&res.summary).strong());
                                     ui.label(
                                         RichText::new(format!("SHA-256: {}", res.actual_hex))
-                                            .size(11.5)
+                                            .size(12.0)
                                             .monospace(),
                                     );
                                 });
@@ -417,19 +371,19 @@ impl ModsApp {
                                 .as_ref()
                                 .is_some_and(|v| v.verified);
                         ui.horizontal_wrapped(|ui| {
-                            let lbl = ui.label("Target file path");
+                            let lbl = ui.label("Replace this file");
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.updater.target_path)
                                     .desired_width(280.0)
                                     .hint_text(
-                                        "Optional target file to replace atomically (.bak kept)",
+                                        "A .bak copy is kept",
                                     ),
                             )
                             .labelled_by(lbl.id);
                             if ui
-                                .add_enabled(can_apply, egui::Button::new("Apply verified update"))
+                                .add_enabled(can_apply, egui::Button::new("Replace file"))
                                 .on_disabled_hover_text(
-                                    "Verify the package SHA-256 against an expected hash and enter a target path first (while the game is closed).",
+                                    "Check the file first, choose which file to replace, and close the game.",
                                 )
                                 .clicked()
                             {
@@ -438,19 +392,6 @@ impl ModsApp {
                         });
                     });
 
-                // 3. FableExt itself
-                ui.add_space(8.0);
-                ui.horizontal_wrapped(|ui| {
-                    let status = self.fableext_status();
-                    ui.label(match (&status.version, &status.update_available) {
-                        (_, Some(new)) => format!("FableExt {new} is available."),
-                        (Some(v), None) => format!("FableExt {v} is installed in your game."),
-                        (None, None) => "FableExt loads your mods into the game.".to_owned(),
-                    });
-                    if ui.button(self.fableext_button_label()).clicked() {
-                        self.open_fableext_setup();
-                    }
-                });
             });
 
         if do_check_updates {
@@ -499,7 +440,7 @@ impl ModsApp {
             if filename.is_empty() {
                 self.push_toast(
                     true,
-                    "Choose the update package path before loading its checksum from a .sha256 manifest.".to_owned(),
+                    "Choose the downloaded file first.".to_owned(),
                     None,
                 );
             } else {
@@ -509,21 +450,21 @@ impl ModsApp {
                             self.updater.expected_sha256 = hash;
                             self.push_toast(
                                 false,
-                                format!("Loaded expected SHA-256 for '{filename}'."),
+                                format!("Checksum for '{filename}' found."),
                                 None,
                             );
                         } else {
                             self.push_toast(
                                 true,
                                 format!(
-                                    "No matching SHA-256 entry for '{filename}' found in manifest."
+                                    "The checksum file has no entry for '{filename}'."
                                 ),
                                 None,
                             );
                         }
                     }
                     Err(err) => {
-                        self.push_toast(true, format!("Could not read manifest: {err}"), None);
+                        self.push_toast(true, format!("Could not read the checksum file: {err}"), None);
                     }
                 }
             }
@@ -535,7 +476,7 @@ impl ModsApp {
             if pkg_p.as_os_str().is_empty() {
                 self.push_toast(
                     true,
-                    "Enter or browse an update package path.".to_owned(),
+                    "Choose the downloaded file first.".to_owned(),
                     None,
                 );
             } else if expected.is_empty() {
@@ -545,7 +486,7 @@ impl ModsApp {
                             verified: false,
                             actual_hex: actual,
                             summary:
-                                "Computed file digest (enter Expected SHA-256 to verify a match)."
+                                "This is the file's checksum. Enter the expected one to compare."
                                     .to_owned(),
                             package_path: pkg_p,
                         });
@@ -563,7 +504,7 @@ impl ModsApp {
                         self.updater.verification = Some(VerificationResult {
                             verified: true,
                             actual_hex: actual,
-                            summary: "SHA-256 verified — package matches expected checksum."
+                            summary: "The file matches the checksum."
                                 .to_owned(),
                             package_path: pkg_p,
                         });
@@ -572,7 +513,7 @@ impl ModsApp {
                         self.updater.verification = Some(VerificationResult {
                             verified: false,
                             actual_hex: actual,
-                            summary: "SHA-256 mismatch — do not apply this file.".to_owned(),
+                            summary: "The file does not match. Do not use it.".to_owned(),
                             package_path: pkg_p,
                         });
                     }
@@ -593,7 +534,7 @@ impl ModsApp {
                             self.push_toast(
                                 false,
                                 format!(
-                                    "Applied verified update to {} (rollback backup saved at {}).",
+                                    "Replaced {}. The old file is kept at {}.",
                                     target.display(),
                                     bak.display()
                                 ),
@@ -604,7 +545,7 @@ impl ModsApp {
                             self.updater.verification = None;
                             self.push_toast(
                                 false,
-                                format!("Applied verified update to {}.", target.display()),
+                                format!("Replaced {}.", target.display()),
                                 None,
                             );
                         }
@@ -617,7 +558,7 @@ impl ModsApp {
         }
 
         if close {
-            self.active_page = ActivePage::Mods;
+            self.navigate_to_page(Section::Settings.page());
         }
     }
 }

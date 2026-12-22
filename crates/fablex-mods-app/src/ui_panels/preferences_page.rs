@@ -1,15 +1,16 @@
-//! The Preferences page.
+//! The Settings page.
 
 use super::*;
+use crate::fableext_setup::InstalledState;
 
 impl ModsApp {
     pub(crate) fn render_preferences_page(&mut self, ui: &mut Ui, p: &Palette) {
-        let close = theme::page_header(
+        theme::page_header(
             ui,
             p,
-            "Preferences & Shortcuts",
-            "Customize appearance, mod list density, launch options, storage maintenance, and keyboard shortcuts.",
-            "Close preferences",
+            "Settings",
+            "Changes are saved right away.",
+            None,
         );
 
         let game_dir = self.game_dir.clone();
@@ -28,6 +29,8 @@ impl ModsApp {
         let mut clean_staging = false;
         let mut backup_zip = false;
         let mut open_mods_dir = false;
+        let mut open_updates = false;
+        let mut change_folder = false;
 
         ScrollArea::vertical()
             .id_salt("preferences_page_scroll")
@@ -38,7 +41,7 @@ impl ModsApp {
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.label(
-                            RichText::new("Appearance & Density")
+                            RichText::new("Appearance")
                                 .size(14.5)
                                 .strong()
                                 .color(p.text_primary),
@@ -48,8 +51,8 @@ impl ModsApp {
                             ui.label(RichText::new("Theme").size(12.5).color(p.text_secondary));
                             ui.add_space(4.0);
                             for (mode, label) in [
-                                (ThemeMode::Dark, "Albion Dark"),
-                                (ThemeMode::Light, "Albion Light"),
+                                (ThemeMode::Dark, "Dark"),
+                                (ThemeMode::Light, "Light"),
                             ] {
                                 let active = self.theme_mode() == mode;
                                 if ui
@@ -91,7 +94,7 @@ impl ModsApp {
                             for accent in AccentColor::ALL {
                                 let active = self.accent_color() == accent;
                                 let sw = accent.swatch();
-                                let font_id = egui::FontId::new(11.5, egui::FontFamily::Proportional);
+                                let font_id = egui::FontId::new(12.0, egui::FontFamily::Proportional);
                                 let text_col = if active {
                                     p.text_primary
                                 } else {
@@ -159,14 +162,14 @@ impl ModsApp {
                         ui.add_space(6.0);
                         ui.horizontal_wrapped(|ui| {
                             ui.label(
-                                RichText::new("List density")
+                                RichText::new("Mod list")
                                     .size(12.5)
                                     .color(p.text_secondary),
                             );
                             ui.add_space(4.0);
                             for (dens, label) in [
-                                (ViewDensity::Comfortable, "Comfortable cards"),
-                                (ViewDensity::Compact, "Compact rows"),
+                                (ViewDensity::Comfortable, "Comfortable"),
+                                (ViewDensity::Compact, "Compact"),
                             ] {
                                 let active = self.view_density() == dens;
                                 if ui
@@ -197,7 +200,7 @@ impl ModsApp {
                             }
                             ui.add_space(10.0);
                             ui.label(
-                                RichText::new("UI scale")
+                                RichText::new("Text size")
                                     .size(12.5)
                                     .color(p.text_secondary),
                             );
@@ -233,21 +236,75 @@ impl ModsApp {
                                 }
                             }
                         });
+                    });
+
+                ui.add_space(8.0);
+                theme::card_frame(p, false, 12)
+                    .inner_margin(Margin::symmetric(15, 12))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(
+                            RichText::new("App and game")
+                                .size(14.5)
+                                .strong()
+                                .color(p.text_primary),
+                        );
                         ui.add_space(6.0);
                         ui.horizontal_wrapped(|ui| {
-                            let mut auto_upd = self.auto_check_updates;
-                            if theme::labeled_pill_toggle(
-                                ui,
-                                p,
-                                &mut auto_upd,
-                                "Check GitHub Releases automatically on startup",
-                            )
-                            .changed()
-                            {
-                                self.auto_check_updates = auto_upd;
-                                self.notify_auto_update_changed();
+                            ui.label(
+                                RichText::new(format!(
+                                    "Fable Mod Manager v{}",
+                                    env!("CARGO_PKG_VERSION")
+                                ))
+                                .color(p.text_secondary),
+                            );
+                            if ui.button("Updates").clicked() {
+                                open_updates = true;
                             }
                         });
+                        let mut auto_upd = self.auto_check_updates == Some(true);
+                        if theme::labeled_pill_toggle(
+                            ui,
+                            p,
+                            &mut auto_upd,
+                            "Check for app updates on startup (contacts GitHub)",
+                        )
+                        .changed()
+                        {
+                            self.choose_auto_update_check(auto_upd);
+                        }
+                        ui.add_space(6.0);
+                        ui.horizontal_wrapped(|ui| {
+                            let path = match (&game_dir, self.in_sample_mode) {
+                                (_, true) => "Practice library".to_owned(),
+                                (Some(dir), _) => dir.display().to_string(),
+                                (None, _) => "No game folder chosen".to_owned(),
+                            };
+                            ui.label(RichText::new(path).color(p.text_secondary));
+                            if ui.button("Change folder…").clicked() {
+                                change_folder = true;
+                            }
+                        });
+                        if game_dir.is_some() && !self.in_sample_mode {
+                            ui.label(
+                                RichText::new({
+                                    let fableext = self.fableext_status();
+                                    match (&fableext.version, fableext.state) {
+                                        (Some(v), InstalledState::Installed) => format!(
+                                            "FableExt {v}. Game support data: {}.",
+                                            self.id_table_status
+                                        ),
+                                        (None, InstalledState::Installed) => format!(
+                                            "FableExt is installed. Game support data: {}.",
+                                            self.id_table_status
+                                        ),
+                                        _ => "FableExt is not installed or not complete.".to_owned(),
+                                    }
+                                })
+                                .size(12.0)
+                                .color(p.text_secondary),
+                            );
+                        }
                     });
 
                 ui.add_space(8.0);
@@ -280,13 +337,13 @@ impl ModsApp {
                     }
                 }
                 let segments = [
-                    ("Lua", lua_b, p.blue),
+                    ("Scripts", lua_b, p.blue),
                     ("Assets", assets_b, p.gold),
                     ("Patches", patch_b, p.purple),
-                    ("Native DLL", native_b, p.coral),
+                    ("DLLs", native_b, p.coral),
                     ("Other", other_b, p.accent),
                     (
-                        "Staging",
+                        "Unfinished installs",
                         self.storage_summary.incoming_bytes,
                         p.text_muted,
                     ),
@@ -306,7 +363,7 @@ impl ModsApp {
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.label(
-                                RichText::new("Storage & Maintenance")
+                                RichText::new("Storage")
                                     .size(14.5)
                                     .strong()
                                     .color(p.text_primary),
@@ -325,7 +382,7 @@ impl ModsApp {
                                         !game_running
                                             && mods_dir.is_some()
                                             && incoming_entries > 0,
-                                        egui::Button::new("Clean staging cache"),
+                                        egui::Button::new("Clear unfinished installs"),
                                     )
                                     .clicked()
                                 {
@@ -334,7 +391,7 @@ impl ModsApp {
                                 if ui
                                     .add_enabled(
                                         mods_dir.is_some(),
-                                        egui::Button::new("Backup configs (.zip)"),
+                                        egui::Button::new("Back up settings"),
                                     )
                                     .clicked()
                                 {
@@ -343,7 +400,7 @@ impl ModsApp {
                                 if ui
                                     .add_enabled(
                                         mods_dir.is_some(),
-                                        egui::Button::new("Open FableExtMods"),
+                                        egui::Button::new("Open mods folder"),
                                     )
                                     .clicked()
                                 {
@@ -362,19 +419,21 @@ impl ModsApp {
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.label(
-                                RichText::new("Game Launching")
+                                RichText::new("Starting the game")
                                     .size(14.5)
                                     .strong()
                                     .color(p.text_primary),
                             );
                             ui.add_space(6.0);
-                            ui.checkbox(
+                            theme::checkbox(
+                                ui,
+                                p,
                                 launch_use_steam,
-                                "Launch through Steam (steam://rungameid/2769570)",
+                                "Start through Steam",
                             );
                             ui.add_enabled_ui(!*launch_use_steam, |ui| {
                                 ui.horizontal_wrapped(|ui| {
-                                    let lbl = ui.label("Direct exe launch arguments");
+                                    let lbl = ui.label("Launch arguments");
                                     ui.add(
                                         egui::TextEdit::singleline(launch_extra_args)
                                             .desired_width(210.0)
@@ -388,9 +447,9 @@ impl ModsApp {
                                 ui.horizontal_wrapped(|ui| {
                                     ui.colored_label(
                                         p.gold,
-                                        "Proxy status: version.dll is parked (Vanilla bypass).",
+                                        "Mods are off because the game was last started without them.",
                                     );
-                                    if ui.button("Restore version.dll").clicked() {
+                                    if ui.button("Turn mods back on").clicked() {
                                         *restore_proxy = true;
                                     }
                                 });
@@ -438,24 +497,24 @@ impl ModsApp {
                         ui.set_width(ui.available_width());
                         ui.horizontal(|ui| {
                             ui.label(
-                                RichText::new("Keyboard Shortcuts")
+                                RichText::new("Keyboard shortcuts")
                                     .size(14.5)
                                     .strong()
                                     .color(p.text_primary),
                             );
-                            if ui.small_button("Open ? cheat-sheet").clicked() {
+                            if ui.small_button("Show all").clicked() {
                                 open_shortcuts = true;
                             }
                         });
                         ui.add_space(6.0);
                         let shortcuts = [
-                            ("Ctrl + K", "Spotlight Command Palette"),
-                            ("Ctrl + F", "Focus mod search bar"),
-                            ("Ctrl + Z", "Undo last switch or reorder"),
-                            ("↑ / ↓", "Select previous / next mod"),
-                            ("Space", "Toggle selected mod on or off"),
-                            ("Alt + ↑ / ↓", "Move mod up / down in load order"),
-                            ("Delete", "Remove selected managed mod"),
+                            ("Ctrl + K", "Search mods, settings and actions"),
+                            ("Ctrl + F", "Search your mods"),
+                            ("Ctrl + Z", "Undo the last switch or order change"),
+                            ("↑ / ↓", "Previous or next mod"),
+                            ("Space", "Switch the selected mod on or off"),
+                            ("Alt + ↑ / ↓", "Move the mod up or down in load order"),
+                            ("Delete", "Remove the selected mod"),
                         ];
                         if ui.available_width() >= 580.0 {
                             for pair in shortcuts.chunks(2) {
@@ -465,7 +524,7 @@ impl ModsApp {
                                             theme::badge_pill(
                                                 ui,
                                                 keys,
-                                                p.accent_highlight,
+                                                p.text_primary,
                                                 p.bg_input,
                                             );
                                             ui.label(
@@ -481,7 +540,7 @@ impl ModsApp {
                         } else {
                             for (keys, desc) in shortcuts {
                                 ui.horizontal_wrapped(|ui| {
-                                    theme::badge_pill(ui, keys, p.accent_highlight, p.bg_input);
+                                    theme::badge_pill(ui, keys, p.text_primary, p.bg_input);
                                     ui.label(
                                         RichText::new(desc).size(12.0).color(p.text_secondary),
                                     );
@@ -516,32 +575,24 @@ impl ModsApp {
                 self.notify_scale_changed();
             }
         }
+        if open_updates {
+            self.navigate_to_page(ActivePage::Updates);
+        }
+        if change_folder {
+            self.pick_and_open_game_folder();
+        }
         if open_shortcuts {
             self.shortcuts_overlay_open = true;
         }
         if restore_proxy {
-            if let Some(ref dir) = game_dir {
-                match launcher::prepare_launch_mode(dir, LaunchMode::Modded) {
-                    Ok(_) => {
-                        self.push_toast(
-                            false,
-                            "Restored version.dll from Vanilla bypass mode.".to_owned(),
-                            None,
-                        );
-                        self.refresh_all();
-                    }
-                    Err(err) => {
-                        self.push_toast(true, format!("Could not restore version.dll: {err}"), None);
-                    }
-                }
-            }
+            self.turn_mods_back_on();
         }
         if clean_staging {
             if let Some(ref dir) = mods_dir {
                 match mod_insights::clean_incoming_staging(dir) {
                     Ok(done) => {
                         let mut msg = format!(
-                            "Cleaned {} stale staging entry/entries from _incoming/.",
+                            "Cleared {} unfinished install(s).",
                             done.removed
                         );
                         for copy in &done.rescued {
@@ -564,7 +615,7 @@ impl ModsApp {
                     Ok(path) => {
                         self.push_toast(
                             false,
-                            format!("Saved config & loadout backup to {}.", path.display()),
+                            format!("Backup saved to {}.", path.display()),
                             None,
                         );
                     }
@@ -578,9 +629,6 @@ impl ModsApp {
                     self.push_toast(true, err, None);
                 }
             }
-        }
-        if close {
-            self.active_page = ActivePage::Mods;
         }
     }
 }

@@ -12,9 +12,9 @@ impl ModsApp {
         let close = theme::page_header(
             ui,
             p,
-            "Runtime Logs",
-            "Live FableExt log viewer with Prism-style crash triage, severity filtering, mod cross-filtering, and raw file open.",
-            "Close logs",
+            "Game logs",
+            "What FableExt and your mods reported while the game was running.",
+            Some(Section::Fix.label()),
         );
 
         let mut do_refresh = false;
@@ -49,12 +49,12 @@ impl ModsApp {
                         ui.colored_label(
                             p.coral,
                             RichText::new(format!(
-                                "Crash & Error Triage ({} mod(s) with issues)",
+                                "{} mod(s) reported problems",
                                 triage.len()
                             ))
                             .strong(),
                         );
-                        if ui.small_button("Open Crash Bisector").clicked() {
+                        if ui.small_button("Find a crashing mod").clicked() {
                             open_bisector = true;
                         }
                     });
@@ -83,18 +83,18 @@ impl ModsApp {
                                     p.bg_deep,
                                 );
                             }
-                            if ui.small_button(format!("Filter {}", item.mod_id)).clicked() {
+                            if ui.small_button(format!("Only {}", item.mod_id)).clicked() {
                                 clicked_mod_id = Some(item.mod_id.clone());
                             }
                             if installed_enabled.contains(&item.mod_id)
                                 && ui
                                     .add(
                                         egui::Button::new(
-                                            RichText::new(format!("Disable {}", item.mod_id))
-                                                .size(11.5)
-                                                .color(Color32::WHITE),
+                                            RichText::new(format!("Switch off {}", item.mod_id))
+                                                .size(12.0)
+                                                .color(theme::ON_DANGER),
                                         )
-                                        .fill(Color32::from_rgb(164, 52, 56)),
+                                        .fill(theme::DANGER),
                                     )
                                     .clicked()
                             {
@@ -114,13 +114,13 @@ impl ModsApp {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("Level:").color(p.text_muted));
+                    ui.label(RichText::new("Show").color(p.text_muted));
                     let levels: [(&str, Option<LogLevel>); 5] = [
-                        ("All levels", None),
-                        ("DEBUG", Some(LogLevel::Debug)),
-                        ("INFO", Some(LogLevel::Info)),
-                        ("WARN", Some(LogLevel::Warn)),
-                        ("ERROR", Some(LogLevel::Error)),
+                        ("Everything", None),
+                        ("Debug", Some(LogLevel::Debug)),
+                        ("Info", Some(LogLevel::Info)),
+                        ("Warnings", Some(LogLevel::Warn)),
+                        ("Errors", Some(LogLevel::Error)),
                     ];
                     for (label, lvl) in levels {
                         let selected = self.log_filter.min_level == lvl;
@@ -150,7 +150,7 @@ impl ModsApp {
                     if ui.button("Refresh logs").clicked() {
                         do_refresh = true;
                     }
-                    if ui.button("Open raw log").clicked() {
+                    if ui.button("Open log file").clicked() {
                         do_open_raw = true;
                     }
                 });
@@ -183,7 +183,7 @@ impl ModsApp {
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.label(
-                        "No runtime log entries found yet in FableExtMods/_runtime/logs/fablex.jsonl (or fablex.log). Launch Fable once to generate runtime logs.",
+                        "Nothing here yet. Play with mods once, and the log appears here.",
                     );
                 });
         } else if matching.is_empty() {
@@ -257,7 +257,7 @@ impl ModsApp {
             }
         }
         if close {
-            self.active_page = ActivePage::Mods;
+            self.navigate_to_page(Section::Fix.page());
         }
     }
 }

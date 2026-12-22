@@ -14,47 +14,51 @@ impl ModsApp {
         let mut close = false;
         let mut restore_proxy = false;
 
-        egui::Window::new("Launch Options")
+        egui::Window::new("Launch options")
             .collapsible(false)
             .resizable(false)
             .order(egui::Order::Foreground)
             .default_size([440.0, 220.0])
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                ui.checkbox(
-                    &mut self.launch_use_steam,
-                    "Launch through Steam (steam://rungameid/2769570)",
-                );
-                ui.weak("Uncheck to launch Fable.exe directly with custom arguments.");
-                ui.add_space(6.0);
-
-                ui.add_enabled_ui(!self.launch_use_steam, |ui| {
-                    let lbl = ui.label("Extra launch arguments");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.launch_extra_args)
-                            .desired_width(320.0)
-                            .hint_text("e.g. -windowed"),
-                    )
-                    .labelled_by(lbl.id);
-                });
-
-                ui.separator();
-                if bypassed {
-                    ui.colored_label(
-                        p.gold,
-                        "Proxy status: version.dll is currently parked in Vanilla bypass mode (version.dll.fmm-disabled).",
+                theme::dialog_body(ui, |ui| {
+                    theme::checkbox(
+                        ui,
+                        p,
+                        &mut self.launch_use_steam,
+                        "Start through Steam",
                     );
-                    if ui.button("Restore version.dll").clicked() {
-                        restore_proxy = true;
-                    }
-                } else {
-                    ui.label("Proxy status: normal (Modded ready if version.dll is installed).");
-                }
+                    ui.weak("Turn this off to start Fable.exe directly, with your own launch arguments.");
+                    ui.add_space(6.0);
 
-                ui.add_space(8.0);
-                if ui.button("Close launch options").clicked() {
-                    close = true;
-                }
+                    ui.add_enabled_ui(!self.launch_use_steam, |ui| {
+                        let lbl = ui.label("Launch arguments");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.launch_extra_args)
+                                .desired_width(320.0)
+                                .hint_text("e.g. -windowed"),
+                        )
+                        .labelled_by(lbl.id);
+                    });
+
+                    ui.separator();
+                    if bypassed {
+                        ui.colored_label(
+                            p.gold,
+                            "Mods are off because the game was last started without them.",
+                        );
+                        if ui.button("Turn mods back on").clicked() {
+                            restore_proxy = true;
+                        }
+                    } else {
+                        ui.label("Mods are on for the next start.");
+                    }
+
+                    ui.add_space(8.0);
+                    if ui.button("Done").clicked() {
+                        close = true;
+                    }
+                });
             });
 
         if restore_proxy {
@@ -63,14 +67,14 @@ impl ModsApp {
                     Ok(true) => {
                         self.push_toast(
                             false,
-                            "Restored version.dll from Vanilla bypass mode.".to_owned(),
+                            "Mods are back on.".to_owned(),
                             None,
                         );
                         self.refresh_all();
                     }
                     Ok(false) => {}
                     Err(err) => {
-                        self.push_toast(true, format!("Could not restore version.dll: {err}"), None);
+                        self.push_toast(true, format!("Could not turn mods back on: {err}"), None);
                     }
                 }
             }
@@ -92,43 +96,45 @@ impl ModsApp {
         let mut do_confirm = false;
         let mut do_cancel = false;
 
-        egui::Window::new("Clean Vanilla Restore?")
+        egui::Window::new("Turn all mods off?")
             .collapsible(false)
             .resizable(false)
             .order(egui::Order::Foreground)
             .default_size([450.0, 210.0])
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                ui.label(
-                    RichText::new("This will safely unmount your modded setup to pure vanilla:")
-                        .strong()
-                        .color(p.text_primary),
-                );
-                ui.add_space(4.0);
-                ui.label(
-                    RichText::new(
-                        "• Parks version.dll → version.dll.fmm-disabled\n• Snapshots switches and load order for one-click re-mount\n• Clears active load order, bisect session, and stale _incoming/ staging\n• Keeps every installed mod folder and _config/*.toml untouched",
-                    )
-                    .color(p.text_secondary),
-                );
-                ui.add_space(12.0);
-                ui.horizontal(|ui| {
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                RichText::new("Confirm Clean Vanilla Restore")
-                                    .strong()
-                                    .color(Color32::WHITE),
-                            )
-                            .fill(Color32::from_rgb(168, 52, 56)),
+                theme::dialog_body(ui, |ui| {
+                    ui.label(
+                        RichText::new("You can then play the original game or let a game update install.")
+                            .strong()
+                            .color(p.text_primary),
+                    );
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(
+                            "Your mods, their settings, your switches and load order are kept. You can turn everything back on with one button.",
                         )
-                        .clicked()
-                    {
-                        do_confirm = true;
-                    }
-                    if ui.button("Cancel vanilla restore").clicked() {
-                        do_cancel = true;
-                    }
+                        .color(p.text_secondary),
+                    );
+                    ui.add_space(12.0);
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new("Turn all mods off")
+                                        .strong()
+                                        .color(theme::ON_DANGER),
+                                )
+                                .fill(theme::DANGER),
+                            )
+                            .clicked()
+                        {
+                            do_confirm = true;
+                        }
+                        if ui.button("Cancel").clicked() {
+                            do_cancel = true;
+                        }
+                    });
                 });
             });
 
@@ -148,56 +154,58 @@ impl ModsApp {
         let mut disable_only = false;
         let mut cancel = false;
 
-        egui::Window::new("Active Dependents Warning")
+        egui::Window::new("Other mods need this one")
             .collapsible(false)
             .resizable(false)
             .order(egui::Order::Foreground)
             .default_size([450.0, 190.0])
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                ui.label(
-                    RichText::new(format!(
-                        "'{name}' ({mod_id}) is required by {} active mod(s):",
-                        dependents.len()
-                    ))
-                    .strong()
-                    .color(p.gold),
-                );
-                ui.add_space(4.0);
-                ui.label(
-                    RichText::new(dependents.join(", "))
-                        .monospace()
-                        .color(p.text_primary),
-                );
-                ui.add_space(6.0);
-                ui.label(
-                    RichText::new(
-                        "Disabling this mod alone will stop dependent mods from loading cleanly on the next launch.",
-                    )
-                    .size(12.0)
-                    .color(p.text_secondary),
-                );
-                ui.add_space(12.0);
-                ui.horizontal_wrapped(|ui| {
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                RichText::new("Disable with dependents")
-                                    .strong()
-                                    .color(Color32::WHITE),
-                            )
-                            .fill(Color32::from_rgb(168, 52, 56)),
+                theme::dialog_body(ui, |ui| {
+                    ui.label(
+                        RichText::new(format!(
+                            "'{name}' ({mod_id}) is required by {} active mod(s):",
+                            dependents.len()
+                        ))
+                        .strong()
+                        .color(p.gold),
+                    );
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(dependents.join(", "))
+                            .monospace()
+                            .color(p.text_primary),
+                    );
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(
+                            "If you switch off only this mod, the mods that need it will not load.",
                         )
-                        .clicked()
-                    {
-                        disable_all = true;
-                    }
-                    if ui.button(format!("Disable only {mod_id}")).clicked() {
-                        disable_only = true;
-                    }
-                    if ui.button("Cancel disable").clicked() {
-                        cancel = true;
-                    }
+                        .size(12.0)
+                        .color(p.text_secondary),
+                    );
+                    ui.add_space(12.0);
+                    ui.horizontal_wrapped(|ui| {
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new("Switch off all of them")
+                                        .strong()
+                                        .color(theme::ON_DANGER),
+                                )
+                                .fill(theme::DANGER),
+                            )
+                            .clicked()
+                        {
+                            disable_all = true;
+                        }
+                        if ui.button(format!("Switch off only {mod_id}")).clicked() {
+                            disable_only = true;
+                        }
+                        if ui.button("Cancel").clicked() {
+                            cancel = true;
+                        }
+                    });
                 });
             });
 

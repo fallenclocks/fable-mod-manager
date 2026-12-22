@@ -15,6 +15,7 @@ use fablex_install::{
 };
 
 use crate::bootstrap::{self, InstallStatus};
+use crate::fableext_setup::{FableExtStatus, InstalledState};
 use crate::launcher;
 use crate::log_viewer::{LogEntry, LogLevel};
 use crate::update_shield::GameUpdateStatus;
@@ -218,6 +219,8 @@ pub struct ReadinessInput<'a> {
     pub game_dir: Option<&'a Path>,
     /// Current bootstrap install status.
     pub install_status: &'a InstallStatus,
+    /// What the FableExt setup found, or `None` when the folder has no game to look at.
+    pub fableext: Option<&'a FableExtStatus>,
     /// Whether the app is in Sample practice mode.
     pub in_sample_mode: bool,
     /// Whether Steam URI launch is enabled.
@@ -238,6 +241,29 @@ pub struct ReadinessInput<'a> {
     pub recent_log_errors: usize,
 }
 
+/// Why mods cannot load, in one sentence. A `version.dll` of another mod does not count as FableExt.
+fn fableext_problem(input: &ReadinessInput<'_>) -> Option<&'static str> {
+    let Some(status) = input.fableext else {
+        let missing = match input.install_status {
+            InstallStatus::Vanilla => true,
+            InstallStatus::Incomplete { missing } => missing.iter().any(|m| m == "version.dll"),
+            _ => false,
+        };
+        return missing.then_some("FableExt isn't fully installed, so mods will not load.");
+    };
+    match status.state {
+        InstalledState::Installed => None,
+        _ if status.other_mod_loader => {
+            Some("Another mod's version.dll is in FableExt's place, so your mods will not load.")
+        }
+        InstalledState::NotInstalled => Some("FableExt isn't installed, so mods will not load."),
+        InstalledState::Incomplete => {
+            Some("Some FableExt files are missing, so mods will not load.")
+        }
+        InstalledState::Interrupted => Some("The last FableExt install was interrupted."),
+    }
+}
+
 /// Evaluates the live Pre-Flight Launch Readiness checklist for Modded play.
 #[must_use]
 pub fn evaluate_launch_readiness(input: &ReadinessInput<'_>) -> Vec<ReadinessCheck> {
@@ -249,7 +275,7 @@ pub fn evaluate_launch_readiness(input: &ReadinessInput<'_>) -> Vec<ReadinessChe
         checks.push(ReadinessCheck {
             id: "exe",
             title: "Practice library".to_owned(),
-            detail: "Safe sandbox — launching is disabled in sample mode.".to_owned(),
+            detail: "Launching is off in the practice library.".to_owned(),
             state: CheckState::Pass,
         });
     } else if has_exe || input.launch_use_steam {
@@ -257,9 +283,9 @@ pub fn evaluate_launch_readiness(input: &ReadinessInput<'_>) -> Vec<ReadinessChe
             id: "exe",
             title: "Game launcher".to_owned(),
             detail: if input.launch_use_steam {
-                "Configured to launch via Steam.".to_owned()
+                "The game starts through Steam.".to_owned()
             } else {
-                "Fable executable found.".to_owned()
+                "Fable.exe was found.".to_owned()
             },
             state: CheckState::Pass,
         });
@@ -267,7 +293,7 @@ pub fn evaluate_launch_readiness(input: &ReadinessInput<'_>) -> Vec<ReadinessChe
         checks.push(ReadinessCheck {
             id: "exe",
             title: "Game launcher".to_owned(),
-            detail: "Fable.exe not found (or enable Steam launch in Preferences).".to_owned(),
+            detail: "Fable.exe was not found. Choose another folder, or start through Steam in Settings.".to_owned(),
             state: CheckState::Fail,
         });
     }
@@ -276,40 +302,53 @@ pub fn evaluate_launch_readiness(input: &ReadinessInput<'_>) -> Vec<ReadinessChe
     if input.in_sample_mode {
         checks.push(ReadinessCheck {
             id: "proxy",
-            title: "Mod mount".to_owned(),
-            detail: "Simulated sample workspace.".to_owned(),
+            title: "Mods".to_owned(),
+            detail: "Practice library.".to_owned(),
             state: CheckState::Pass,
         });
     } else if input.vanilla_unmounted {
         checks.push(ReadinessCheck {
             id: "proxy",
-            title: "Clean Vanilla Restore".to_owned(),
-            detail: "Mods are currently unmounted — re-mount before playing modded.".to_owned(),
+            title: "Mods are off".to_owned(),
+            detail: "All mods are turned off.".to_owned(),
             state: CheckState::Warn,
         });
-    } else if input.game_dir.is_some_and(launcher::is_vanilla_bypassed) {
+    } else if let Some(problem) = fableext_problem(input) {
         checks.push(ReadinessCheck {
             id: "proxy",
-            title: "version.dll proxy".to_owned(),
-            detail: "Parked in Vanilla bypass mode (version.dll.fmm-disabled).".to_owned(),
-            state: CheckState::Warn,
-        });
-    } else if matches!(
-        input.install_status,
-        InstallStatus::Incomplete { missing } if missing.iter().any(|m| m == "version.dll")
-    ) {
-        checks.push(ReadinessCheck {
-            id: "proxy",
-            title: "version.dll proxy".to_owned(),
-            detail: "Missing next to Fable.exe — install FableExt to add it.".to_owned(),
+            title: "FableExt".to_owned(),
+            detail: problem.to_owned(),
             state: CheckState::Fail,
+        });
+    } else if input.fableext.is_some_and(|f| f.bypassed)
+        || input.game_dir.is_some_and(launcher::is_vanilla_bypassed)
+    {
+        checks.push(ReadinessCheck {
+            id: "proxy",
+            title: "FableExt".to_owned(),
+            detail: "Mods are off because the game was last started without them.".to_owned(),
+            state: CheckState::Warn,
         });
     } else {
         checks.push(ReadinessCheck {
             id: "proxy",
-            title: "version.dll proxy".to_owned(),
-            detail: "Proxy ready for modded launch.".to_owned(),
+            title: "FableExt".to_owned(),
+            detail: "FableExt is installed.".to_owned(),
             state: CheckState::Pass,
+        });
+    }
+
+    if !input.in_sample_mode
+        && matches!(
+            input.install_status,
+            InstallStatus::Incomplete { missing } if !missing.iter().any(|m| m == "version.dll")
+        )
+    {
+        checks.push(ReadinessCheck {
+            id: "folders",
+            title: "Mod folders".to_owned(),
+            detail: "Some folders that FableExt uses are missing.".to_owned(),
+            state: CheckState::Warn,
         });
     }
 
@@ -317,22 +356,25 @@ pub fn evaluate_launch_readiness(input: &ReadinessInput<'_>) -> Vec<ReadinessChe
     if matches!(input.game_update_status, GameUpdateStatus::GameUpdated { .. }) {
         checks.push(ReadinessCheck {
             id: "id_table",
-            title: "Game build & ID table".to_owned(),
-            detail: "Fable.exe changed since baseline — refresh fablex-ids.json or acknowledge."
+            title: "Game version".to_owned(),
+            detail: "The game was updated. Some mods may not work until FableExt supports the new version."
                 .to_owned(),
             state: CheckState::Warn,
         });
     } else if input.id_table_status.starts_with("Mismatch") {
         checks.push(ReadinessCheck {
             id: "id_table",
-            title: "ID table".to_owned(),
-            detail: input.id_table_status.to_owned(),
+            title: "Game support data".to_owned(),
+            detail: format!(
+                "The game support data does not fit this game version ({}).",
+                input.id_table_status
+            ),
             state: CheckState::Fail,
         });
     } else {
         checks.push(ReadinessCheck {
             id: "id_table",
-            title: "ID table".to_owned(),
+            title: "Game support data".to_owned(),
             detail: input.id_table_status.to_owned(),
             state: CheckState::Pass,
         });
@@ -342,8 +384,8 @@ pub fn evaluate_launch_readiness(input: &ReadinessInput<'_>) -> Vec<ReadinessChe
     if input.disabled_dep_mods > 0 {
         checks.push(ReadinessCheck {
             id: "deps",
-            title: "Dependencies".to_owned(),
-            detail: format!("{} active mod(s) have disabled dependencies.", input.disabled_dep_mods),
+            title: "Needed mods".to_owned(),
+            detail: format!("{} mod(s) need another mod that is switched off.", input.disabled_dep_mods),
             state: CheckState::Fail,
         });
     } else if input.out_of_order_mods > 0 {
@@ -351,7 +393,7 @@ pub fn evaluate_launch_readiness(input: &ReadinessInput<'_>) -> Vec<ReadinessChe
             id: "order",
             title: "Load order".to_owned(),
             detail: format!(
-                "{} mod(s) load before a required dependency — Auto-sort recommended.",
+                "{} mod(s) load before a mod they need.",
                 input.out_of_order_mods
             ),
             state: CheckState::Warn,
@@ -359,8 +401,8 @@ pub fn evaluate_launch_readiness(input: &ReadinessInput<'_>) -> Vec<ReadinessChe
     } else {
         checks.push(ReadinessCheck {
             id: "deps",
-            title: "Dependencies & order".to_owned(),
-            detail: "All required dependencies active and ordered cleanly.".to_owned(),
+            title: "Needed mods and order".to_owned(),
+            detail: "Every needed mod is on and in the right order.".to_owned(),
             state: CheckState::Pass,
         });
     }
@@ -371,7 +413,7 @@ pub fn evaluate_launch_readiness(input: &ReadinessInput<'_>) -> Vec<ReadinessChe
             id: "conflicts",
             title: "File conflicts".to_owned(),
             detail: format!(
-                "{} overlapping file(s) — verify winning mod order in Data & Conflicts.",
+                "{} file(s) are changed by more than one mod.",
                 input.conflict_count
             ),
             state: CheckState::Warn,
@@ -380,7 +422,7 @@ pub fn evaluate_launch_readiness(input: &ReadinessInput<'_>) -> Vec<ReadinessChe
         checks.push(ReadinessCheck {
             id: "conflicts",
             title: "File conflicts".to_owned(),
-            detail: "No overlapping files across enabled mods.".to_owned(),
+            detail: "No two active mods change the same file.".to_owned(),
             state: CheckState::Pass,
         });
     }
@@ -389,9 +431,9 @@ pub fn evaluate_launch_readiness(input: &ReadinessInput<'_>) -> Vec<ReadinessChe
     if input.recent_log_errors > 0 {
         checks.push(ReadinessCheck {
             id: "logs",
-            title: "Recent runtime errors".to_owned(),
+            title: "Game log".to_owned(),
             detail: format!(
-                "{} error(s) in latest runtime log — review Crash Triage in Logs.",
+                "The last game log has {} error(s).",
                 input.recent_log_errors
             ),
             state: CheckState::Warn,
@@ -612,5 +654,47 @@ mod tests {
         .apply(&mods_dir, None)
         .unwrap();
         assert!(fablex_install::read_load_order_ids(&mods_dir).is_none());
+    }
+
+    #[test]
+    fn only_a_real_and_active_fableext_counts_as_ready() {
+        let check = |fableext: &FableExtStatus| {
+            let checks = evaluate_launch_readiness(&ReadinessInput {
+                game_dir: None,
+                // A version.dll exists, whoever it belongs to.
+                install_status: &InstallStatus::ModdedReady,
+                fableext: Some(fableext),
+                in_sample_mode: false,
+                launch_use_steam: true,
+                vanilla_unmounted: false,
+                game_update_status: &GameUpdateStatus::NoExecutable,
+                id_table_status: "",
+                disabled_dep_mods: 0,
+                out_of_order_mods: 0,
+                conflict_count: 0,
+                recent_log_errors: 0,
+            });
+            checks.into_iter().find(|c| c.id == "proxy").unwrap()
+        };
+        let mut status = FableExtStatus {
+            other_mod_loader: true,
+            ..Default::default()
+        };
+        let blocked = check(&status);
+        assert_eq!(blocked.state, CheckState::Fail);
+        assert!(blocked.detail.contains("Another mod's version.dll"));
+        status.other_mod_loader = false;
+        for state in [
+            InstalledState::NotInstalled,
+            InstalledState::Incomplete,
+            InstalledState::Interrupted,
+        ] {
+            status.state = state;
+            assert_eq!(check(&status).state, CheckState::Fail);
+        }
+        status.state = InstalledState::Installed;
+        assert_eq!(check(&status).state, CheckState::Pass);
+        status.bypassed = true;
+        assert_eq!(check(&status).state, CheckState::Warn);
     }
 }
