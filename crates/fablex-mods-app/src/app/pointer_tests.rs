@@ -1,0 +1,221 @@
+//! What a mouse does at given places of the window: these tests press and release at positions
+//! and never ask a control to act by its name.
+
+use egui::{pos2, vec2, CursorIcon, Event, Modifiers, PointerButton, Pos2, Rect};
+use egui_kittest::kittest::Queryable;
+use egui_kittest::Harness;
+use tempfile::TempDir;
+
+use super::scan_tests::{make_library, open_app};
+use super::*;
+
+const LEFT: PointerButton = PointerButton::Primary;
+const RIGHT: PointerButton = PointerButton::Secondary;
+
+struct Window {
+    h: Harness<'static, ModsApp>,
+    _game: TempDir,
+}
+
+fn window(ids: &[&str], density: ViewDensity, size: [f32; 2]) -> Window {
+    let game = TempDir::new().unwrap();
+    make_library(game.path(), ids);
+    let mut app = open_app(game.path());
+    app.set_auto_refresh(false);
+    app.view_density = density;
+    app.active_page = ActivePage::Mods;
+    let mut h = Harness::builder()
+        .with_size(size)
+        .with_context_setup(crate::install_windows_fonts)
+        .build_ui_state(|ui, app: &mut ModsApp| app.render(ui), app);
+    h.run();
+    Window { h, _game: game }
+}
+
+impl Window {
+    fn move_to(&mut self, at: Pos2) {
+        self.h.event(Event::PointerMoved(at));
+        self.h.run();
+    }
+
+    fn button(&mut self, at: Pos2, button: PointerButton, pressed: bool) {
+        self.h.event(Event::PointerButton {
+            pos: at,
+            button,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        self.h.run();
+    }
+
+    fn click(&mut self, at: Pos2, button: PointerButton) {
+        self.move_to(at);
+        self.button(at, button, true);
+        self.button(at, button, false);
+    }
+
+    fn drag(&mut self, from: Pos2, to: Pos2) {
+        self.move_to(from);
+        self.button(from, LEFT, true);
+        for step in 1..=4_u8 {
+            self.move_to(from.lerp(to, f32::from(step) / 4.0));
+        }
+        self.button(to, LEFT, false);
+    }
+
+    fn rect(&self, label: &str) -> Rect {
+        self.h.get_by_label(label).rect()
+    }
+
+    /// The card of a mod, worked out from its switch at the left and the list's right edge.
+    fn card(&self, id: &str) -> Rect {
+        let switch = self.rect(&format!("{id} ({id})"));
+        let last = match self.app().view_density {
+            ViewDensity::Compact => self.rect(&format!("More for {id}")),
+            ViewDensity::Comfortable => self.rect(&format!("Remove {id}")),
+        };
+        // The comfortable view also has a picture left of the switch and a line below it.
+        let (left, bottom) = match self.app().view_density {
+            ViewDensity::Compact => (switch.left() - 36.0, switch.bottom()),
+            ViewDensity::Comfortable => (switch.left() - 72.0, switch.bottom() + 24.0),
+        };
+        Rect::from_min_max(pos2(left, switch.top()), pos2(last.right(), bottom))
+    }
+
+    fn app(&self) -> &ModsApp {
+        self.h.state()
+    }
+
+    fn selected(&self) -> &str {
+        self.app().selected_mod_id.as_deref().unwrap_or("none")
+    }
+
+    fn order(&self) -> Vec<String> {
+        let mods = self.app().ordered_mod_entries();
+        mods.into_iter().map(|m| m.mod_id).collect()
+    }
+
+    fn cursor(&self) -> CursorIcon {
+        self.h.output().platform_output.cursor_icon
+    }
+}
+
+const DENSITIES: [ViewDensity; 2] = [ViewDensity::Compact, ViewDensity::Comfortable];
+
+#[test]
+fn a_click_anywhere_on_a_row_selects_the_mod() {
+    for density in DENSITIES {
+        let mut w = window(&["alpha", "bravo", "carol"], density, [1280.0, 800.0]);
+        let card = w.card("bravo");
+        let name = w.h.get_all_by_label("bravo").next().unwrap().rect();
+        let places = [
+            ("left edge", pos2(card.left() - 6.0, card.center().y)),
+            ("top edge", pos2(card.center().x, card.top() - 3.0)),
+            ("bottom edge", pos2(card.center().x, card.bottom() + 3.0)),
+            ("empty middle", card.center()),
+            ("order number", pos2(card.left() + 5.0, card.top() + 14.0)),
+            ("name", name.center()),
+            ("right edge", pos2(card.right() + 5.0, card.center().y)),
+            ("full access badge", w.badge("bravo")),
+        ];
+        for (place, at) in places {
+            w.h.state_mut().select_mod("alpha".to_owned(), None);
+            w.h.run();
+            w.click(at, LEFT);
+            assert_eq!(w.selected(), "bravo", "{density:?}: {place} {at:?}");
+            if place != "order number" {
+                assert_eq!(w.cursor(), CursorIcon::PointingHand, "{density:?}: {place}");
+            }
+        }
+    }
+}
+
+impl Window {
+    fn badge(&self, id: &str) -> Pos2 {
+        let row = self.card(id);
+        self.h
+            .get_all_by_label("Full access")
+            .map(|n| n.rect())
+            .find(|r| r.center().y > row.top() && r.center().y < row.bottom() && r.left() < row.right())
+            .unwrap()
+            .center()
+    }
+}
+
+#[test]
+fn the_controls_in_a_row_keep_their_own_clicks() {
+    for density in DENSITIES {
+        let mut w = window(&["alpha", "bravo", "carol"], density, [1280.0, 800.0]);
+        w.click(w.card("alpha").center(), LEFT);
+        // The very top of the area around the switch still switches.
+        let switch = w.rect("bravo (bravo)");
+        w.click(switch.center_top() + vec2(0.0, 1.0), LEFT);
+        assert!(w.app().ordered_mod_entries()[1].player_off, "{density:?}");
+        assert_eq!(w.selected(), "alpha", "{density:?}");
+        if density == ViewDensity::Compact {
+            w.click(w.rect("More for bravo").center(), LEFT);
+            assert!(w.h.query_by_label("Copy mod ID").is_some());
+        } else {
+            w.click(w.rect("Favorite bravo").center(), LEFT);
+            assert!(w.app().mod_layout.favorites.contains("bravo"));
+            w.click(w.rect("Move up bravo").center(), LEFT);
+            assert_eq!(w.order(), ["bravo", "alpha", "carol"]);
+        }
+        assert_eq!(w.selected(), "alpha", "{density:?}");
+    }
+}
+
+#[test]
+fn a_right_click_anywhere_on_a_row_opens_its_menu() {
+    for density in DENSITIES {
+        for on_name in [false, true] {
+            let mut w = window(&["alpha", "bravo"], density, [1280.0, 800.0]);
+            let at = if on_name {
+                w.h.get_all_by_label("bravo").next().unwrap().rect().center()
+            } else {
+                w.card("bravo").center()
+            };
+            w.click(at, RIGHT);
+            assert!(w.h.query_by_label("Copy mod ID").is_some(), "{density:?} {on_name}");
+        }
+    }
+}
+
+#[test]
+fn a_dragged_mod_lands_where_the_line_shows() {
+    for density in DENSITIES {
+        let ids = ["alpha", "bravo", "carol", "delta"];
+        let mut w = window(&ids, density, [1280.0, 800.0]);
+        let handle = |w: &Window, id: &str| {
+            let card = w.card(id);
+            pos2(card.left() + 5.0, card.top() + 14.0)
+        };
+        let from = handle(&w, "alpha");
+        // Lower half of the third row: after it.
+        let to = pos2(from.x + 200.0, w.card("carol").bottom());
+        w.drag(from, to);
+        assert_eq!(w.order(), ["bravo", "carol", "alpha", "delta"], "{density:?}");
+        // Upper half of the first row: before it.
+        let from = handle(&w, "delta");
+        let to = pos2(from.x + 200.0, w.card("bravo").top());
+        w.drag(from, to);
+        assert_eq!(w.order(), ["delta", "bravo", "carol", "alpha"], "{density:?}");
+        // Its own lower neighbour's upper half is where it already is.
+        let from = handle(&w, "delta");
+        let to = pos2(from.x + 200.0, w.card("bravo").top());
+        w.drag(from, to);
+        assert_eq!(w.order(), ["delta", "bravo", "carol", "alpha"], "{density:?}");
+        assert_eq!(w.app().undo_stack.len(), 2, "{density:?}");
+    }
+}
+
+#[test]
+fn a_row_is_one_stop_for_the_tab_key_and_opens_with_enter() {
+    let mut w = window(&["alpha", "bravo"], ViewDensity::Compact, [1280.0, 800.0]);
+    let name = w.h.get_all_by_label("bravo").next().unwrap();
+    name.focus();
+    w.h.run();
+    w.h.key_press(egui::Key::Enter);
+    w.h.run();
+    assert_eq!(w.selected(), "bravo");
+}

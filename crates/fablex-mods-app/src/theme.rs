@@ -913,8 +913,12 @@ pub(crate) fn draw_mod_emblem(
 
 /// Paints a tactile macOS/Linear-style luminous insertion line with end-cap dots while dragging
 /// a mod card to reorder.
-pub(crate) fn paint_drop_insertion_line(painter: &Painter, card_rect: Rect, p: &Palette) {
-    let y = card_rect.top() - 3.0;
+pub(crate) fn paint_drop_insertion_line(painter: &Painter, card_rect: Rect, below: bool, p: &Palette) {
+    let y = if below {
+        card_rect.bottom() + 3.0
+    } else {
+        card_rect.top() - 3.0
+    };
     let left = card_rect.left() + 8.0;
     let right = card_rect.right() - 8.0;
     painter.line_segment(
@@ -1002,8 +1006,9 @@ pub(crate) fn pill_toggle(
     on: &mut bool,
     accessible_label: &str,
 ) -> Response {
-    let desired = vec2(34.0, 18.0);
-    let (rect, mut response) = ui.allocate_exact_size(desired, Sense::click());
+    // The switch is drawn 18 high in an area that is easier to hit.
+    let (area, mut response) = ui.allocate_exact_size(vec2(34.0, 28.0), Sense::click());
+    let rect = Rect::from_center_size(area.center(), vec2(34.0, 18.0));
     if response.clicked() {
         *on = !*on;
         response.mark_changed();

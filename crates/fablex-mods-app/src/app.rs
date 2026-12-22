@@ -77,6 +77,8 @@ mod navigation;
 mod open_folder;
 mod refresh;
 #[cfg(test)]
+mod pointer_tests;
+#[cfg(test)]
 pub(crate) mod scan_tests;
 mod setup;
 mod setup_check;

@@ -850,7 +850,7 @@ impl ModsApp {
         let emphasize_actions = is_selected || was_hovered;
 
         let card_radius = if compact { 9 } else { 12 };
-        let frame = theme::card_frame(p, is_selected, card_radius).inner_margin(if compact {
+        let mut frame = theme::card_frame(p, is_selected, card_radius).inner_margin(if compact {
             Margin {
                 left: 12,
                 right: 8,
@@ -866,6 +866,10 @@ impl ModsApp {
             }
         });
 
+        if was_hovered && !is_selected {
+            frame = frame.fill(p.bg_card_hover);
+        }
+
         let row_facts = RowFacts {
             can_reorder,
             is_first: order_idx == 0,
@@ -875,32 +879,24 @@ impl ModsApp {
             game_running,
         };
         let mut menu_action: Option<RowAction> = None;
+        let mut title_response: Option<egui::Response> = None;
+        let mut number_clicked = false;
 
-        // The same actions sit behind the row's "…" button and a right-click.
-        let (zone_resp, dropped_idx) = ui.dnd_drop_zone::<usize, ()>(frame, |ui| {
+        // The whole card takes clicks, underneath its switch and buttons. The name is what the
+        // keyboard and screen readers use, so the card is not one more stop for the Tab key.
+        let whole_row = egui::UiBuilder::new()
+            .id_salt(("mod_row", &entry.mod_id))
+            .sense(Sense::CLICK);
+        let row = ui.scope_builder(whole_row, |ui| frame.show(ui, |ui| {
             ui.set_width(ui.available_width());
+            // Text that can be marked would keep clicks from reaching the card.
+            ui.style_mut().interaction.selectable_labels = false;
 
             // Row 1: Priority + Mod Emblem Avatar + Pill Toggle + Title + Quiet Version | Whisper-Quiet Actions
             ui.horizontal(|ui| {
                 ui.set_min_height(30.0);
-                if can_reorder {
-                    let drag_id = ui.scope_id().with(("drag_mod", &entry.mod_id));
-                    ui.dnd_drag_source(drag_id, order_idx, |ui| {
-                        ui.label(
-                            RichText::new(format!("#{}", order_idx + 1))
-                                .size(12.0)
-                                .monospace()
-                                .color(p.text_muted),
-                        );
-                    });
-                } else {
-                    ui.label(
-                        RichText::new(format!("#{}", order_idx + 1))
-                            .size(12.0)
-                            .monospace()
-                            .color(p.text_muted),
-                    );
-                }
+                let number = order_handle(ui, p, entry, order_idx, total_count, can_reorder);
+                number_clicked = number.clicked();
 
                 if self.bulk_select_mode {
                     let mut checked = self.bulk_selected.contains(&entry.mod_id);
@@ -964,23 +960,15 @@ impl ModsApp {
                             render_trust_badge(ui, p, entry.trust_level);
                         }
                         ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
-                            if ui.add(title).on_hover_text(&entry.name).clicked() {
-                                *select_request = Some((entry.mod_id.clone(), None));
-                            }
+                            title_response = Some(ui.add(title));
                         });
                     });
                     return;
                 }
-                if ui
-                    .scope(|ui| {
-                        ui.set_max_width((ui.available_width() - 210.0).max(80.0));
-                        ui.add(title).on_hover_text(&entry.name)
-                    })
-                    .inner
-                    .clicked()
-                {
-                    *select_request = Some((entry.mod_id.clone(), None));
-                }
+                ui.scope(|ui| {
+                    ui.set_max_width((ui.available_width() - 210.0).max(80.0));
+                    title_response = Some(ui.add(title));
+                });
 
                 if !entry.version.is_empty() {
                     ui.label(
@@ -1267,11 +1255,22 @@ impl ModsApp {
                     }
                 });
             }
-        });
+        }))
+        .response;
 
-        // Right-click Context Menu (MO2 / BG3MM / Modrinth staple!)
-        let card_rect = zone_resp.response.rect;
-        zone_resp.response.context_menu(|ui| {
+        let card_rect = row.rect;
+        let over_name = title_response.as_ref().is_some_and(|r| r.hovered());
+        if row.hovered() || over_name {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        // A button that was pressed in the same moment has already said which tab to open.
+        if select_request.is_none()
+            && (row.clicked() || number_clicked || title_response.is_some_and(|r| r.clicked()))
+        {
+            *select_request = Some((entry.mod_id.clone(), None));
+        }
+        // The same actions sit behind the row's "…" button and a right-click anywhere on it.
+        row.container_context_menu(|ui| {
             menu_action = row_menu(ui, p, entry, &row_facts).or(menu_action);
         });
         let id = || entry.mod_id.clone();
@@ -1287,9 +1286,13 @@ impl ModsApp {
             None => {}
         }
 
+        let dragging = egui::DragAndDrop::payload::<usize>(ui.ctx());
         // Paint subtle hover lift border + crisp 3px left status stripe on the card
-        let hovered = ui.rect_contains_pointer(card_rect);
-        ui.data_mut(|d| d.insert_temp(hover_id, hovered));
+        let hovered = dragging.is_none() && ui.rect_contains_pointer(card_rect);
+        if hovered != was_hovered {
+            ui.data_mut(|d| d.insert_temp(hover_id, hovered));
+            ui.ctx().request_repaint();
+        }
         if hovered && !is_selected {
             ui.painter().rect_stroke(
                 card_rect,
@@ -1315,17 +1318,92 @@ impl ModsApp {
         ui.painter()
             .rect_filled(stripe, CornerRadius::same(2), stripe_col);
 
-        // Paint tactile insertion line during drag-and-drop reordering
-        if zone_resp.response.dnd_hover_payload::<usize>().is_some() {
-            theme::paint_drop_insertion_line(ui.painter(), card_rect, p);
+        let gap = if compact { 4.0 } else { 7.5 };
+        if let Some(from) = dragging {
+            // Half of the space between two rows belongs to each of them.
+            let reach = card_rect.expand2(vec2(0.0, (gap + ui.spacing().item_spacing.y) / 2.0));
+            let pointer = ui.input(|i| i.pointer.interact_pos());
+            if let Some(pointer) = pointer.filter(|_| ui.rect_contains_pointer(reach)) {
+                let below = pointer.y > card_rect.center().y;
+                if let Some(to) = drop_position(*from, order_idx, below) {
+                    theme::paint_drop_insertion_line(ui.painter(), card_rect, below, p);
+                    if ui.input(|i| i.pointer.any_released()) {
+                        *drag_drop_reorder = Some((*from, to));
+                    }
+                }
+            }
         }
 
-        if let Some(payload) = dropped_idx {
-            *drag_drop_reorder = Some((*payload, order_idx));
-        }
-
-        ui.add_space(if compact { 4.0 } else { 7.5 });
+        ui.add_space(gap);
     }
+}
+
+/// The number in front of a mod, which is also what the player drags to change the load order.
+fn order_handle(
+    ui: &mut Ui,
+    p: &Palette,
+    entry: &ModListEntry,
+    order_idx: usize,
+    total_count: usize,
+    can_reorder: bool,
+) -> egui::Response {
+    let font = egui::FontId::monospace(12.0);
+    let digits = total_count.to_string().len();
+    let widest = ui.painter().layout_no_wrap(
+        format!("#{}", "0".repeat(digits)),
+        font.clone(),
+        p.text_muted,
+    );
+    // Every number takes the same width, so all switches and names line up.
+    let size = vec2(widest.size().x.max(if can_reorder { 28.0 } else { 0.0 }), 28.0);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let text = format!("#{}", order_idx + 1);
+    let mut color = p.text_muted;
+    let id = egui::Id::unique(("drag_mod", &entry.mod_id));
+    // Without a drag, a press here is a click on the row like any other.
+    let sense = if can_reorder { Sense::CLICK | Sense::DRAG } else { Sense::hover() };
+    let handle = ui.interact(rect, id, sense);
+    handle.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &text));
+    if handle.dragged() {
+        handle.dnd_set_drag_payload(order_idx);
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        if let Some(pointer) = ui.input(|i| i.pointer.interact_pos()) {
+            let layer = egui::LayerId::new(egui::Order::Tooltip, id);
+            let painter = ui.ctx().layer_painter(layer);
+            let name = painter.layout_no_wrap(
+                format!("{text}  {}", entry.name),
+                egui::FontId::proportional(14.0),
+                p.text_primary,
+            );
+            let at = pointer + vec2(16.0, -name.size().y / 2.0);
+            let around = Rect::from_min_size(at, name.size()).expand2(vec2(10.0, 6.0));
+            painter.rect(
+                around,
+                CornerRadius::same(8),
+                p.bg_card_hover,
+                Stroke::new(1.0, p.accent),
+                egui::StrokeKind::Inside,
+            );
+            painter.galley(at, name, p.text_primary);
+        }
+    } else if handle.hovered() {
+        color = p.text_primary;
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+    }
+    ui.painter()
+        .text(rect.left_center(), egui::Align2::LEFT_CENTER, text, font, color);
+    if can_reorder {
+        handle.on_hover_text("Drag to change the load order")
+    } else {
+        handle
+    }
+}
+
+/// Where a mod ends up when it is dropped above or below another. `None` where it already is.
+fn drop_position(from: usize, target: usize, below: bool) -> Option<usize> {
+    let before = target + usize::from(below);
+    let to = if from < before { before - 1 } else { before };
+    (to != from).then_some(to)
 }
 
 /// An action from a row's menu.
