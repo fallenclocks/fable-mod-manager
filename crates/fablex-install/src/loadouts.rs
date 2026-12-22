@@ -227,9 +227,13 @@ pub fn write_loadout_file(mods_dir: &Path, loadout: &Loadout) -> Result<(), Inst
     fs::create_dir_all(&dir).map_err(|e| InstallError::io(&dir, e))?;
     let target =
         find_loadout_file(&dir, &clean).unwrap_or_else(|| dir.join(loadout_filename(&clean)));
-    let mut bytes = serde_json::to_vec_pretty(&normalized)?;
+    write_loadout_to(&target, &normalized)
+}
+
+fn write_loadout_to(target: &Path, loadout: &Loadout) -> Result<(), InstallError> {
+    let mut bytes = serde_json::to_vec_pretty(loadout)?;
     bytes.push(b'\n');
-    atomic_write(&target, &bytes)
+    atomic_write(target, &bytes)
 }
 
 /// Deletes a saved loadout by display name. Returns `Ok(true)` if a file was removed.
@@ -523,11 +527,63 @@ pub fn decode_share_code(code: &str) -> Result<DecodedShareCode, InstallError> {
     })
 }
 
+/// A share code saved as a new loadout.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportedLoadout {
+    /// The loadout as saved, under the name it was saved as.
+    pub loadout: Loadout,
+    /// Links that were refused. The rest of the code is still usable.
+    pub dropped_links: Vec<DroppedLink>,
+    /// Name in the code, when it was already in use and the loadout got another one.
+    pub renamed_from: Option<String>,
+}
+
 /// Decodes a share code and saves it into `FableExtMods/_loadouts/`.
-pub fn import_loadout_code(mods_dir: &Path, code: &str) -> Result<DecodedShareCode, InstallError> {
-    let decoded = decode_share_code(code)?;
-    write_loadout_file(mods_dir, &decoded.loadout)?;
-    Ok(decoded)
+///
+/// Never replaces a saved loadout: a name already in use gets a number, such as "Name (2)".
+pub fn import_loadout_code(mods_dir: &Path, code: &str) -> Result<ImportedLoadout, InstallError> {
+    let DecodedShareCode {
+        mut loadout,
+        dropped_links,
+    } = decode_share_code(code)?;
+    let dir = loadouts_dir(mods_dir);
+    fs::create_dir_all(&dir).map_err(|e| InstallError::io(&dir, e))?;
+    let free = free_loadout_name(mods_dir, &loadout.name);
+    let original = std::mem::replace(&mut loadout.name, free);
+    write_loadout_to(&dir.join(loadout_filename(&loadout.name)), &loadout)?;
+    Ok(ImportedLoadout {
+        renamed_from: (original != loadout.name).then_some(original),
+        loadout,
+        dropped_links,
+    })
+}
+
+/// `name`, or `name (2)`, `name (3)`… when it is taken, shortened to stay within the limit.
+///
+/// A name is taken if a saved loadout has it in any letter case, or if its file already exists,
+/// even one that can't be read as a loadout.
+fn free_loadout_name(mods_dir: &Path, name: &str) -> String {
+    let dir = loadouts_dir(mods_dir);
+    let used: BTreeSet<String> = list_loadouts(mods_dir)
+        .iter()
+        .map(|l| l.name.to_lowercase())
+        .collect();
+    let is_free = |candidate: &str| {
+        !used.contains(&candidate.to_lowercase())
+            && fs::symlink_metadata(dir.join(loadout_filename(candidate))).is_err()
+    };
+    let mut candidate = name.to_owned();
+    let mut number = 2_u32;
+    while !is_free(&candidate) {
+        let suffix = format!(" ({number})");
+        let base: String = name
+            .chars()
+            .take(MAX_LOADOUT_NAME_CHARS - suffix.len())
+            .collect();
+        candidate = format!("{}{suffix}", base.trim_end());
+        number += 1;
+    }
+    candidate
 }
 
 /// Exports a timestamped backup `.zip` of `FableExtMods/_config/`, `_loadouts/`, and
@@ -1189,5 +1245,79 @@ mod tests {
             .collect();
         assert!(names.contains(&"fmm-modpack.json".to_owned()));
         assert!(names.contains(&"mods/mod_a/manifest.json".to_owned()));
+    }
+
+    fn code_named(name: &str, off: &str) -> String {
+        encode_loadout_code(&Loadout {
+            schema_version: LOADOUT_SCHEMA_VERSION,
+            name: name.to_owned(),
+            off: BTreeSet::from([off.to_owned()]),
+            load_order: Vec::new(),
+            pinned_versions: BTreeMap::new(),
+            configs: BTreeMap::new(),
+            source_links: BTreeMap::new(),
+        })
+        .unwrap()
+    }
+
+    fn saved_names(mods_dir: &Path) -> Vec<String> {
+        list_loadouts(mods_dir).into_iter().map(|l| l.name).collect()
+    }
+
+    #[test]
+    fn importing_never_replaces_a_saved_loadout() {
+        let tmp = TempDir::new().unwrap();
+        let dir = tmp.path();
+        let mine = save_loadout(dir, "Exploration").unwrap();
+
+        // The second name differs only in case, the third also has spaces around it.
+        for (name, saved_as) in [
+            ("Exploration", "Exploration (2)"),
+            ("EXPLORATION", "EXPLORATION (3)"),
+            ("  exploration ", "exploration (4)"),
+        ] {
+            let imported = import_loadout_code(dir, &code_named(name, "theirs")).unwrap();
+            assert_eq!(imported.loadout.name, saved_as);
+        }
+        let saved = list_loadouts(dir);
+        assert_eq!(saved.len(), 4);
+        assert!(saved.contains(&mine));
+
+        let free = import_loadout_code(dir, &code_named("Combat", "theirs")).unwrap();
+        assert_eq!(free.loadout.name, "Combat");
+    }
+
+    #[test]
+    fn importing_treats_names_that_differ_only_in_accented_case_as_taken() {
+        let tmp = TempDir::new().unwrap();
+        save_loadout(tmp.path(), "\u{c9}t\u{e9}").unwrap();
+        let imported =
+            import_loadout_code(tmp.path(), &code_named("\u{e9}t\u{e9}", "theirs")).unwrap();
+        assert_eq!(imported.loadout.name, "\u{e9}t\u{e9} (2)");
+        assert_eq!(saved_names(tmp.path()).len(), 2);
+    }
+
+    #[test]
+    fn importing_does_not_replace_a_file_it_cannot_read_as_a_loadout() {
+        let tmp = TempDir::new().unwrap();
+        let dir = loadouts_dir(tmp.path());
+        fs::create_dir_all(&dir).unwrap();
+        let damaged = dir.join(loadout_filename("Exploration"));
+        fs::write(&damaged, "{ damaged").unwrap();
+        let imported =
+            import_loadout_code(tmp.path(), &code_named("Exploration", "theirs")).unwrap();
+        assert_eq!(imported.loadout.name, "Exploration (2)");
+        assert_eq!(fs::read_to_string(&damaged).unwrap(), "{ damaged");
+    }
+
+    #[test]
+    fn importing_shortens_a_long_name_to_fit_the_number() {
+        let tmp = TempDir::new().unwrap();
+        let long = "\u{e9}".repeat(MAX_LOADOUT_NAME_CHARS);
+        save_loadout(tmp.path(), &long).unwrap();
+        let imported = import_loadout_code(tmp.path(), &code_named(&long, "theirs")).unwrap();
+        let want = format!("{} (2)", "\u{e9}".repeat(MAX_LOADOUT_NAME_CHARS - 4));
+        assert_eq!(imported.loadout.name, want);
+        assert_eq!(saved_names(tmp.path()).len(), 2);
     }
 }

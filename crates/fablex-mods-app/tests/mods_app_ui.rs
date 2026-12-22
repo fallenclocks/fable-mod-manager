@@ -2371,3 +2371,30 @@ fn copy_stranded_by_a_crash_is_explained_and_can_be_put_back_or_left() {
     harness.run();
     assert!(harness.query_by_label_contains("An install didn't finish").is_none());
 }
+
+#[test]
+fn importing_a_code_with_a_name_in_use_keeps_both_loadouts_and_says_the_new_name() {
+    let tmp = TempDir::new().unwrap();
+    let game_dir = tmp.path().join("Fable");
+    let mods_dir = game_dir.join("FableExtMods");
+    fs::create_dir_all(&mods_dir).unwrap();
+    let mine = fablex_install::save_loadout(&mods_dir, "Friend's setup").unwrap();
+    let mut harness = make_harness(game_dir, MockPlatform::default());
+    harness.run();
+    harness.get_by_label("Loadouts").click();
+    harness.run();
+    let field = harness.get_by_role_and_label(egui::accesskit::Role::TextInput, "Import share code");
+    field.focus();
+    field.type_text(CODE_WITH_GOOD_AND_BAD_LINK);
+    harness.run();
+    harness.get_by_label("Import code").click();
+    harness.run();
+
+    harness.get_by_label_contains(
+        "You already have a loadout named 'Friend's setup', so this one was saved as 'Friend's setup (2)'.",
+    );
+    harness.get_by_label("Preview: Friend's setup (2)");
+    let saved = fablex_install::list_loadouts(&mods_dir);
+    assert_eq!(saved.len(), 2);
+    assert!(saved.contains(&mine));
+}

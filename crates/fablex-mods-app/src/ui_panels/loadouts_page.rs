@@ -564,11 +564,18 @@ impl ModsApp {
 
         if do_import_code {
             match import_loadout_code(&mods_dir, &self.import_share_code_input) {
-                Ok(decoded) => {
-                    let imported = decoded.loadout;
+                Ok(result) => {
+                    let imported = result.loadout;
                     let left_out = self
                         .source_links
-                        .note_import(&imported.name, decoded.dropped_links);
+                        .note_import(&imported.name, result.dropped_links);
+                    let saved_as = match &result.renamed_from {
+                        Some(taken) => format!(
+                            "You already have a loadout named '{taken}', so this one was saved as '{}'.",
+                            imported.name
+                        ),
+                        None => format!("Imported loadout '{}'.", imported.name),
+                    };
                     self.import_share_code_input.clear();
                     self.loadouts = list_loadouts(&mods_dir);
                     let installed_ids: Vec<String> = self
@@ -580,10 +587,7 @@ impl ModsApp {
                         Some(preview_loadout(&mods_dir, &imported, &installed_ids));
                     self.push_toast(
                         false,
-                        format!(
-                            "Imported loadout '{}'. Review preview before applying.{left_out}",
-                            imported.name
-                        ),
+                        format!("{saved_as} Review preview before applying.{left_out}"),
                         None,
                     );
                 }
