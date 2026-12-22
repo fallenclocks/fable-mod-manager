@@ -73,6 +73,9 @@ pub enum InstallError {
     /// Mod ID not found when removing or switching.
     #[error("Mod '{0}' is not installed in FableExtMods.")]
     ModNotInstalled(String),
+    /// A kept copy cannot be put back because something is at the mod's place.
+    #[error("'{0}' already exists, so the old copy was left where it is.")]
+    PlaceTaken(PathBuf),
     /// Two mods in the same archive declare the same `mod_id`.
     #[error("Archive contains duplicate mod_id '{0}'.")]
     DuplicateModId(String),

@@ -9,6 +9,7 @@
 
 pub mod archive;
 pub mod error;
+mod kept_copies;
 pub mod load_order;
 pub mod loadouts;
 pub mod marker;
@@ -38,6 +39,7 @@ pub use archive::{
     DEFAULT_RATIO_MIN_BYTES,
 };
 pub use error::{InstallError, UnrestoredMod};
+pub use kept_copies::{forget_copy, interrupted_copies, put_back_kept_copy, InterruptedCopy};
 pub use load_order::{
     clear_load_order, compute_dependency_graph, enable_with_dependencies, inspect_mod_dependencies,
     load_layout, load_order_path, read_load_order_ids, save_layout, save_load_order,
@@ -914,6 +916,7 @@ fn remove_mod_with(
 
     let (kept_copy, warning) =
         split_not_recycled(transaction::take_out(mods_dir, mod_id, &target_dir, ops)?);
+    kept_copies::forget_mod(mods_dir, mod_id);
 
     // If the mod was switched off in `disabled_mods.toml`, clean up its entry so reinstalling it
     // later starts switched on.
