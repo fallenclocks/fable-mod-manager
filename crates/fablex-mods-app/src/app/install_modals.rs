@@ -176,6 +176,7 @@ impl ModsApp {
         } else if do_confirm {
             self.active_install_diffs.clear();
             if let Some(plan) = self.active_install_plan.take() {
+                self.release_library_files();
                 match commit_install(plan, CommitOptions::default()) {
                     Ok(InstallOutcome::Mods(recs)) => {
                         let summary: Vec<String> = recs
@@ -256,6 +257,7 @@ impl ModsApp {
         } else if do_confirm {
             self.pending_remove = None;
             if let Some(ref mods_dir) = self.mods_dir.clone() {
+                self.release_library_files();
                 match remove_mod(mods_dir, &mod_id, false) {
                     Ok(_) => {
                         history::record_event(

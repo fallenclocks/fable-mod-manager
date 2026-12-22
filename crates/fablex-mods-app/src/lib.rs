@@ -32,6 +32,8 @@ pub mod f10_bridge;
 #[cfg(windows)]
 pub mod global_config;
 #[cfg(windows)]
+pub mod hash_cache;
+#[cfg(windows)]
 pub mod history;
 #[cfg(windows)]
 mod home_dashboard;
@@ -47,6 +49,8 @@ pub mod mod_formats;
 pub mod mod_insights;
 #[cfg(windows)]
 pub mod power_tools;
+#[cfg(windows)]
+mod scan;
 #[cfg(windows)]
 pub mod support_bundle;
 #[cfg(windows)]

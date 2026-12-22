@@ -103,9 +103,7 @@ impl ModsApp {
                                     self.history_entries = history::load_history(&mods_dir);
                                 }
                                 ToolsTab::Security => {
-                                    let ordered = self.ordered_mod_entries();
-                                    self.tools.security_audits =
-                                        power_tools::audit_installed_mods(&ordered);
+                                    self.refresh_security_audits(HashMode::Cached);
                                 }
                                 _ => {}
                             }

@@ -363,7 +363,11 @@ impl ModsApp {
         if ack_game_update {
             if let (Some(ref game_dir), Some(ref mods_dir)) = (&self.game_dir, &self.mods_dir) {
                 match update_shield::acknowledge_game_update(game_dir, mods_dir) {
-                    Ok(_) => {
+                    Ok(record) => {
+                        self.game_update_status = record.map_or_else(
+                            GameUpdateStatus::default,
+                            |r| GameUpdateStatus::Unchanged { sha256: r.sha256 },
+                        );
                         self.push_toast(
                             false,
                             "Updated Game-Update Shield baseline to the current executable."

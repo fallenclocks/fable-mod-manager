@@ -10,6 +10,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use fablex_install::{
@@ -360,12 +361,28 @@ impl IntegrityReport {
 
 /// Audits every installed mod for elevated trust levels, native binaries, SHA-256 hashes, and MOTW.
 #[must_use]
+///
+/// Reads every native binary in full; the background scan uses [`audit_installed_mods_with`].
 pub fn audit_installed_mods(entries: &[ModListEntry]) -> Vec<ModSecurityAudit> {
+    audit_installed_mods_with(entries, &mut updater::sha256_file_hex)
+}
+
+/// Like [`audit_installed_mods`], but hashes native binaries with `hash`.
+pub fn audit_installed_mods_with(
+    entries: &[ModListEntry],
+    hash: &mut dyn FnMut(&Path) -> io::Result<String>,
+) -> Vec<ModSecurityAudit> {
     let mut audits = Vec::with_capacity(entries.len());
     for entry in entries {
         let mut native_binaries = Vec::new();
         let mut total_files = 0usize;
-        collect_mod_security(&entry.path, &entry.path, &mut total_files, &mut native_binaries);
+        collect_mod_security(
+            &entry.path,
+            &entry.path,
+            hash,
+            &mut total_files,
+            &mut native_binaries,
+        );
         native_binaries.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
         audits.push(ModSecurityAudit {
             mod_id: entry.mod_id.clone(),
@@ -392,6 +409,7 @@ pub fn audit_installed_mods(entries: &[ModListEntry]) -> Vec<ModSecurityAudit> {
 fn collect_mod_security(
     root: &Path,
     cur: &Path,
+    hash: &mut dyn FnMut(&Path) -> io::Result<String>,
     total_files: &mut usize,
     natives: &mut Vec<NativeBinaryAudit>,
 ) {
@@ -407,7 +425,7 @@ fn collect_mod_security(
             continue;
         }
         if meta.is_dir() {
-            collect_mod_security(root, &path, total_files, natives);
+            collect_mod_security(root, &path, hash, total_files, natives);
         } else if meta.is_file() {
             *total_files += 1;
             let lower_ext = path
@@ -421,7 +439,7 @@ fn collect_mod_security(
                     .unwrap_or(&path)
                     .to_string_lossy()
                     .replace('\\', "/");
-                let sha256 = updater::sha256_file_hex(&path).unwrap_or_else(|_| "error".to_owned());
+                let sha256 = hash(&path).unwrap_or_else(|_| "error".to_owned());
                 let has_motw = check_has_motw(&path);
                 natives.push(NativeBinaryAudit {
                     rel_path: rel,

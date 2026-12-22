@@ -557,7 +557,7 @@ impl ModsApp {
                         }
                     }
                 }
-                PaletteCommand::Refresh => self.refresh_all(),
+                PaletteCommand::Refresh => self.refresh_and_rehash(),
                 PaletteCommand::LaunchOptions => self.launch_options_open = true,
                 PaletteCommand::CleanVanillaPrompt => {
                     self.active_page = ActivePage::Tools;

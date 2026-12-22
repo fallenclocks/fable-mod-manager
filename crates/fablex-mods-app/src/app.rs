@@ -19,39 +19,40 @@ use egui::{
     pos2, vec2, Align, Color32, CornerRadius, Margin, Rect, RichText, ScrollArea, Sense, Stroke, Ui,
 };
 use fablex_cli::codes;
-use fablex_cli::commands::doctor::{format_report_text, run_doctor, DoctorOptions, Status};
+use fablex_cli::commands::doctor::{format_report_text, run_doctor, DoctorOptions};
 use fablex_cli::ModManager;
 use fablex_install::{
-    clear_load_order, commit_install, compute_dependency_graph, enable_with_dependencies,
-    find_matching_loadout, inspect_mod_dependencies, list_loadouts, list_mods, load_layout,
-    load_mods_state, prepare_install, preview_loadout, read_load_order_ids, remove_mod,
+    clear_load_order, commit_install, enable_with_dependencies,
+    find_matching_loadout, list_loadouts,
+    load_mods_state, prepare_install, preview_loadout, remove_mod,
     save_layout, save_load_order, set_mod_enabled, ArchiveLimits, CategorySeparator, CommitOptions,
     DependencyGraph, InstallOutcome, InstallPlan, LoadOrderPin, Loadout, LoadoutPreview,
     LoadoutUndoSnapshot, ModLayout, ModListEntry, ModListReport, ModLoadState, PlannedPayload,
 };
 use fablex_scene::{BisectSessionState, ModTrustLevel, Severity};
 
-use crate::bisector;
 use crate::bootstrap::{self, InstallStatus};
 use crate::config_editor::ModConfigDocument;
-use crate::conflicts::{self, ConflictReport, ConflictScanMod};
+use crate::conflicts::ConflictReport;
 use crate::cosave_guard;
 use crate::data_explorer::DataExplorerState;
 use crate::diff_view::{self, FileDiffResult, TextPreview};
 use crate::discovery::{self, DiscoveredInstall};
-use crate::global_config::{self, GlobalConfigHit};
+use crate::global_config::GlobalConfigHit;
 use crate::history::{self, HistoryEntry, HistoryKind};
 use crate::inspector::InspectorTab;
 use crate::install_diff::{self, ModUpdateDiff};
 use crate::ipc::IpcServer;
 use crate::launcher::{self, LaunchMode};
 use crate::log_viewer::{self, LogEntry, LogFilter, LogLevel};
-use crate::mod_formats::{self, ModFormatTag};
+use crate::mod_formats::ModFormatTag;
 use crate::mod_insights::{
-    self, evaluate_launch_readiness, format_bytes, CheckState, ReadinessInput, StorageSummary,
+    evaluate_launch_readiness, format_bytes, CheckState, ReadinessInput, StorageSummary,
     UndoEntry,
 };
+use crate::hash_cache::HashMode;
 use crate::power_tools;
+use crate::scan::{self, Scanner};
 use crate::theme::{
     self, AccentColor, Icon, Palette, ThemeMode, ToastAction, ToastItem, UiScale, ViewDensity,
 };
@@ -67,6 +68,8 @@ mod header;
 mod install_modals;
 mod mods_page;
 mod refresh;
+#[cfg(test)]
+mod scan_tests;
 mod shell;
 mod sidebar;
 mod status_bar;
@@ -229,6 +232,9 @@ pub struct ModsApp {
     pub(crate) pending_disable_guard: Option<(String, String, Vec<String>)>,
     pub(crate) doctor_report_text: Option<String>,
     last_refresh: Instant,
+    scanner: Scanner,
+    /// Refresh problem already shown to the player.
+    scan_problem: Option<String>,
     auto_refresh_enabled: bool,
     // Floating Toast Notifications & Undo stack
     toasts: Vec<ToastItem>,
@@ -381,6 +387,8 @@ impl ModsApp {
             pending_disable_guard: None,
             doctor_report_text: None,
             last_refresh: Instant::now(),
+            scanner: Scanner::default(),
+            scan_problem: None,
             auto_refresh_enabled: true,
             toasts: Vec::new(),
             next_toast_id: 1,
@@ -568,10 +576,15 @@ impl ModsApp {
         self.ipc_server = Some(server);
     }
 
-    /// Disables periodic background polling (used in headless `egui_kittest` tests so
-    /// `Harness::run()` settles immediately without infinite repaint loops).
+    /// Switches periodic background scans on or off. Headless `egui_kittest` tests switch them
+    /// off so `Harness::run()` settles immediately and every refresh is complete, on the calling
+    /// thread, by the time it returns. A scan still under way is finished here the same way.
     pub fn set_auto_refresh(&mut self, enabled: bool) {
         self.auto_refresh_enabled = enabled;
+        if !enabled && self.scanner.is_busy() {
+            self.scanner.stop();
+            self.refresh_all();
+        }
     }
 
     /// Attaches a release transport backend (e.g. GitHub Releases over Windows HTTPS) for
@@ -923,9 +936,7 @@ impl ModsApp {
         } else {
             self.mod_layout.favorites.insert(mod_id.to_owned());
         }
-        if let Some(ref mods_dir) = self.mods_dir {
-            let _ = save_layout(mods_dir, &self.mod_layout);
-        }
+        self.save_mod_layout();
     }
 
     pub(crate) fn navigate_to_page(&mut self, page: ActivePage) {
@@ -956,8 +967,7 @@ impl ModsApp {
                             self.history_entries = history::load_history(dir);
                         }
                         ToolsTab::Security => {
-                            let ordered = self.ordered_mod_entries();
-                            self.tools.security_audits = power_tools::audit_installed_mods(&ordered);
+                            self.refresh_security_audits(HashMode::Cached);
                         }
                         _ => {}
                     }
@@ -1092,6 +1102,7 @@ impl ModsApp {
         else {
             return;
         };
+        self.release_library_files();
         match vanilla_restore::clean_vanilla_restore(&game_dir, &mods_dir) {
             Ok(outcome) => {
                 let mut notes = Vec::new();
@@ -1183,6 +1194,7 @@ impl ModsApp {
         self.conflicts_only = false;
         self.search_query.clear();
         self.tools.benchmark_report = None;
+        self.clear_library_details();
         if !is_sample {
             if let Some(cb) = self.on_game_dir_changed.as_mut() {
                 cb(&dir);
@@ -1231,21 +1243,7 @@ impl ModsApp {
         let Some(ref rep) = self.report else {
             return Vec::new();
         };
-        let Some(ref order) = self.explicit_load_order else {
-            return rep.mods.clone();
-        };
-        let mut by_id: BTreeMap<&str, &ModListEntry> =
-            rep.mods.iter().map(|m| (m.mod_id.as_str(), m)).collect();
-        let mut ordered = Vec::with_capacity(rep.mods.len());
-        for id in order {
-            if let Some(entry) = by_id.remove(id.as_str()) {
-                ordered.push(entry.clone());
-            }
-        }
-        for (_, remaining) in by_id {
-            ordered.push(remaining.clone());
-        }
-        ordered
+        scan::order_entries(rep, self.explicit_load_order.as_deref())
     }
 
     fn apply_new_mod_order(&mut self, new_order: Vec<String>, undo_label: &str) {
@@ -1354,6 +1352,9 @@ impl ModsApp {
         };
         if !mods_dir.is_dir() {
             return;
+        }
+        if !self.pending_sources.is_empty() {
+            self.release_library_files();
         }
         while self.active_install_plan.is_none() {
             let Some(next) = self.pending_sources.pop_front() else {

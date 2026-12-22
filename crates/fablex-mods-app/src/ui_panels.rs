@@ -27,6 +27,7 @@ use crate::bisector;
 use crate::cosave_guard::{self, CoSaveReport, SaveModStatus};
 use crate::f10_bridge;
 use crate::global_config;
+use crate::hash_cache::HashMode;
 use crate::history::{self, HistoryKind};
 use crate::importer::{self, ProfileImportPreview};
 use crate::inspector::InspectorTab;

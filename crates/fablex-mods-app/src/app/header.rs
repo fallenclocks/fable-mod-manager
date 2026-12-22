@@ -355,6 +355,7 @@ impl ModsApp {
         }
 
         if exit_sample {
+            self.library_edited();
             self.game_dir = None;
             self.mods_dir = None;
             self.in_sample_mode = false;

@@ -17,6 +17,7 @@ use fablex_scene::ModTrustLevel;
 use crate::app::{render_trust_badge, ActivePage, ModsApp};
 use crate::benchmark::{self, ImpactTier, FRAME_BUDGET_120_FPS_MS, FRAME_BUDGET_60_FPS_MS};
 use crate::diff_view::DiffLineKind;
+use crate::hash_cache::HashMode;
 use crate::history;
 use crate::inspector::InspectorTab;
 use crate::mod_insights::format_bytes;
@@ -138,6 +139,7 @@ impl ModsApp {
             match power_tools::create_save_snapshot(mods_dir, &self.tools.save_snapshot_name, None)
             {
                 Ok(path) => {
+                    self.library_edited();
                     self.tools.save_snapshot_name.clear();
                     self.tools.save_snapshots = power_tools::list_save_snapshots(mods_dir);
                     self.push_toast(
@@ -494,6 +496,7 @@ impl ModsApp {
             if let Err(err) = history::clear_history(mods_dir) {
                 self.push_toast(true, err, None);
             } else {
+                self.library_edited();
                 self.history_entries.clear();
                 self.push_toast(false, "Cleared local change history.".to_owned(), None);
             }
@@ -511,9 +514,6 @@ impl ModsApp {
         let mut do_record = false;
         let mut do_verify = false;
 
-        if self.tools.security_audits.is_empty() && !entries.is_empty() {
-            self.tools.security_audits = power_tools::audit_installed_mods(&entries);
-        }
 
         theme::card_frame(p, false, 12)
             .inner_margin(Margin::same(14))
@@ -613,6 +613,14 @@ impl ModsApp {
                 }
             });
 
+        if self.is_rehashing() || (self.tools.security_audits.is_empty() && !entries.is_empty()) {
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new("Reading DLLs…")
+                    .size(12.0)
+                    .color(p.text_muted),
+            );
+        }
         ui.add_space(8.0);
         for audit in &self.tools.security_audits {
             let elevated = audit.trust_level != ModTrustLevel::Sandboxed;
@@ -690,7 +698,7 @@ impl ModsApp {
         }
 
         if do_audit {
-            self.tools.security_audits = power_tools::audit_installed_mods(&entries);
+            self.refresh_security_audits(HashMode::Rehash);
         }
         if do_record {
             match power_tools::record_integrity_baseline(mods_dir, &entries) {
@@ -849,6 +857,7 @@ impl ModsApp {
                 include_config: self.tools.creator_include_config,
                 install_into_library: self.tools.creator_install_now,
             };
+            self.release_library_files();
             match power_tools::scaffold_and_pack_mod(mods_dir, &req) {
                 Ok(res) => {
                     let msg = if res.installed_dir.is_some() {

@@ -388,7 +388,7 @@ impl ModsApp {
                 self.pick_and_open_game_folder();
             }
             if do_refresh {
-                self.refresh_all();
+                self.refresh_and_rehash();
             }
         }
     }

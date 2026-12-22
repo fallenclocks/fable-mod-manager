@@ -41,14 +41,7 @@ impl ModsApp {
         // Poll background GitHub auto-update checks & verified installs.
         self.poll_update_jobs(&ctx);
 
-        if self.auto_refresh_enabled {
-            if self.last_refresh.elapsed() >= Duration::from_secs(2) {
-                self.refresh_all();
-                ctx.request_repaint_after(Duration::from_secs(2));
-            } else if self.ipc_server.is_some() {
-                ctx.request_repaint_after(Duration::from_millis(500));
-            }
-        }
+        self.collect_background_scan();
 
         // Global shortcuts: Ctrl+K (Command Palette), Ctrl+F (Search), Ctrl+Z (Undo)
         let wants_kb = ctx.egui_wants_keyboard_input();
@@ -283,5 +276,8 @@ impl ModsApp {
         self.render_diff_viewer_modal(&ctx, &p);
         self.render_file_preview_modal(&ctx, &p);
         self.render_shortcuts_overlay_modal(&ctx, &p);
+
+        // Last, so a scan asked for by an edit in this frame starts right away.
+        self.start_background_scan(&ctx);
     }
 }

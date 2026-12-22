@@ -545,6 +545,7 @@ impl ModsApp {
             match save_loadout(&mods_dir, &self.loadout_name_input) {
                 Ok(saved) => {
                     self.loadout_name_input.clear();
+                    self.library_edited();
                     self.loadouts = list_loadouts(&mods_dir);
                     self.push_toast(false, format!("Saved loadout '{}'.", saved.name), None);
                 }
@@ -575,6 +576,7 @@ impl ModsApp {
             match import_loadout_code(&mods_dir, &self.import_share_code_input) {
                 Ok(imported) => {
                     self.import_share_code_input.clear();
+                    self.library_edited();
                     self.loadouts = list_loadouts(&mods_dir);
                     let installed_ids: Vec<String> = self
                         .report
@@ -617,6 +619,7 @@ impl ModsApp {
                     {
                         self.loadout_preview = None;
                     }
+                    self.library_edited();
                     self.loadouts = list_loadouts(&mods_dir);
                     self.push_toast(false, format!("Deleted loadout '{name}'."), None);
                 }

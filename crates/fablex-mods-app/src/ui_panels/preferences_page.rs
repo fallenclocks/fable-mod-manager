@@ -538,6 +538,7 @@ impl ModsApp {
         }
         if clean_staging {
             if let Some(ref dir) = mods_dir {
+                self.release_library_files();
                 match mod_insights::clean_incoming_staging(dir) {
                     Ok(n) => {
                         self.push_toast(
