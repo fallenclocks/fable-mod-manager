@@ -221,9 +221,11 @@ impl ModsApp {
                             );
                             ui.add_space(4.0);
                             if preview.is_empty() {
-                                ui.label(
-                                    "No switch, order, or config changes needed — current setup already matches this loadout.",
-                                );
+                                ui.label(if preview.missing_mods.is_empty() {
+                                    "No switch, order, or config changes needed — current setup already matches this loadout."
+                                } else {
+                                    "No switch, order, or config changes needed for the mods you have."
+                                });
                             } else {
                                 if !preview.switch_on.is_empty() {
                                     ui.colored_label(
