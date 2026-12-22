@@ -13,6 +13,7 @@ pub mod load_order;
 pub mod loadouts;
 pub mod marker;
 pub mod recycle;
+pub mod save_backups;
 pub mod state;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -31,8 +32,7 @@ use fablex_sdk::validate_mod_id;
 use serde::{Deserialize, Serialize};
 
 pub use archive::{
-    count_zip_entries, extract_zip_prefix, peek_zip_manifest_json, write_zip_entries,
-    ArchiveLimits, DEFAULT_MAX_COMPRESSION_RATIO, DEFAULT_MAX_ENTRIES, DEFAULT_MAX_UNPACKED_BYTES,
+    count_zip_entries, extract_zip_prefix, peek_zip_manifest_json, write_zip_entries, ArchiveLimits, DEFAULT_MAX_COMPRESSION_RATIO, DEFAULT_MAX_ENTRIES, DEFAULT_MAX_UNPACKED_BYTES,
     DEFAULT_RATIO_MIN_BYTES,
 };
 pub use error::InstallError;

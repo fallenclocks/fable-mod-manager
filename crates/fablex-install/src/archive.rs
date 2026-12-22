@@ -132,7 +132,7 @@ pub(crate) fn validate_entry_path(raw: &str) -> Result<Vec<String>, String> {
 ///
 /// Tracks every intermediate directory prefix as well as the entry itself so `Foo/a.txt` and
 /// `foo/b.txt` are caught as a case-only collision on Windows.
-fn register_path_case_check(
+pub(crate) fn register_path_case_check(
     seen: &mut HashMap<String, (String, bool)>,
     segments: &[String],
     is_dir: bool,
