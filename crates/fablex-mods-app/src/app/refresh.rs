@@ -125,6 +125,15 @@ impl ModsApp {
         }
     }
 
+    /// Call after applying or undoing a whole loadout, which can write the settings of every mod.
+    pub(crate) fn refresh_all_settings(&mut self) {
+        self.refresh_switches();
+        if let Some(mods_dir) = &self.mods_dir {
+            self.global_config_index =
+                global_config::build_global_config_index(mods_dir, &self.ordered_mod_entries());
+        }
+    }
+
     /// Works out winners again for the current switches and order from the files already listed.
     fn rebuild_conflicts(&mut self, ordered: &[ModListEntry]) {
         let mut known = std::mem::take(&mut self.conflict_report.per_mod);

@@ -669,7 +669,7 @@ impl ModsApp {
                             ),
                             None,
                         );
-                        self.refresh_switches();
+                        self.refresh_all_settings();
                         self.reload_selected_mod_config();
                     }
                     Err(err) => {
@@ -690,7 +690,7 @@ impl ModsApp {
                             format!("Went back to the setup before '{last_name}'."),
                             None,
                         );
-                        self.refresh_switches();
+                        self.refresh_all_settings();
                         self.reload_selected_mod_config();
                     }
                     Err(err) => {

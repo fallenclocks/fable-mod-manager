@@ -201,6 +201,17 @@ fn quick_refresh_after_an_edit_matches_a_full_read() {
     app.refresh_mod_settings("mod_b");
     check(&app, "settings saved");
 
+    let mut loadout = fablex_install::save_loadout(&mods_dir, "Mine").unwrap();
+    loadout.off.insert("mod_c".to_owned());
+    loadout.configs.insert("mod_a".to_owned(), "speed = 7\n".to_owned());
+    let ids = ["mod_a", "mod_b", "mod_c"].map(str::to_owned);
+    let before = fablex_install::apply_full_loadout(&mods_dir, &loadout, &ids).unwrap();
+    app.refresh_all_settings();
+    check(&app, "loadout applied");
+    fablex_install::restore_full_snapshot(&mods_dir, &before).unwrap();
+    app.refresh_all_settings();
+    check(&app, "loadout undone");
+
     fs::write(
         mods_dir.join("mod_b/.fablex-install.json"),
         r#"{"schema_version": 1, "mod_id": "mod_b", "archive_name": "b.zip", "sha256": "ab12", "installed_unix_secs": 1, "fablex_version": "0.1.0"}"#,

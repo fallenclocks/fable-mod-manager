@@ -6,9 +6,11 @@
 //! cargo test --release -p fablex-mods-app --locked --test refresh_benchmark -- --ignored --nocapture
 //! ```
 //!
-//! Except for the two "background scan" lines, every number is time spent inside `ModsApp::new` or
-//! `ModsApp::render`, so it is exactly how long the window could not respond. The generated files are in the operating system's file cache;
-//! "cold" means a new app that has not looked at the library yet, not a cold disk.
+//! Every number comes from five runs, or as many as `REFRESH_BENCHMARK_RUNS` says. Except for the
+//! two "background scan" lines, it is time spent inside `ModsApp::new`, `ModsApp::render` or
+//! `ModsApp::refresh_all`, so it is exactly how long the window could not respond. The generated
+//! files are in the operating system's file cache; "cold" means a new app that has not looked at
+//! the library yet, not a cold disk.
 
 #![cfg(windows)]
 
@@ -28,9 +30,7 @@ const NATIVE_EVERY: usize = 5;
 const DLL_BYTES: usize = 3 * 1024 * 1024;
 const EXE_BYTES: usize = 128 * 1024 * 1024;
 const LOG_LINES: usize = 5_000;
-const COLD_RUNS: usize = 5;
-const WARM_RUNS: usize = 6;
-const EDIT_RUNS: usize = 6;
+const RUNS: usize = 5;
 
 #[derive(Debug)]
 struct NoShell;
@@ -197,8 +197,14 @@ fn ui_thread_time_for_a_200_mod_library() {
     let mut warm_worst = Vec::new();
     let mut edits = Vec::new();
 
+    let mut full = Vec::new();
+
+    let runs = std::env::var("REFRESH_BENCHMARK_RUNS")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(RUNS);
     let frames: FrameLog = Arc::default();
-    for run in 0..COLD_RUNS {
+    for run in 0..runs {
         let start = Instant::now();
         let app = ModsApp::new(Some(game_dir.clone()), Vec::new(), Box::new(NoShell));
         startup.push(start.elapsed());
@@ -216,16 +222,22 @@ fn ui_thread_time_for_a_200_mod_library() {
         first.extend(run_frames(&mut harness, &frames, Duration::from_millis(2300)));
         cold_worst.extend(first.iter().max());
 
-        if run + 1 == COLD_RUNS {
+        if run + 1 == runs {
             // Each window is longer than the two-second refresh timer, so it holds a refresh.
-            for _ in 0..WARM_RUNS {
+            for _ in 0..runs {
                 let mut window =
                     run_frames(&mut harness, &frames, Duration::from_millis(2300));
                 window.sort();
                 idle.push(window[window.len() / 2]);
                 warm_worst.extend(window.last());
             }
-            for _ in 0..EDIT_RUNS {
+            for _ in 0..runs {
+                let start = Instant::now();
+                harness.state_mut().refresh_all();
+                full.push(start.elapsed());
+                wait_for_scan(&mut harness);
+            }
+            for _ in 0..runs {
                 let off_before = first_mod_off(&harness);
                 frames.lock().unwrap().clear();
                 harness.key_press(egui::Key::Space);
@@ -248,6 +260,7 @@ fn ui_thread_time_for_a_200_mod_library() {
     println!("worst frame, first refresh interval   {}", summary(&cold_worst));
     println!("worst frame, later refresh intervals  {}", summary(&warm_worst));
     println!("frame that switches a mod on or off   {}", summary(&edits));
+    println!("full read after add/remove (sync)     {}", summary(&full));
     println!("background scan, nothing hashed yet    {}", summary(&cold_scan));
     println!("background scan after an edit          {}", summary(&warm_scan));
     println!("typical frame (median per interval)   {}", summary(&idle));
