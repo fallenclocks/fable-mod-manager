@@ -113,6 +113,8 @@ impl ModsApp {
                     ui.add_space(6.0);
                 }
 
+                self.render_kept_copies_notice(ui, &p);
+
                 // Clean Vanilla Restore ("Nuclear Unmount") active banner
                 if self.vanilla_unmounted {
                     egui::Frame::new()

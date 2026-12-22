@@ -285,5 +285,7 @@ impl ModsApp {
         self.render_file_preview_modal(&ctx, &p);
         self.render_shortcuts_overlay_modal(&ctx, &p);
         self.render_save_restore_modal(&ctx, &p);
+        self.render_share_links_modal(&ctx, &p);
+        self.render_open_link_modal(&ctx, &p);
     }
 }

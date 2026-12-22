@@ -275,6 +275,7 @@ impl ModsApp {
         let mut pin_change: Option<Option<LoadOrderPin>> = None;
         let mut add_after_rule: Option<String> = None;
         let mut remove_after_rule: Option<String> = None;
+        let mut link_action = None;
 
         let deps = self
             .mods_dir
@@ -402,6 +403,8 @@ impl ModsApp {
                                 });
                         }
                     });
+
+                link_action = self.source_links.render_inspector_card(ui, p, entry);
 
                 // Out-of-order dependency warning (BG3MM / LOOT style)
                 if !late_deps.is_empty() {
@@ -755,6 +758,9 @@ impl ModsApp {
                 });
             });
 
+        if let Some(action) = link_action {
+            self.apply_inspector_link_action(ui.ctx(), entry, action);
+        }
         if auto_sort_clicked {
             self.auto_sort_load_order();
         }

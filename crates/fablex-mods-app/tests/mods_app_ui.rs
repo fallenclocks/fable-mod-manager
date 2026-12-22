@@ -11,8 +11,8 @@ use std::sync::{Arc, Mutex};
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
 use fablex_install::{
-    commit_install, core_dll_path, load_mods_state, prepare_install, ArchiveLimits,
-    CommitOptions,
+    commit_install, core_dll_path, decode_loadout_code, load_mods_state, prepare_install,
+    read_install_marker, save_loadout, set_source_url, ArchiveLimits, CommitOptions, SourceUrl,
 };
 use fablex_mods_app::discovery::{DiscoveredInstall, InstallState, Store};
 use fablex_mods_app::ipc::{try_send_paths, IpcServer};
@@ -32,6 +32,7 @@ struct MockPlatform {
     next_save_folder: Option<PathBuf>,
     discovered: Vec<DiscoveredInstall>,
     opened_paths: Arc<Mutex<Vec<PathBuf>>>,
+    opened_addresses: Arc<Mutex<Vec<String>>>,
     launches: Arc<Mutex<Vec<(PathBuf, LaunchMode, bool)>>>,
 }
 
@@ -50,6 +51,11 @@ impl AppPlatform for MockPlatform {
 
     fn open_local_path(&mut self, path: &Path) -> Result<(), String> {
         self.opened_paths.lock().unwrap().push(path.to_path_buf());
+        Ok(())
+    }
+
+    fn open_web_address(&mut self, url: &SourceUrl) -> Result<(), String> {
+        self.opened_addresses.lock().unwrap().push(url.to_string());
         Ok(())
     }
 
@@ -1823,4 +1829,245 @@ fn save_backups_say_what_is_missing_and_restore_only_to_a_confirmed_folder() {
     assert_eq!(fs::read(vault.join("slot.bin")).unwrap(), b"mod-old");
     assert_eq!(fs::read(saves.join("hero.sav")).unwrap(), b"game-old");
     wait_for_text(&mut harness, "Safety copy of the files a restore replaced");
+}
+
+fn install_managed(tmp: &Path, mods_dir: &Path, mod_id: &str, name: &str) {
+    let zip = tmp.join(format!("{mod_id}-setup.zip"));
+    build_mod_zip(&zip, mod_id, name, "1.0.0");
+    let plan = prepare_install(mods_dir, &zip, &ArchiveLimits::default()).unwrap();
+    commit_install(plan, CommitOptions::default()).unwrap();
+}
+
+fn saved_link(mods_dir: &Path, mod_id: &str) -> Option<String> {
+    let marker = read_install_marker(&mods_dir.join(mod_id)).unwrap();
+    marker.source_url.map(|url| url.to_string())
+}
+
+/// `{"name":"Friend's setup", pinned good_mod/bad_mod/plain_mod, source_links: one good, one bad}`.
+const CODE_WITH_GOOD_AND_BAD_LINK: &str = "FMM1:eyJzY2hlbWFfdmVyc2lvbiI6MSwibmFtZSI6IkZyaWVuZCdzIHNldHVwIiwib2ZmIjpbXSwicGlubmVkX3ZlcnNpb25zIjp7Imdvb2RfbW9kIjoiMS4wLjAiLCJiYWRfbW9kIjoiMi4wLjAiLCJwbGFpbl9tb2QiOiIzLjAuMCJ9LCJzb3VyY2VfbGlua3MiOnsiZ29vZF9tb2QiOiJodHRwczovL21vZHMuZXhhbXBsZS5jb20vZ29vZD9maWxlPTEiLCJiYWRfbW9kIjoiZmlsZTovLy9DOi9XaW5kb3dzL1N5c3RlbTMyL2NhbGMuZXhlIn19";
+
+#[test]
+fn imported_code_shows_missing_mods_and_opens_a_link_only_after_confirmation() {
+    let tmp = TempDir::new().unwrap();
+    let game_dir = tmp.path().join("Fable");
+    fs::create_dir_all(game_dir.join("FableExtMods")).unwrap();
+    let platform = MockPlatform::default();
+    let opened = platform.opened_addresses.clone();
+    let mut harness = make_harness(game_dir, platform);
+    harness.run();
+    harness.get_by_label("Loadouts").click();
+    harness.run();
+    let field = harness.get_by_role_and_label(egui::accesskit::Role::TextInput, "Import share code");
+    field.focus();
+    field.type_text(CODE_WITH_GOOD_AND_BAD_LINK);
+    harness.run();
+    harness.get_by_label("Import code").click();
+    harness.run();
+
+    // The import went through; the bad link is left out with a reason and never shown.
+    harness.get_by_label("Preview: Friend's setup");
+    harness.get_by_label("Mods you don't have (3)");
+    harness.get_by_label("plain_mod (v3.0.0)");
+    harness.get_by_label("https://mods.example.com/good?file=1");
+    harness.get_by_label("1 link in the code left out");
+    harness.get_by_label("Link for bad_mod: the address must start with https://");
+    assert!(harness.query_by_label_contains("calc.exe").is_none());
+    assert!(harness.query_by_label("Open link for bad_mod…").is_none());
+    assert!(harness.query_by_label("Open link for plain_mod…").is_none());
+    harness.get_by_label_contains("They haven't been checked.");
+
+    harness.get_by_label("Open link for good_mod…").click();
+    harness.run();
+    harness.get_by_label("Site: mods.example.com");
+    harness.get_by_label_contains("Only open it if you trust the site.");
+    assert_eq!(
+        harness
+            .get_all_by_label("https://mods.example.com/good?file=1")
+            .count(),
+        2,
+        "the dialog repeats the full address"
+    );
+    assert!(opened.lock().unwrap().is_empty());
+    harness.get_by_label("Don't open").click();
+    harness.run();
+    assert!(harness.query_by_label("Site: mods.example.com").is_none());
+    assert!(opened.lock().unwrap().is_empty());
+
+    harness.get_by_label("Open link for good_mod…").click();
+    harness.run();
+    harness.get_by_label("Open in browser").click();
+    harness.run();
+    assert_eq!(
+        *opened.lock().unwrap(),
+        ["https://mods.example.com/good?file=1"]
+    );
+    assert!(harness.query_by_label("Site: mods.example.com").is_none());
+}
+
+#[test]
+fn link_typed_at_install_survives_an_update_and_can_be_edited_and_removed() {
+    use egui::accesskit::Role;
+
+    let tmp = TempDir::new().unwrap();
+    let game_dir = tmp.path().join("Fable");
+    let mods_dir = game_dir.join("FableExtMods");
+    fs::create_dir_all(&mods_dir).unwrap();
+    let v1 = tmp.path().join("v1.zip");
+    build_mod_zip(&v1, "mod_alpha", "Alpha Mod", "1.0.0");
+    let v2 = tmp.path().join("v2.zip");
+    build_mod_zip(&v2, "mod_alpha", "Alpha Mod", "2.0.0");
+
+    let mut harness = make_harness(game_dir, MockPlatform::default());
+    harness.state_mut().queue_install_path(v1);
+    harness.run();
+    let label = "Link to where you got Alpha Mod (optional)";
+    let field = harness.get_by_role_and_label(Role::TextInput, label);
+    field.focus();
+    field.type_text("example.com/alpha");
+    harness.run();
+    harness.get_by_label_contains("the address must start with https://");
+    assert!(harness
+        .get_by_label("Confirm install")
+        .accesskit_node()
+        .is_disabled());
+    let field = harness.get_by_role_and_label(Role::TextInput, label);
+    field.focus();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, label)
+        .type_text("https://example.com/alpha");
+    harness.run();
+    harness.get_by_label("Confirm install").click();
+    harness.run();
+    let link = Some("https://example.com/alpha".to_owned());
+    assert_eq!(saved_link(&mods_dir, "mod_alpha"), link);
+
+    // The update dialog already holds the link, and confirming keeps it.
+    harness.state_mut().queue_install_path(v2);
+    harness.run();
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::TextInput, label)
+            .value()
+            .as_deref(),
+        link.as_deref()
+    );
+    harness.get_by_label("Confirm install").click();
+    harness.run();
+    let report = harness.state().report().unwrap();
+    assert_eq!(report.mods[0].version, "2.0.0");
+    assert_eq!(saved_link(&mods_dir, "mod_alpha"), link);
+
+    // Edit and remove it in the inspector.
+    harness.get_by_label("https://example.com/alpha");
+    harness.get_by_label("Edit link").click();
+    harness.run();
+    let label = "Link to where you got this mod (optional)";
+    harness.get_by_role_and_label(Role::TextInput, label).focus();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, label)
+        .type_text("https://example.org/new");
+    harness.run();
+    harness.get_by_label("Save link").click();
+    harness.run();
+    assert_eq!(
+        saved_link(&mods_dir, "mod_alpha").as_deref(),
+        Some("https://example.org/new")
+    );
+    harness.get_by_label("Edit link").click();
+    harness.run();
+    harness.get_by_label("Remove link").click();
+    harness.run();
+    assert_eq!(saved_link(&mods_dir, "mod_alpha"), None);
+    harness.get_by_label("Add link");
+}
+
+#[test]
+fn sharing_shows_the_links_and_can_leave_them_out() {
+    let tmp = TempDir::new().unwrap();
+    let game_dir = tmp.path().join("Fable");
+    let mods_dir = game_dir.join("FableExtMods");
+    fs::create_dir_all(&mods_dir).unwrap();
+    install_managed(tmp.path(), &mods_dir, "mod_alpha", "Alpha Mod");
+    let url = SourceUrl::parse("https://example.com/alpha").unwrap();
+    set_source_url(&mods_dir.join("mod_alpha"), Some(url)).unwrap();
+    save_loadout(&mods_dir, "Mine").unwrap();
+
+    let mut harness = make_harness(game_dir, MockPlatform::default());
+    harness.run();
+    harness.get_by_label("Loadouts").click();
+    harness.run();
+    let shared_links = |harness: &Harness<'static, ModsApp>| {
+        let code = harness
+            .get_by_role_and_label(egui::accesskit::Role::TextInput, "Exported code:")
+            .value()
+            .unwrap();
+        decode_loadout_code(&code).unwrap().source_links.len()
+    };
+
+    harness.get_by_label("Share").click();
+    harness.run();
+    harness.get_by_label("https://example.com/alpha");
+    assert!(harness
+        .query_by_label("Exported code:")
+        .is_none());
+    harness.get_by_label("Copy code with links").click();
+    harness.run();
+    assert_eq!(shared_links(&harness), 1);
+
+    harness.get_by_label("Share").click();
+    harness.run();
+    harness.get_by_label("Include 1 link").click();
+    harness.run();
+    harness.get_by_label("Copy code without links").click();
+    harness.run();
+    assert_eq!(shared_links(&harness), 0);
+}
+
+#[test]
+fn copy_stranded_by_a_crash_is_explained_and_can_be_put_back_or_left() {
+    let tmp = TempDir::new().unwrap();
+    let game_dir = tmp.path().join("Fable");
+    let mods_dir = game_dir.join("FableExtMods");
+    fs::create_dir_all(&mods_dir).unwrap();
+    for (id, name) in [("mod_alpha", "Alpha Mod"), ("mod_beta", "Beta Mod")] {
+        install_managed(tmp.path(), &mods_dir, id, name);
+    }
+    // What a crash leaves: both old copies set aside, neither new version placed.
+    let kept = mods_dir.join("_kept_mods").join("2026-01-01T00-00-00Z-1-0");
+    fs::create_dir_all(&kept).unwrap();
+    fs::write(
+        kept.join(".fablex-installing.json"),
+        r#"{"schema_version":1,"mods":["mod_alpha","mod_beta"]}"#,
+    )
+    .unwrap();
+    for id in ["mod_alpha", "mod_beta"] {
+        fs::rename(mods_dir.join(id), kept.join(id)).unwrap();
+    }
+
+    let mut harness = make_harness(game_dir.clone(), MockPlatform::default());
+    harness.run();
+    harness.get_by_label("An install didn't finish, so Alpha Mod is not installed right now.");
+    let place = kept.join("mod_alpha").display().to_string();
+    harness.get_by_label_contains(&place);
+    harness.get_by_label("Put Alpha Mod back").click();
+    harness.run();
+    assert!(mods_dir.join("mod_alpha/manifest.json").is_file());
+    harness.get_by_label("Alpha Mod (mod_alpha)");
+    assert!(harness.query_by_label_contains("so Alpha Mod is not").is_none());
+
+    harness.get_by_label_contains("so Beta Mod is not");
+    harness.get_by_label("Leave it there").click();
+    harness.run();
+    assert!(harness.query_by_label_contains("so Beta Mod is not").is_none());
+    assert!(kept.join("mod_beta/manifest.json").is_file());
+
+    // Reopening the library does not bring it up again.
+    let mut harness = make_harness(game_dir, MockPlatform::default());
+    harness.run();
+    assert!(harness.query_by_label_contains("An install didn't finish").is_none());
 }

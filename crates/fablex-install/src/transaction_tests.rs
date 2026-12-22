@@ -339,7 +339,7 @@ fn crash_leaves_an_offer_only_for_the_mod_that_is_missing() {
             (copy.name.as_deref(), copy.version.as_deref()),
             (Some(id), Some("1.0.0"))
         );
-        assert_eq!(fx.copies_of(id, "1.0.0"), [copy.path.clone()]);
+        assert_eq!(fx.copies_of(id, "1.0.0"), vec![copy.path.clone()]);
 
         put_back_with(&fx.mods_dir, copy, &FaultyOps::default()).unwrap();
         assert_eq!(fx.installed_content(id), Some(content(id, "1.0.0")));
