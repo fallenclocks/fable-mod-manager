@@ -334,6 +334,8 @@ pub struct ModsApp {
     pub(crate) data_explorer: DataExplorerState,
     // P1: Master-Detail Inspector + Visual Config + Conflicts + Load Order + Categories + Bulk
     pub(crate) selected_mod_id: Option<String>,
+    /// The list scrolls to this mod the next time it is drawn.
+    scroll_to_mod: Option<String>,
     pub(crate) inspector_tab: InspectorTab,
     pub(crate) compact_inspector_open: bool,
     pub(crate) selected_mod_config: Option<ModConfigDocument>,
@@ -490,6 +492,7 @@ impl ModsApp {
             confirm_vanilla_restore_open: false,
             data_explorer: DataExplorerState::default(),
             selected_mod_id: None,
+            scroll_to_mod: None,
             inspector_tab: InspectorTab::Overview,
             compact_inspector_open: false,
             selected_mod_config: None,

@@ -198,6 +198,33 @@ fn the_controls_in_a_row_keep_their_own_clicks() {
 }
 
 #[test]
+fn an_installed_mod_is_selected_and_scrolled_to() {
+    let ids: Vec<String> = (0..40).map(|n| format!("mod_{n:02}")).collect();
+    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let mut w = window(&ids, ViewDensity::Compact, [1280.0, 500.0]);
+    // A change to the settings of the mod that is selected now.
+    w.click(w.card("mod_00").center(), LEFT);
+    w.click(w.rect("Mod settings").center(), LEFT);
+    let speed = w.h.get_by_role(egui::Role::SpinButton).rect().center();
+    w.drag(speed, speed + vec2(40.0, 0.0));
+    assert!(w.app().config_dirty);
+
+    let zip = w._game.path().join("two.zip");
+    let entries = ["mod_38b", "mod_39b"].map(|id| {
+        let text = format!(r#"{{"schema_version": 1, "mod_id": "{id}", "name": "{id}", "version": "1.0.0"}}"#);
+        (format!("{id}/manifest.json"), text.into_bytes())
+    });
+    fablex_install::write_zip_entries(&zip, &entries).unwrap();
+    w.h.state_mut().queue_install_path(zip);
+    w.h.run();
+    w.click(w.rect("Install").center(), LEFT);
+    assert_eq!(w.selected(), "mod_38b", "the first one in the zip");
+    let row = w.card("mod_38b");
+    assert!(row.top() > 100.0 && row.bottom() < 460.0, "{row:?}");
+    assert!(w.app().has_unsaved_config("mod_00"));
+}
+
+#[test]
 fn a_right_click_anywhere_on_a_row_opens_its_menu() {
     for density in DENSITIES {
         for on_name in [false, true] {

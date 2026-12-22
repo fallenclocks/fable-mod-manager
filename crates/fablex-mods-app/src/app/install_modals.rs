@@ -210,12 +210,21 @@ impl ModsApp {
             };
             self.write_library(label, move || {
                 let result = commit_install(plan, CommitOptions::default());
+                let first = match &result {
+                    Ok(InstallOutcome::Mods(mods)) => mods.first().map(|m| m.mod_id.clone()),
+                    _ => None,
+                };
                 let (is_error, message) = describe_install(&mods_dir, result);
                 let read = read();
                 Box::new(move |app| {
                     app.push_toast(is_error, message, None);
                     app.kept_copies.rescan();
                     app.show_changed_library(read);
+                    if let Some(mod_id) = first {
+                        // Unsaved settings of the mod before wait, as with a click on the list.
+                        app.select_mod(mod_id.clone(), None);
+                        app.scroll_to_mod = Some(mod_id);
+                    }
                     app.advance_install_queue();
                 })
             });

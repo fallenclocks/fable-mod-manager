@@ -1329,6 +1329,10 @@ impl ModsApp {
         .response;
 
         let card_rect = row.rect;
+        if self.scroll_to_mod.as_ref() == Some(&entry.mod_id) {
+            self.scroll_to_mod = None;
+            ui.scroll_to_rect(card_rect, Some(Align::Center));
+        }
         let over_name = title_response.as_ref().is_some_and(|r| r.hovered());
         if row.hovered() || over_name {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
