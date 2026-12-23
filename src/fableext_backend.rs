@@ -221,4 +221,35 @@ mod tests {
         assert!(check_answer("403 https://api.github.com/x").unwrap_err().contains("limiting"));
         assert!(check_answer("404 https://github.com/x").is_err());
     }
+
+    /// Downloads the release the app would offer today and installs it into a stand-in folder.
+    /// Run it after every FableExt release, because the other tests use made-up zips:
+    /// `cargo test --locked installs_the_published_release -- --ignored`
+    #[test]
+    #[ignore = "contacts GitHub"]
+    fn installs_the_published_release() {
+        use fablex_mods_app::fableext_setup::{
+            find_release, install, read_status, InstallSource, InstalledState, JobControl,
+        };
+
+        let game = tempfile::TempDir::new().unwrap();
+        fs::write(game.path().join("Fable.exe"), b"MZ").unwrap();
+        let cancel = CancelFlag::default();
+        let release = find_release(&GitHubFableExtBackend, None, &cancel)
+            .unwrap()
+            .expect("a published release");
+        let version = release.version.clone();
+        let job = JobControl { cancel: &cancel, progress: &|_| {} };
+        install(
+            Some(&GitHubFableExtBackend),
+            game.path(),
+            &InstallSource::GitHub(release),
+            None,
+            &job,
+        )
+        .unwrap();
+        let status = read_status(game.path());
+        assert_eq!(status.state, InstalledState::Installed);
+        assert_eq!(status.version, Some(version));
+    }
 }

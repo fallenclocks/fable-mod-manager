@@ -17,7 +17,8 @@ fablex-install = { path = "crates/fablex-install" }
 fablex-mods-app = { path = "crates/fablex-mods-app" }
 
 # Reusable core libraries from fable-ext (fable-ext stays independent and never ships this GUI).
-# Optionally swap these paths for a pinned git rev/tag when publishing standalone.
+# These paths use whatever ../fable-ext has checked out. `fable-ext.rev` names the commit that
+# releases are built from; see "The fable-ext version" in README.md before moving it.
 fablex-addrlib = { path = "../fable-ext/crates/fablex-addrlib" }
 fablex-bridge-api = { path = "../fable-ext/crates/fablex-bridge-api" }
 fablex-scene = { path = "../fable-ext/crates/fablex-scene" }
@@ -71,6 +72,7 @@ preview = ["egui_kittest/wgpu"]
 [target.'cfg(windows)'.dev-dependencies]
 egui = { version = "=0.38.1", default-features = false }
 egui_kittest = { version = "=0.38.1", default-features = false }
+tempfile.workspace = true
 
 [profile.release]
 panic = "unwind"

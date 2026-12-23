@@ -58,6 +58,25 @@ parent/
   fable-mod-manager/Cargo.toml
 ```
 
+### The fable-ext version
+
+`fable-ext.rev` holds the fable-ext commit this version is built and tested with. The release workflow checks out that commit, and `scripts\package.ps1` stops when `..\fable-ext` is at another one. To get it, run
+
+```powershell
+git -C ..\fable-ext fetch origin
+git -C ..\fable-ext switch --detach (Get-Content fable-ext.rev)
+```
+
+To move to a newer fable-ext, check out the new commit there, run `cargo fetch` here to update `Cargo.lock`, and run the tests below with `--workspace`. Then put the new commit in `fable-ext.rev` and commit both files together.
+
+After every FableExt release, check that the app can still install the published download into a temporary folder. This contacts GitHub.
+
+```powershell
+cargo test --locked installs_the_published_release -- --ignored
+```
+
+### Commands
+
 From this checkout, run
 
 ```powershell

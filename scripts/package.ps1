@@ -7,6 +7,16 @@ $ErrorActionPreference = 'Stop'
 Push-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 try {
     $framework = (Resolve-Path -LiteralPath '../fable-ext').Path
+    # A package must come from the fable-ext commit this version was tested with.
+    $pinned = (Get-Content -Raw -LiteralPath 'fable-ext.rev').Trim()
+    $actual = git -C $framework rev-parse HEAD
+    if ($LASTEXITCODE -ne 0) { throw 'Could not read the commit of ../fable-ext.' }
+    if ($actual -ne $pinned) {
+        throw "../fable-ext is at $actual, but fable-ext.rev asks for $pinned. Check out that commit there, or update the pin (see README.md)."
+    }
+    $changes = git -C $framework status --porcelain --untracked-files=no
+    if ($LASTEXITCODE -ne 0) { throw 'Could not check ../fable-ext for local changes.' }
+    if ($changes) { throw '../fable-ext has uncommitted changes. Commit or stash them before packaging.' }
     $metadata = cargo metadata --locked --offline --no-deps --format-version 1
     if ($LASTEXITCODE -ne 0) { throw 'Could not read the manager version.' }
     $version = ($metadata | ConvertFrom-Json).packages[0].version
