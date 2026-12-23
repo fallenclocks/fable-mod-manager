@@ -95,7 +95,7 @@ cargo test --locked --features preview capture_sample_gallery -- --ignored
 
 ## Package a portable build
 
-Install Python 3 and `cargo-about` and make them available on `PATH`. With the Cargo dependencies already cached, run this offline packaging command from the manager checkout.
+Install Python 3 and `cargo-about` (`cargo install cargo-about --locked --features cli`) and make them available on `PATH`. With the Cargo dependencies already cached, run this offline packaging command from the manager checkout.
 
 ```powershell
 .\scripts\package.ps1

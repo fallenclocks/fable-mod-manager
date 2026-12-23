@@ -46,7 +46,7 @@ jobs:
 
       - name: Install cargo-about
         shell: pwsh
-        run: cargo install cargo-about --locked
+        run: cargo install cargo-about --locked --features cli
 
       - name: Fetch crates for offline packaging
         working-directory: fable-mod-manager
