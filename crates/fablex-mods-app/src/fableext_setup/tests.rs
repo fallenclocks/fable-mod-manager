@@ -21,11 +21,7 @@ fn runtime_entries(tag: &str) -> Entries {
     let mut entries: Entries = [
         ("version.dll", format!("MZ FABLEX_PROXY_BOOT {tag}")),
         ("FableExtMods/_bin/fablex_core.dll", format!("MZ core {tag}")),
-        ("FableExtMods/_bin/fablex-crashwatch.exe", format!("MZ watch {tag}")),
-        ("FableExtMods/_bin/fablex.exe", format!("MZ cli {tag}")),
         ("FableExtMods/_bin/fablex-ids.bundled.json", format!("{{\"for\":\"{tag}\"}}")),
-        ("FableExtMods/Run-FableExt-Doctor.cmd", format!("rem {tag}")),
-        ("FableExtMods/Start-FableExt-SafeMode.cmd", format!("rem safe {tag}")),
         ("FableExtMods/_config/fablex.example.toml", format!("# {tag}")),
         ("FableExtMods/licenses/LICENSE-MPL-2.0", "license".to_owned()),
         ("FableExtMods/licenses/THIRD-PARTY-NOTICES.html", format!("<p>{tag}</p>")),
@@ -338,7 +334,7 @@ fn unexpected_zip_contents_are_refused() {
     check(&add("/evil.dll"), "absolute path");
     check(&add("C:\\evil.dll"), "drive-letter");
     check(&add("VERSION.dll"), "case-only");
-    check(&add("FableExtMods\\_bin\\fablex.exe"), "duplicate");
+    check(&add("FableExtMods\\_bin\\fablex_core.dll"), "duplicate");
     for extra in [
         "winhttp.dll", "Fable.exe", "FableExtMods/my_mod/manifest.json",
         "FableExtMods/_config/fablex.toml", "FableExtMods/_bin/fablex-ids.json",
@@ -555,7 +551,7 @@ fn an_undo_that_is_blocked_can_be_finished_later() {
     let hooks = Hooks { step: &mut hook, crash_on_error: true };
     quiet(|job| install_with_hooks(Some(&fake), &root, &fake.release(NEW), None, job, hooks)).unwrap_err();
 
-    let held = hold(&root.join("FableExtMods/_bin/fablex.exe"));
+    let held = hold(&root.join("FableExtMods/_bin/fablex-ids.bundled.json"));
     assert!(repair_interrupted(&root).unwrap_err().contains("in use"));
     assert_eq!(read_status(&root).state, InstalledState::Interrupted);
     assert!(!root.join(LOADER).exists(), "a half-restored FableExt must not load");
@@ -603,7 +599,7 @@ fn refuses_while_the_game_or_its_files_are_in_use() {
     }
     // Not the game, but a file that cannot be replaced: everything rolls back.
     {
-        let _held = hold(&root.join("FableExtMods/_bin/fablex.exe"));
+        let _held = hold(&root.join("FableExtMods/_bin/fablex-ids.bundled.json"));
         let err = install_tag(&fake, &root, NEW).unwrap_err();
         assert!(err.contains("in use") && err.contains("Nothing was changed"), "{err}");
     }

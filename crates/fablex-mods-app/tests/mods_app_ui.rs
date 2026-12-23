@@ -2264,8 +2264,6 @@ mod fableext_setup {
         let mut entries: Vec<(String, Vec<u8>)> = [
             ("version.dll", format!("MZ FABLEX_PROXY_BOOT {tag}")),
             ("FableExtMods/_bin/fablex_core.dll", format!("MZ core {tag}")),
-            ("FableExtMods/_bin/fablex-crashwatch.exe", "MZ watch".to_owned()),
-            ("FableExtMods/_bin/fablex.exe", "MZ cli".to_owned()),
             ("FableExtMods/_bin/fablex-ids.bundled.json", "{}".to_owned()),
             ("fallback-winhttp/winhttp.dll", "MZ FABLEX_PROXY_BOOT".to_owned()),
             ("INSTALL.txt", format!("FableExt ({tag}) - Windows x64 Runtime Installation\n")),

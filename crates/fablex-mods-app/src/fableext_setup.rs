@@ -57,12 +57,11 @@ const EXAMPLE_CONFIG: &str = "FableExtMods/_config/fablex.example.toml";
 const INSTALL_NOTES: &str = "INSTALL.txt";
 const FALLBACK_LOADER: &str = "fallback-winhttp/winhttp.dll";
 
-/// Files every runtime zip must contain.
+/// Files every runtime zip must contain. It has no programs: `fablex.exe` and
+/// `fablex-crashwatch.exe` ship in FableExt's separate, optional diagnostics zip.
 const REQUIRED_FILES: &[&str] = &[
     LOADER,
     CORE_DLL,
-    "FableExtMods/_bin/fablex-crashwatch.exe",
-    "FableExtMods/_bin/fablex.exe",
     "FableExtMods/_bin/fablex-ids.bundled.json",
     SUMS_FILE,
     INSTALL_NOTES,
