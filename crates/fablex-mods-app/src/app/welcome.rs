@@ -5,7 +5,7 @@ use super::*;
 impl ModsApp {
     pub(super) fn render_welcome_screen(&mut self, ui: &mut Ui, p: &Palette) {
         theme::paint_albion_backdrop(ui.painter(), ui.max_rect(), self.theme_mode);
-        let mut try_sample = false;
+        
         ScrollArea::vertical()
             .id_salt("welcome_scroll")
             .auto_shrink([false, false])
@@ -46,11 +46,14 @@ impl ModsApp {
                                 } else {
                                     self.render_setup_checklist(ui, p);
                                 }
-                                if self.sample_library_opener.is_some() {
+                                // Offered above when the game was not found.
+                                if self.sample_library_opener.is_some()
+                                    && (self.is_starting() || !self.show_not_found_help())
+                                {
                                     ui.add_space(12.0);
                                     ui.horizontal_wrapped(|ui| {
-                                        if ui.button("Try sample library").clicked() {
-                                            try_sample = true;
+                                        if ui.button("Open practice library").clicked() {
+                                            self.open_practice_library();
                                         }
                                         ui.label(
                                             RichText::new("Practice with example mods. No game needed.")
@@ -64,12 +67,13 @@ impl ModsApp {
                 ui.add_space(12.0);
             });
 
-        if try_sample {
-            match self.sample_library_opener.as_mut().map(|opener| opener()) {
+        }
+
+    pub(super) fn open_practice_library(&mut self) {
+        match self.sample_library_opener.as_mut().map(|opener| opener()) {
                 Some(Ok(dir)) => self.open_game_dir(dir, true),
                 Some(Err(err)) => self.push_toast(true, err, None),
                 None => {}
-            }
         }
     }
 }

@@ -57,9 +57,9 @@ fn practice_library_switches_survive_real_loadout_apply_undo_and_reopen() {
         .build_ui_state(|ui, app| app.render(ui), manager(&base));
     h.run();
     assert!(!mods.exists());
-    click(&mut h, "Try sample library");
-    h.get_by_label("Sample library");
-    h.get_by_label("Exit sample");
+    click(&mut h, "Open practice library");
+    h.get_by_label("Practice library");
+    h.get_by_label("Leave practice");
     for label in [
         HERO,
         "Timers and Saves (lua-timers-and-saves)",
@@ -87,9 +87,9 @@ fn practice_library_switches_survive_real_loadout_apply_undo_and_reopen() {
     click(&mut h, "Loadouts");
     click(&mut h, "Undo last loadout");
     assert!(hero_off());
-    click(&mut h, "Exit sample");
-    assert!(h.query_by_label("Sample library").is_none());
-    click(&mut h, "Try sample library");
+    click(&mut h, "Leave practice");
+    assert!(h.query_by_label("Practice library").is_none());
+    click(&mut h, "Open practice library");
     h.get_by_label(HERO);
     h.get_by_label("Off (1)");
     assert!(hero_off());
@@ -333,7 +333,7 @@ mod gallery {
         g.shot("welcome");
 
         // The practice library: every page.
-        g.click("Try sample library");
+        g.click("Open practice library");
         g.shot("mods");
         g.click("Home");
         g.shot("home");

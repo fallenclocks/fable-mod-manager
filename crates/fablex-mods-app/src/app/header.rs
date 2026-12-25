@@ -67,9 +67,9 @@ impl ModsApp {
                         }
                     }
                     if self.in_sample_mode {
-                        theme::badge_pill(ui, "Sample library", p.gold, p.gold_soft);
+                        theme::badge_pill(ui, "Practice library", p.gold, p.gold_soft);
                         if ui
-                            .button("Exit sample")
+                            .button("Leave practice")
                             .on_hover_text("Go back and choose your own game")
                             .clicked()
                         {

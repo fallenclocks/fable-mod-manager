@@ -113,7 +113,10 @@ impl ModsApp {
                         ui.horizontal(|ui| {
                             ui.add_space(46.0);
                             ui.vertical(|ui| {
-                                ui.label(RichText::new(step.detail).color(p.text_secondary));
+                                // Without a copy to choose, the way forward is said with the buttons.
+                                if idx != 0 || !self.show_not_found_help() {
+                                    ui.label(RichText::new(step.detail).color(p.text_secondary));
+                                }
                                 self.render_step_action(ui, p, idx);
                                 ui.add_space(4.0);
                             });
@@ -121,6 +124,11 @@ impl ModsApp {
                     }
                 }
             });
+    }
+
+    /// Whether a search has ended without a copy of the game to offer.
+    pub(super) fn show_not_found_help(&self) -> bool {
+        self.game_not_found && !self.is_searching_for_game()
     }
 
     fn render_step_action(&mut self, ui: &mut Ui, p: &Palette, step: usize) {
@@ -217,18 +225,40 @@ impl ModsApp {
         let searching = self.is_searching_for_game();
         if searching {
             looking_for_game(ui, p);
+        } else if self.game_not_found {
+            ui.label(RichText::new("Fable was not found on this PC.").color(p.text_primary));
+            if self.sample_library_opener.is_some() {
+                ui.label(
+                    RichText::new(
+                        "That's fine if you don't have the game yet. You can try everything in the practice library.",
+                    )
+                    .color(p.text_secondary),
+                );
+                ui.add_space(4.0);
+                if theme::primary_button(ui, p, None, "Open practice library", !opening, "").clicked() {
+                    self.open_practice_library();
+                }
+                ui.add_space(8.0);
+            }
+            ui.label(
+                RichText::new(
+                    "If it is installed, choose the folder with Fable.exe in it. Steam opens that folder for you: right-click the game, then Manage, then Browse local files. In the Xbox app, open the game's Manage window, then Files, then Browse.",
+                )
+                .color(p.text_secondary),
+            );
+            ui.add_space(4.0);
         }
+        let help = self.show_not_found_help() && self.sample_library_opener.is_some();
         ui.horizontal_wrapped(|ui| {
-            if theme::primary_button(
-                ui,
-                p,
-                None,
-                "Choose game folder…",
-                !opening,
-                "Already opening a folder.",
-            )
-            .clicked()
-            {
+            let text = "Choose game folder…";
+            // One main action at a time.
+            let choose = if help {
+                ui.add_enabled(!opening, egui::Button::new(text))
+                    .on_disabled_hover_text("Already opening a folder.")
+            } else {
+                theme::primary_button(ui, p, None, text, !opening, "Already opening a folder.")
+            };
+            if choose.clicked() {
                 self.pick_and_open_game_folder();
             }
             if ui

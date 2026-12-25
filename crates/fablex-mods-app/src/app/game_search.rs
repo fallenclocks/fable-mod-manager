@@ -190,12 +190,13 @@ impl ModsApp {
             Ok(Found { open, installs }) => {
                 let nothing = open.is_none() && installs.is_empty();
                 self.discovered_installs = installs;
+                self.game_not_found = nothing;
                 if let Some((dir, read)) = open {
                     self.show_found_folder(dir, read);
                 } else if nothing && kind == SearchKind::Asked {
                     self.push_toast(
                         true,
-                        "No copy of the game was found. Choose its folder yourself.".to_owned(),
+                        "Fable was not found on this PC.".to_owned(),
                         None,
                     );
                 }

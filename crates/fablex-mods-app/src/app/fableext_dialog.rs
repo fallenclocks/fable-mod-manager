@@ -342,7 +342,7 @@ impl ModsApp {
         }
         let Some(root) = self.fableext.root.clone() else {
             ui.label(if self.in_sample_mode {
-                "The sample library has no game to install FableExt into. Choose your Fable folder first."
+                "The practice library has no game to install FableExt into. Choose your Fable folder first."
             } else {
                 "Choose the folder that contains Fable.exe first."
             });

@@ -273,6 +273,8 @@ pub struct ModsApp {
     pub(crate) install_status: InstallStatus,
     pub(crate) in_sample_mode: bool,
     discovered_installs: Vec<DiscoveredInstall>,
+    /// The last search ended without finding the game.
+    game_not_found: bool,
     game_search: GameSearch,
     folder_opening: open_folder::FolderOpening,
     setup_check: setup_check::SetupCheck,
@@ -446,6 +448,7 @@ impl ModsApp {
             install_status,
             in_sample_mode: false,
             discovered_installs: Vec::new(),
+            game_not_found: false,
             game_search,
             folder_opening: open_folder::FolderOpening::default(),
             setup_check: setup_check::SetupCheck::default(),

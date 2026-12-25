@@ -194,7 +194,11 @@ fn scan_again_shows_progress_and_ignores_repeat_clicks() {
     }
     gate.release.send(()).unwrap();
     draw_until(&mut h, |app| !app.is_searching_for_game());
-    h.get_by_label_contains("No copy of the game was found.");
+    assert!(h.query_all_by_label_contains("Fable was not found on this PC.").count() >= 1);
+    // It says where the folder is, and never leaves only "choose the folder".
+    h.get_by_label_contains("Browse local files");
+    h.get_by_label("Choose game folder…");
+    assert!(h.query_by_label("Choose the folder that contains Fable.exe.").is_none());
     assert_eq!(gate.searches(), 2, "one at the start and one for the clicks");
 }
 
