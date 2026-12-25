@@ -376,6 +376,10 @@ mod gallery {
         g.shot("unfinished-install");
         g.click("Home");
         g.shot("unfinished-install-home");
+        g.click("Fix a problem");
+        g.click("Get it back…");
+        g.shot("unfinished-install-dialog");
+        g.escape();
         g.click("Loadouts");
         g.click("Preview Evening walk");
         g.h.get_by_label_contains("Open link for ").scroll_to_me();
@@ -588,6 +592,11 @@ mod gallery {
         g.shot("remove-dialog");
         g.click("Move to Recycle Bin");
         g.shot("toast-long");
+        if g.h.query_by_label("Read all").is_some() {
+            g.click("Read all");
+            g.shot("toast-long-all");
+            g.click("Close");
+        }
         g.click("Dismiss");
         capture_links(&mut g, &base.0, &game, mode);
     }
@@ -767,6 +776,8 @@ mod gallery {
             g.h.step();
         }
         g.shot("restore-interrupted");
+        g.click("Details…");
+        g.shot("restore-interrupted-details");
         g.click("OK");
         g.shot("unsaved-settings");
         g.click("Settings");
@@ -900,6 +911,14 @@ mod gallery {
         g.point("Find a crashing mod");
         g.shot("walk-crash-2-start");
         g.point("Start");
+        // The bar and the mark in the sidebar say it on the other pages.
+        g.point("It crashed");
+        g.point("Mods");
+        if g.h.query_by_label("Dismiss").is_some() {
+            g.point("Dismiss");
+        }
+        g.shot("walk-crash-2b-mods");
+        g.point("Open crash finder");
         for _ in 0..12 {
             if g.h.query_by_label("It crashed").is_none() {
                 break;
