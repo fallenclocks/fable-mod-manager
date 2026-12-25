@@ -87,7 +87,7 @@ impl ModsApp {
                     ));
                 }
                 items.push((
-                    "Add a mod from a zip file…".to_owned(),
+                    "Add a mod from a file…".to_owned(),
                     "Action",
                     Icon::Folder,
                     PaletteCommand::AddModFromArchive,

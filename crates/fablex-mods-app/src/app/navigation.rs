@@ -115,7 +115,7 @@ impl ToolsTab {
         match self {
             Self::SaveGuard => "Check which mods a save needs, and keep copies of your saves.",
             Self::Benchmark => "Measure how long your mod files take to read on this PC.",
-            Self::Downloads => "Install mod zips you have already downloaded.",
+            Self::Downloads => "Install mods you have already downloaded.",
             Self::History => "See what changed, and go back to an earlier setup.",
             Self::Security => "See what each mod can access and whether its files changed.",
             Self::ModCreator => "Make a starter folder for your own mod.",

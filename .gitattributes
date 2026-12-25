@@ -1,0 +1,3 @@
+crates/fablex-install/tests/fixtures/archives/*.7z binary
+crates/fablex-install/tests/fixtures/archives/*.rar binary
+crates/fablex-install/tests/fixtures/archives/*.zip binary

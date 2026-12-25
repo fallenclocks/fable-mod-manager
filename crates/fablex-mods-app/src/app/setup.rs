@@ -32,7 +32,7 @@ impl ModsApp {
             },
             SetupStep {
                 title: "Add a mod",
-                detail: "Pick a zip file or a folder. You can check it before it is installed.",
+                detail: "Pick a .zip, .7z or .rar file, or a folder. You can check it before it is installed.",
                 done: has_mods,
             },
             SetupStep {

@@ -288,3 +288,62 @@ fn refresh_is_ignored_while_one_is_on_its_way() {
     f.h.get_by_label("Refresh");
     assert_eq!(modes.lock().unwrap()[..2], [HashMode::Cached, HashMode::Rehash]);
 }
+
+/// Holds a file that is being read, after `f` has asked for it.
+fn read_a_file(f: &mut Fixture) {
+    let archive = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../fablex-install/tests/fixtures/archives/rar5.rar");
+    f.h.state_mut().queue_install_path(archive);
+    f.until_working();
+    wait_for_progress(&mut f.h, "Reading rar5.rar…");
+}
+
+fn nothing_is_staged(f: &Fixture) -> bool {
+    fs::read_dir(f.mods.join("_incoming")).map_or(true, |mut left| left.next().is_none())
+}
+
+#[test]
+fn reading_a_file_can_be_cancelled() {
+    let mut f = fixture(&["mod_a"]);
+    read_a_file(&mut f);
+    click(&mut f.h, "Cancel");
+    wait_for_progress(&mut f.h, "Cancelling…");
+    f.gate.release();
+    draw_until(&mut f.h, |app| !app.is_changing_library());
+    assert!(f.h.state().active_install_plan.is_none());
+    assert!(nothing_is_staged(&f));
+    // The person asked for it, so there is nothing to report.
+    assert!(f.h.query_by_label_contains("Cancel").is_none());
+}
+
+#[test]
+fn closing_the_window_stops_the_reading_of_a_file() {
+    let mut f = fixture(&["mod_a"]);
+    read_a_file(&mut f);
+    close_requested(&mut f.h);
+    f.h.get_by_label("The app closes when this is done.");
+    f.gate.release();
+    draw_until(&mut f.h, |app| !app.is_changing_library());
+    assert!(f.h.state().active_install_plan.is_none() && nothing_is_staged(&f));
+}
+
+#[test]
+fn downloads_of_every_kind_are_found_without_blocking_the_window() {
+    let mut f = fixture(&["mod_a"]);
+    let downloads = f.mods.join("_downloads");
+    fs::create_dir_all(&downloads).unwrap();
+    let samples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fablex-install/tests/fixtures/archives");
+    for name in ["rar5.rar", "rar4.rar", "lzma2.7z", "password.7z"] {
+        fs::copy(samples.join(name), downloads.join(name)).unwrap();
+    }
+    fs::rename(f.zip(&["zipped"]), downloads.join("zipped.zip")).unwrap();
+    f.h.state_mut().refresh_downloads_shelf();
+    f.until_working();
+    assert!(f.h.state().tools.scanned_downloads.is_empty());
+    assert!(!is_disabled(&f.h, "Settings"));
+    f.gate.release();
+    draw_until(&mut f.h, |app| !app.is_reading(&LibraryRead::FindDownloads));
+    let found = &f.h.state().tools.scanned_downloads;
+    let names: Vec<_> = found.iter().map(|d| d.file_name.as_str()).collect();
+    assert_eq!(names, ["lzma2.7z", "rar4.rar", "rar5.rar", "zipped.zip"]);
+}

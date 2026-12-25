@@ -1,6 +1,6 @@
 //! Offline Power Tools backend:
 //! 1. **Downloads Shelf & Local Archive Scanner:** scan `FableExtMods/_downloads/` or any local
-//!    folder for FableExt `.zip` archives and classify them as New / Update / Installed.
+//!    folder for FableExt `.zip`, `.7z` and `.rar` archives and classify them as New / Update / Installed.
 //! 2. **Save Snapshot & Backup Manager:** snapshots of mod save data and the game saves
 //!    folder the player chose (see [`fablex_install::save_backups`]).
 //! 3. **Security & Mod Integrity Auditor:** inspect Native DLL / Game Memory mods with SHA-256
@@ -14,7 +14,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use fablex_install::{
-    peek_zip_manifest_json, utc_rfc3339_now, write_zip_entries, ModListEntry,
+    peek_manifest_json, utc_rfc3339_now, write_zip_entries, ModListEntry,
 };
 use fablex_scene::{ManifestParseOptions, ModManifest, ModTrustLevel};
 use fablex_sdk::validate_mod_id;
@@ -31,7 +31,7 @@ pub const EXPORTS_REL_DIR: &str = "_exports";
 /// Relative path storing the recorded SHA-256 mod integrity baseline.
 pub const INTEGRITY_BASELINE_REL: &str = "_runtime/fmm_integrity.json";
 
-/// Comparison state between a scanned `.zip` archive and currently installed mods.
+/// Comparison state between a scanned archive and currently installed mods.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DownloadStatus {
     /// Mod is not currently installed.
@@ -50,10 +50,10 @@ pub enum DownloadStatus {
     },
 }
 
-/// One valid FableExt mod `.zip` archive discovered in a local downloads folder.
+/// One valid FableExt mod archive discovered in a local downloads folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScannedArchive {
-    /// Full path to the `.zip` file.
+    /// Full path to the file.
     pub archive_path: PathBuf,
     /// Archive file name.
     pub file_name: String,
@@ -69,8 +69,8 @@ pub struct ScannedArchive {
     pub status: DownloadStatus,
 }
 
-/// Scans `scan_dir` (non-recursively) for `.zip` archives containing a valid FableExt
-/// `manifest.json` without extracting them to disk.
+/// Scans `scan_dir` (non-recursively) for `.zip`, `.7z` and `.rar` archives containing a valid
+/// FableExt `manifest.json` without extracting them to disk. Slow for large solid archives.
 #[must_use]
 pub fn scan_downloads_dir(
     scan_dir: &Path,
@@ -86,7 +86,7 @@ pub fn scan_downloads_dir(
             || !path
                 .extension()
                 .and_then(|e| e.to_str())
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+                .is_some_and(|ext| ["zip", "7z", "rar"].iter().any(|e| ext.eq_ignore_ascii_case(e)))
         {
             continue;
         }
@@ -94,7 +94,7 @@ pub fn scan_downloads_dir(
         let Some(file_name) = path.file_name().and_then(|n| n.to_str()).map(str::to_owned) else {
             continue;
         };
-        let Some((mod_id, name, version)) = peek_zip_manifest(&path) else {
+        let Some((mod_id, name, version)) = peek_manifest(&path) else {
             continue;
         };
 
@@ -128,8 +128,8 @@ pub fn scan_downloads_dir(
     results
 }
 
-fn peek_zip_manifest(zip_path: &Path) -> Option<(String, String, String)> {
-    let raw = peek_zip_manifest_json(zip_path)?;
+fn peek_manifest(archive: &Path) -> Option<(String, String, String)> {
+    let raw = peek_manifest_json(archive)?;
     let mf = ModManifest::from_json_str_with_options(
         &raw,
         None,

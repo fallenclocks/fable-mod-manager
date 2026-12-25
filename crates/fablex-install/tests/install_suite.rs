@@ -185,14 +185,14 @@ fn choice_fomod_runtime_zip_and_7z_rar_are_refused() {
     let err = prepare_install(&mods_dir, &rt_zip, &ArchiveLimits::default()).unwrap_err();
     assert!(matches!(err, InstallError::RuntimeArchive(_)), "{err}");
 
-    // 3. .7z and .rar
+    // 3. .7z and .rar files that end after their first bytes
     let seven_z = tmp.path().join("mod.7z");
     fs::write(&seven_z, [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C]).unwrap();
     let err = prepare_install(&mods_dir, &seven_z, &ArchiveLimits::default()).unwrap_err();
     assert!(
         matches!(
             err,
-            InstallError::UnsupportedArchiveFormat { format: ".7z", .. }
+            InstallError::DamagedArchive { .. }
         ),
         "{err}"
     );
@@ -203,7 +203,7 @@ fn choice_fomod_runtime_zip_and_7z_rar_are_refused() {
     assert!(
         matches!(
             err,
-            InstallError::UnsupportedArchiveFormat { format: ".rar", .. }
+            InstallError::DamagedArchive { .. }
         ),
         "{err}"
     );

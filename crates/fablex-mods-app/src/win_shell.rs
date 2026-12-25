@@ -89,16 +89,16 @@ pub fn focus_existing_window() {
     }
 }
 
-/// Opens a native Windows file picker for mod `.zip` archives or ID tables.
+/// Opens a native Windows file picker for mod archives (`.zip`, `.7z`, `.rar`) or ID tables.
 #[allow(unsafe_code)]
 #[must_use]
 pub fn pick_mod_archive() -> Option<PathBuf> {
     run_file_dialog(
         false,
-        "Choose a FableExt mod archive (.zip)",
+        "Choose a FableExt mod (.zip, .7z or .rar)",
         Some((
-            "Mod archives & ID tables (*.zip;*.json)",
-            "*.zip;*.json",
+            "Mod archives & ID tables (*.zip;*.7z;*.rar;*.json)",
+            "*.zip;*.7z;*.rar;*.json",
         )),
     )
 }
@@ -132,8 +132,8 @@ pub fn pick_any_file(title: &str) -> Option<PathBuf> {
         false,
         title,
         Some((
-            "Packages & checksums (*.zip;*.exe;*.dll;*.json;*.sha256)",
-            "*.zip;*.exe;*.dll;*.json;*.sha256",
+            "Packages & checksums (*.zip;*.7z;*.rar;*.exe;*.dll;*.json;*.sha256)",
+            "*.zip;*.7z;*.rar;*.exe;*.dll;*.json;*.sha256",
         )),
     )
 }

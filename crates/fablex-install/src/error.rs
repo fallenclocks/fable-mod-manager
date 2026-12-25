@@ -1,7 +1,14 @@
 //! Error types for [`crate`] mod installation, switching, and removal (`#286`).
 
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+/// What to do with an archive the manager cannot read.
+const UNPACK_YOURSELF: &str = "Unpack it with 7-Zip or WinRAR, then add the unpacked folder.";
+
+fn file_name(path: &Path) -> String {
+    path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned()
+}
 
 /// Failures returned by `fablex-install` operations.
 #[derive(Debug, thiserror::Error)]
@@ -21,14 +28,39 @@ pub enum InstallError {
     /// Input path does not exist or is neither a file nor directory.
     #[error("Input path does not exist: '{0}'")]
     MissingInput(PathBuf),
-    /// `.7z` or `.rar` archive was passed directly.
-    #[error("'{path}' is a {format} archive, which FableExt does not unpack directly. Unpack it first (for example with 7-Zip), then install the unpacked folder.")]
+    /// The file is no archive, or one that the readers do not support.
+    #[error("{} cannot be opened: {reason}. {UNPACK_YOURSELF}", file_name(.path))]
     UnsupportedArchiveFormat {
         /// Archive path.
         path: PathBuf,
-        /// Format label (`.7z` or `.rar`).
-        format: &'static str,
+        /// What is special about it, as the end of a sentence.
+        reason: String,
     },
+    /// The archive cannot be read to its end.
+    #[error("{} is damaged or incomplete, so nothing was added. Download it again. ({reason})", file_name(.path))]
+    DamagedArchive {
+        /// Archive path.
+        path: PathBuf,
+        /// What the reader said.
+        reason: String,
+    },
+    /// The archive is encrypted.
+    #[error("{} has a password. {UNPACK_YOURSELF}", file_name(.0))]
+    PasswordProtected(PathBuf),
+    /// The archive is one of several files that belong together.
+    #[error("{} is one part of an archive that is split over several files. {UNPACK_YOURSELF}", file_name(.0))]
+    SplitArchive(PathBuf),
+    /// There is no mod in the archive, but another archive.
+    #[error("{} has another archive in it: {inner}. Unpack it with 7-Zip or WinRAR first, then add {inner}.", file_name(.path))]
+    NestedArchive {
+        /// Archive path.
+        path: PathBuf,
+        /// Name of the archive inside.
+        inner: String,
+    },
+    /// The person stopped it. Nothing was changed.
+    #[error("Cancelled. Nothing was added.")]
+    Cancelled,
     /// Archive failed safety validation (path traversal, reserved name, case collision, bomb, etc.).
     #[error("Refused unsafe archive '{path}': {reason}")]
     UnsafeArchive {

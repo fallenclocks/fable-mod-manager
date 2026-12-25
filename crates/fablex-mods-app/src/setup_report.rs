@@ -257,7 +257,7 @@ fn read(check: &DoctorCheck, facts: SetupFacts<'_>, mods: &ModNames) -> Option<S
             line(Attention, format!("{} in the wrong place, so the game does not load {}.",
                 count(n, "mod is", "mods are"), if n == 1 { "it" } else { "them" }))
                 .list(check.details.clone())
-                .say("Add the mod again from its zip file, then delete the misplaced files.")
+                .say("Add the mod again from its download, then delete the misplaced files.")
                 .button("Open mods folder", AttentionAction::OpenModsFolder)
         }
 

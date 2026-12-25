@@ -74,7 +74,7 @@ pub(crate) enum LinkAction {
 }
 
 /// State of everything about links.
-#[derive(Debug)]
+#[derive(Default, Debug)]
 pub(crate) struct SourceLinksState {
     prompt: Option<OpenPrompt>,
     share: Option<ShareDialog>,
@@ -83,18 +83,6 @@ pub(crate) struct SourceLinksState {
     install_fields: Vec<String>,
     /// Links left out of the last imported code, with the loadout's name.
     import_note: Option<(String, Vec<DroppedLink>)>,
-}
-
-impl Default for SourceLinksState {
-    fn default() -> Self {
-        Self {
-            prompt: None,
-            share: None,
-            edit: None,
-            install_fields: Vec::new(),
-            import_note: None,
-        }
-    }
 }
 
 /// Reads an optional link field: empty means no link.

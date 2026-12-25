@@ -32,6 +32,11 @@ sha2 = "0.11"
 thiserror = "2.0"
 toml = "1"
 zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+# Mod archives other than zips. Neither builds or links C code. 7z leaves out bzip2 (its licence is
+# not on the release list), zstd (C code) and passwords.
+crc32fast = "1"
+rar-reader = "=0.1.0"
+sevenz-rust2 = { version = "0.30", default-features = false, features = ["deflate", "ppmd"] }
 tempfile = "3"
 windows = "0.62"
 

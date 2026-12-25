@@ -183,7 +183,7 @@ impl ModsApp {
         }
     }
 
-    /// The one place to add mods: a zip, a folder, or another source.
+    /// The one place to add mods: an archive, a folder, or another source.
     pub(crate) fn add_mod_menu(&mut self, ui: &mut Ui, p: &Palette, label: &str, primary: bool) {
         let game_running = self.is_game_running();
         let enabled = self.has_ready_mods_dir() && !game_running;
@@ -191,7 +191,7 @@ impl ModsApp {
         ui.add_enabled_ui(enabled, |ui| {
             let response = menu(ui, &format!("{label} ▾"), label, primary && enabled, p, |ui| {
                 for (text, picked) in [
-                    ("From a zip file…", AddModChoice::Archive),
+                    ("From a file…", AddModChoice::Archive),
                     ("From a folder…", AddModChoice::Folder),
                 ] {
                     if ui.button(text).clicked() {

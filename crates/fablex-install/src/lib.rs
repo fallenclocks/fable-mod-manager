@@ -15,6 +15,7 @@ pub mod loadouts;
 pub mod marker;
 pub mod modpack;
 pub mod old_copies;
+mod other_archives;
 mod program_files;
 pub mod recycle;
 pub mod save_backups;
@@ -22,6 +23,7 @@ pub mod save_recovery;
 pub mod source_link;
 pub mod state;
 mod transaction;
+mod unpack_progress;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -38,8 +40,9 @@ use fablex_scene::{
 use fablex_sdk::validate_mod_id;
 use serde::{Deserialize, Serialize};
 
+pub use unpack_progress::UnpackProgress;
 pub use archive::{
-    extract_zip_prefix, list_zip_files, peek_zip_manifest_json, unpack_zip, write_zip_entries,
+    extract_zip_prefix, list_zip_files, peek_manifest_json, unpack_zip, write_zip_entries,
     ArchiveLimits, DEFAULT_MAX_COMPRESSION_RATIO, DEFAULT_MAX_ENTRIES, DEFAULT_MAX_UNPACKED_BYTES,
     DEFAULT_RATIO_MIN_BYTES,
 };
@@ -67,7 +70,7 @@ pub use marker::{
     INSTALL_MARKER_SCHEMA_VERSION,
 };
 pub use modpack::{
-    commit_modpack, is_modpack, prepare_modpack, AddedModpack, ModpackPlan, PackMod, PackModState,
+    commit_modpack, is_modpack, prepare_modpack, prepare_modpack_with, AddedModpack, ModpackPlan, PackMod, PackModState,
     MODPACK_ENDING, MODPACK_FILE, SETUP_BACKUP_ENDING,
 };
 pub use recycle::move_to_recycle_bin;
@@ -309,13 +312,23 @@ fn split_not_recycled(old_copy: Option<NotRecycled>) -> (Option<PathBuf>, Option
     old_copy.map_or((None, None), |c| (c.kept_copy, Some(c.warning)))
 }
 
-/// Unpacks/copies `source` (`.zip`, directory, or `fablex-ids.json`) into
-/// `FableExtMods/_incoming/<random>/`, runs safety validation, parses manifests, and simulates
-/// the scene check alongside existing mods without modifying `FableExtMods/`.
+/// [`prepare_install_with`] for callers that neither show progress nor cancel.
 pub fn prepare_install(
     mods_dir: &Path,
     source: &Path,
     limits: &ArchiveLimits,
+) -> Result<InstallPlan, InstallError> {
+    prepare_install_with(mods_dir, source, limits, &UnpackProgress::default())
+}
+
+/// Unpacks/copies `source` (`.zip`, `.7z`, `.rar`, directory, or `fablex-ids.json`) into
+/// `FableExtMods/_incoming/<random>/`, runs safety validation, parses manifests, and simulates
+/// the scene check alongside existing mods without modifying `FableExtMods/`.
+pub fn prepare_install_with(
+    mods_dir: &Path,
+    source: &Path,
+    limits: &ArchiveLimits,
+    progress: &UnpackProgress,
 ) -> Result<InstallPlan, InstallError> {
     if is_game_running(mods_dir) {
         return Err(InstallError::GameRunning);
@@ -323,7 +336,7 @@ pub fn prepare_install(
 
     let staging = StagingDirGuard::create(mods_dir)?;
     let extract_dir = staging.path().join("extract");
-    let staged_source = archive::stage_input(source, &extract_dir, limits)?;
+    let staged_source = archive::stage_input(source, &extract_dir, limits, progress)?;
     let payload_kind = archive::discover_staged_payload(source, &staged_source.extract_dir)?;
 
     match payload_kind {

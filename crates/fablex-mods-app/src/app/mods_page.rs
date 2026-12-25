@@ -280,7 +280,7 @@ impl ModsApp {
                 ui,
                 p,
                 "No mods yet",
-                "Add a zip file or a folder. You can also drop one anywhere on this window.",
+                "Add a .zip, .7z or .rar file, or a folder. You can also drop one anywhere on this window.",
                 None,
             );
             self.add_mod_menu(ui, p, "Add your first mod", !game_running);

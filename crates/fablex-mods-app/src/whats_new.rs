@@ -27,10 +27,6 @@ const NOTES: &[Notes] = &[Notes {
             "Mod settings you did not save are still there after you close the app.",
         ),
         (
-            "Clearer names",
-            "Save backups show their name and date, and problems name the mod and say what to do.",
-        ),
-        (
             "Easier mod settings",
             "Settings have readable names, and numbers have minus and plus buttons.",
         ),
@@ -45,6 +41,10 @@ const NOTES: &[Notes] = &[Notes {
         (
             "Works with the keyboard",
             "Tab goes through the window in order, and the arrow keys and Space work in the mod list.",
+        ),
+        (
+            "More kinds of files",
+            "Mods in .7z and .rar files can be added like zips. A large file shows how far it is.",
         ),
         (
             "Old copies",

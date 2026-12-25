@@ -8,9 +8,12 @@ use std::path::{Path, PathBuf};
 
 use fablex_bridge_api::vpath::is_windows_reserved_name;
 use sha2::{Digest, Sha256};
+use zip::result::ZipError;
 use zip::ZipArchive;
 
 use crate::error::InstallError;
+use crate::other_archives::{self, is_split_part, ArchiveKind};
+use crate::unpack_progress::UnpackProgress;
 
 /// Default maximum entries accepted in a single archive or source directory (`20,000`).
 pub const DEFAULT_MAX_ENTRIES: usize = 20_000;
@@ -176,30 +179,8 @@ pub(crate) fn register_path_case_check(
     Ok(())
 }
 
-/// Checks whether a file looks like `.7z` or `.rar` by extension or magic header.
-fn detect_unsupported_archive(path: &Path) -> Option<&'static str> {
-    if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
-        if ext.eq_ignore_ascii_case("7z") {
-            return Some(".7z");
-        }
-        if ext.eq_ignore_ascii_case("rar") {
-            return Some(".rar");
-        }
-    }
-    let mut magic = [0u8; 7];
-    let mut file = File::open(path).ok()?;
-    let n = file.read(&mut magic).ok()?;
-    if n >= 6 && magic[..6] == [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C] {
-        return Some(".7z");
-    }
-    if n >= 6 && magic[..6] == [0x52, 0x61, 0x72, 0x21, 0x1A, 0x07] {
-        return Some(".rar");
-    }
-    None
-}
-
 /// Computes lowercase hex SHA-256 of a file on disk.
-fn sha256_file(path: &Path) -> Result<String, InstallError> {
+fn sha256_file(path: &Path, progress: &UnpackProgress) -> Result<String, InstallError> {
     let mut file = File::open(path).map_err(|e| InstallError::io(path, e))?;
     let mut hasher = Sha256::new();
     let mut buf = [0u8; 64 * 1024];
@@ -209,6 +190,7 @@ fn sha256_file(path: &Path) -> Result<String, InstallError> {
             break;
         }
         hasher.update(&buf[..n]);
+        progress.check()?;
     }
     let digest = hasher.finalize();
     let mut hex = String::with_capacity(64);
@@ -222,20 +204,20 @@ fn sha256_file(path: &Path) -> Result<String, InstallError> {
 /// Reads the Windows NTFS `Zone.Identifier` Alternate Data Stream (Mark of the Web) from
 /// `path`, returning `None` on non-Windows or if the file has no zone mark.
 #[cfg(windows)]
-fn read_motw(path: &Path) -> Option<Vec<u8>> {
+pub(crate) fn read_motw(path: &Path) -> Option<Vec<u8>> {
     let mut ads = path.as_os_str().to_os_string();
     ads.push(":Zone.Identifier");
     fs::read(PathBuf::from(ads)).ok().filter(|b| !b.is_empty())
 }
 
 #[cfg(not(windows))]
-fn read_motw(_path: &Path) -> Option<Vec<u8>> {
+pub(crate) fn read_motw(_path: &Path) -> Option<Vec<u8>> {
     None
 }
 
 /// Propagates `motw` onto `dest_path` when `dest_path` is a `.dll` file on Windows.
 #[cfg(windows)]
-fn propagate_motw_if_dll(dest_path: &Path, motw: Option<&[u8]>) {
+pub(crate) fn propagate_motw_if_dll(dest_path: &Path, motw: Option<&[u8]>) {
     let Some(bytes) = motw else {
         return;
     };
@@ -253,14 +235,15 @@ fn propagate_motw_if_dll(dest_path: &Path, motw: Option<&[u8]>) {
 }
 
 #[cfg(not(windows))]
-fn propagate_motw_if_dll(_dest_path: &Path, _motw: Option<&[u8]>) {}
+pub(crate) fn propagate_motw_if_dll(_dest_path: &Path, _motw: Option<&[u8]>) {}
 
-/// Stages either a `.zip` archive, a standalone `fablex-ids.json` file, or a folder into
+/// Stages either a `.zip`, `.7z` or `.rar` archive, a standalone `fablex-ids.json` file, or a folder into
 /// `extract_dir`, enforcing all `#286` safety checks before any file is written.
 pub(crate) fn stage_input(
     source: &Path,
     extract_dir: &Path,
     limits: &ArchiveLimits,
+    progress: &UnpackProgress,
 ) -> Result<StagedSource, InstallError> {
     if !source.exists() {
         return Err(InstallError::MissingInput(source.to_path_buf()));
@@ -273,18 +256,11 @@ pub(crate) fn stage_input(
         .unwrap_or_else(|| source.display().to_string());
 
     if source.is_dir() {
-        copy_dir_safely(source, extract_dir, limits)?;
+        copy_dir_safely(source, extract_dir, limits, progress)?;
         return Ok(StagedSource {
             archive_name,
             sha256: "folder".to_owned(),
             extract_dir: extract_dir.to_path_buf(),
-        });
-    }
-
-    if let Some(format) = detect_unsupported_archive(source) {
-        return Err(InstallError::UnsupportedArchiveFormat {
-            path: source.to_path_buf(),
-            format,
         });
     }
 
@@ -294,7 +270,7 @@ pub(crate) fn stage_input(
         .and_then(|n| n.to_str())
         .is_some_and(|n| n.eq_ignore_ascii_case(fablex_addrlib::ID_TABLE_FILE))
     {
-        let sha256 = sha256_file(source)?;
+        let sha256 = sha256_file(source, progress)?;
         let dest = extract_dir.join(fablex_addrlib::ID_TABLE_FILE);
         fs::copy(source, &dest).map_err(|e| InstallError::io(&dest, e))?;
         return Ok(StagedSource {
@@ -304,13 +280,41 @@ pub(crate) fn stage_input(
         });
     }
 
-    let sha256 = sha256_file(source)?;
-    unpack_zip_safely(source, extract_dir, limits)?;
+    if is_split_part(source) {
+        return Err(InstallError::SplitArchive(source.to_path_buf()));
+    }
+    let kind = ArchiveKind::of(source).map_or_else(|| kind_without_signature(source), Ok)?;
+    let sha256 = sha256_file(source, progress)?;
+    match kind {
+        ArchiveKind::Zip => unpack_zip_safely(source, extract_dir, limits, progress)?,
+        other => other_archives::unpack(other, source, extract_dir, limits, progress)?,
+    }
     Ok(StagedSource {
         archive_name,
         sha256,
         extract_dir: extract_dir.to_path_buf(),
     })
+}
+
+/// For a file that does not begin like any archive the manager reads. A zip may still have
+/// something in front of it.
+fn kind_without_signature(source: &Path) -> Result<ArchiveKind, InstallError> {
+    let path = source.to_path_buf();
+    let ending = source.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+    match ending.as_str() {
+        "zip" => Ok(ArchiveKind::Zip),
+        "7z" | "rar" => Err(InstallError::DamagedArchive {
+            path,
+            reason: format!("it does not begin like a .{ending} file"),
+        }),
+        _ if File::open(source).is_ok_and(|file| ZipArchive::new(file).is_ok()) => {
+            Ok(ArchiveKind::Zip)
+        }
+        _ => Err(InstallError::UnsupportedArchiveFormat {
+            path,
+            reason: "it is not a .zip, .7z or .rar file".to_owned(),
+        }),
+    }
 }
 
 /// Validates and extracts a `.zip` archive into `extract_dir`.
@@ -322,25 +326,26 @@ fn unpack_zip_safely(
     archive_path: &Path,
     extract_dir: &Path,
     limits: &ArchiveLimits,
+    progress: &UnpackProgress,
 ) -> Result<(), InstallError> {
     let motw = read_motw(archive_path);
-    let (mut archive, validated_entries) = scan_zip_entries(archive_path, limits)?;
-    write_zip_payload(archive_path, extract_dir, limits, &mut archive, validated_entries, motw)
+    let (mut archive, validated_entries, total) = scan_zip_entries(archive_path, limits)?;
+    progress.set_total(total);
+    let output = ZipOutput { extract_dir, limits, progress, motw };
+    write_zip_payload(archive_path, &output, &mut archive, validated_entries)
 }
 
 /// Entry path segments, whether it is a folder, and its compressed size.
 type ScannedEntry = (Vec<String>, bool, u64);
 
-/// Pass 1 of unpacking: checks every entry without writing anything.
+/// Pass 1 of unpacking: checks every entry without writing anything. Also returns the unpacked size
+/// that the archive claims.
 fn scan_zip_entries(
     archive_path: &Path,
     limits: &ArchiveLimits,
-) -> Result<(ZipArchive<File>, Vec<ScannedEntry>), InstallError> {
+) -> Result<(ZipArchive<File>, Vec<ScannedEntry>, u64), InstallError> {
     let file = File::open(archive_path).map_err(|e| InstallError::io(archive_path, e))?;
-    let mut archive = ZipArchive::new(file).map_err(|e| InstallError::UnsafeArchive {
-        path: archive_path.to_path_buf(),
-        reason: format!("could not open zip archive: {e}"),
-    })?;
+    let mut archive = ZipArchive::new(file).map_err(|e| zip_error(archive_path, &e))?;
 
     let entry_count = archive.len();
     if entry_count > limits.max_entries {
@@ -360,12 +365,10 @@ fn scan_zip_entries(
     let mut declared_total: u64 = 0;
 
     for idx in 0..entry_count {
-        let entry = archive
-            .by_index(idx)
-            .map_err(|e| InstallError::UnsafeArchive {
-                path: archive_path.to_path_buf(),
-                reason: format!("corrupt zip entry #{idx}: {e}"),
-            })?;
+        let entry = archive.by_index_raw(idx).map_err(|e| zip_error(archive_path, &e))?;
+        if entry.encrypted() {
+            return Err(InstallError::PasswordProtected(archive_path.to_path_buf()));
+        }
 
         if entry.name_raw().contains(&0) {
             return Err(InstallError::UnsafeArchive {
@@ -436,18 +439,36 @@ fn scan_zip_entries(
         validated_entries.push((segments, is_dir, compressed_size));
     }
 
-    Ok((archive, validated_entries))
+    Ok((archive, validated_entries, declared_total))
+}
+
+fn zip_error(path: &Path, err: &ZipError) -> InstallError {
+    let path = path.to_path_buf();
+    match err {
+        ZipError::UnsupportedArchive(what) => InstallError::UnsupportedArchiveFormat {
+            path,
+            reason: format!("it uses something the manager cannot read ({what})"),
+        },
+        other => InstallError::DamagedArchive { path, reason: other.to_string() },
+    }
+}
+
+/// Where and how to write the files of a zip.
+struct ZipOutput<'a> {
+    extract_dir: &'a Path,
+    limits: &'a ArchiveLimits,
+    progress: &'a UnpackProgress,
+    motw: Option<Vec<u8>>,
 }
 
 /// Pass 2 of unpacking: writes the entries accepted by [`scan_zip_entries`].
 fn write_zip_payload(
     archive_path: &Path,
-    extract_dir: &Path,
-    limits: &ArchiveLimits,
+    output: &ZipOutput<'_>,
     archive: &mut ZipArchive<File>,
     validated_entries: Vec<ScannedEntry>,
-    motw: Option<Vec<u8>>,
 ) -> Result<(), InstallError> {
+    let ZipOutput { extract_dir, limits, progress, motw } = output;
     // Pass 2: stream bytes out with hard `.take(remaining + 1)` caps on actual unpacked output.
     let mut total_written: u64 = 0;
     let mut buf = [0u8; 64 * 1024];
@@ -470,12 +491,7 @@ fn write_zip_payload(
             fs::create_dir_all(parent).map_err(|e| InstallError::io(parent, e))?;
         }
 
-        let mut entry = archive
-            .by_index(idx)
-            .map_err(|e| InstallError::UnsafeArchive {
-                path: archive_path.to_path_buf(),
-                reason: format!("corrupt zip entry #{idx}: {e}"),
-            })?;
+        let mut entry = archive.by_index(idx).map_err(|e| zip_error(archive_path, &e))?;
         let entry_name = entry
             .name()
             .map(|c| c.into_owned())
@@ -489,10 +505,12 @@ fn write_zip_payload(
         loop {
             let n = limited
                 .read(&mut buf)
-                .map_err(|e| InstallError::UnsafeArchive {
+                .map_err(|e| InstallError::DamagedArchive {
                     path: archive_path.to_path_buf(),
-                    reason: format!("failed decompressing '{entry_name}': {e}"),
+                    reason: format!("'{entry_name}': {e}"),
                 })?;
+            progress.check()?;
+            progress.add(n as u64);
             if n == 0 {
                 break;
             }
@@ -534,7 +552,7 @@ pub fn list_zip_files(
     archive_path: &Path,
     limits: &ArchiveLimits,
 ) -> Result<Vec<String>, InstallError> {
-    let (_, entries) = scan_zip_entries(archive_path, limits)?;
+    let (_, entries, _) = scan_zip_entries(archive_path, limits)?;
     Ok(entries
         .into_iter()
         .filter(|(_, is_dir, _)| !is_dir)
@@ -549,7 +567,7 @@ pub fn unpack_zip(
     limits: &ArchiveLimits,
 ) -> Result<(), InstallError> {
     fs::create_dir_all(extract_dir).map_err(|e| InstallError::io(extract_dir, e))?;
-    unpack_zip_safely(archive_path, extract_dir, limits)
+    unpack_zip_safely(archive_path, extract_dir, limits, &UnpackProgress::default())
 }
 
 fn check_compression_ratio(
@@ -585,8 +603,10 @@ fn copy_dir_safely(
     source_root: &Path,
     extract_dir: &Path,
     limits: &ArchiveLimits,
+    progress: &UnpackProgress,
 ) -> Result<(), InstallError> {
     struct CopyCtx<'a> {
+        progress: &'a UnpackProgress,
         source_root: &'a Path,
         extract_dir: &'a Path,
         limits: &'a ArchiveLimits,
@@ -610,6 +630,7 @@ fn copy_dir_safely(
         children.sort();
 
         for child in children {
+            ctx.progress.check()?;
             ctx.entries_seen += 1;
             if ctx.entries_seen > ctx.limits.max_entries {
                 return Err(InstallError::UnsafeArchive {
@@ -686,6 +707,7 @@ fn copy_dir_safely(
     }
 
     let mut ctx = CopyCtx {
+        progress,
         source_root,
         extract_dir,
         limits,
@@ -741,7 +763,23 @@ pub(crate) fn discover_staged_payload(
         return Ok(DiscoveredPayload::IdTable(id_table_path));
     }
 
+    if let Some(inner) = find_inner_archive(extract_dir, 0) {
+        return Err(InstallError::NestedArchive { path: source_path.to_path_buf(), inner });
+    }
     Err(InstallError::NoModFound(source_path.to_path_buf()))
+}
+
+/// The name of an archive among the unpacked files. Archives in archives are not unpacked.
+fn find_inner_archive(dir: &Path, depth: usize) -> Option<String> {
+    let mut subdirs = Vec::new();
+    for path in fs::read_dir(dir).ok()?.flatten().map(|entry| entry.path()) {
+        if path.is_dir() {
+            subdirs.push(path);
+        } else if ArchiveKind::of(&path).is_some() {
+            return Some(path.file_name()?.to_string_lossy().into_owned());
+        }
+    }
+    subdirs.iter().filter(|_| depth < 3).find_map(|sub| find_inner_archive(sub, depth + 1))
 }
 
 fn looks_like_runtime_archive(root: &Path) -> bool {
@@ -1006,11 +1044,24 @@ pub(crate) fn strip_ignored_metadata_dirs(dir: &Path) {
     }
 }
 
-/// Peeks inside a `.zip` archive (without unpacking to disk) and returns the raw UTF-8 contents
-/// of the first `manifest.json` entry found (capped at `128 KiB`).
+/// Peeks inside a `.zip`, `.7z` or `.rar` archive (without unpacking to disk) and returns the raw
+/// UTF-8 contents of the first `manifest.json` entry found (capped at `128 KiB`). In a solid
+/// archive everything in front of it has to be decoded, so this can take a while.
 #[must_use]
-pub fn peek_zip_manifest_json(zip_path: &Path) -> Option<String> {
+pub fn peek_manifest_json(archive: &Path) -> Option<String> {
     const MAX_MANIFEST_BYTES: u64 = 128 * 1024;
+    match ArchiveKind::of(archive) {
+        None | Some(ArchiveKind::Zip) => peek_zip_manifest_json(archive, MAX_MANIFEST_BYTES),
+        Some(kind) => {
+            let raw = other_archives::read_one(kind, archive, MAX_MANIFEST_BYTES, |name| {
+                name.rsplit(['/', '\\']).next().is_some_and(|n| n.eq_ignore_ascii_case("manifest.json"))
+            })?;
+            String::from_utf8(raw).ok()
+        }
+    }
+}
+
+fn peek_zip_manifest_json(zip_path: &Path, max_bytes: u64) -> Option<String> {
     let file = File::open(zip_path).ok()?;
     let mut archive = ZipArchive::new(file).ok()?;
     let limit = archive.len().min(256);
@@ -1019,7 +1070,7 @@ pub fn peek_zip_manifest_json(zip_path: &Path) -> Option<String> {
         let name = entry.name().ok()?.into_owned();
         let lower = name.to_ascii_lowercase();
         let is_manifest = lower == "manifest.json" || lower.ends_with("/manifest.json");
-        if !is_manifest || entry.size() > MAX_MANIFEST_BYTES {
+        if !is_manifest || entry.size() > max_bytes {
             continue;
         }
         let mut raw = String::new();

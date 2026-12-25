@@ -200,7 +200,7 @@ fn mod_list_switch_unmanaged_guard_and_confirm_install_via_accessibility_tree() 
     );
 
     // Install flow: Add mod -> zip -> confirm dialog opens -> NOT installed yet!
-    add_mod(&mut harness, "From a zip file…");
+    add_mod(&mut harness, "From a file…");
     assert!(
         !mods_dir.join("mod_beta").exists(),
         "mod_beta must not be installed before clicking Install"
@@ -263,7 +263,7 @@ fn update_and_removal_say_where_an_old_copy_that_was_not_recycled_is() {
     harness.get_by_label_contains("Removed 'mod_beta'. The old copy of 'mod_beta' could not go to the Recycle Bin, so it was kept at");
     assert!(!mods_dir.join("mod_beta").exists());
 
-    add_mod(&mut harness, "From a zip file…");
+    add_mod(&mut harness, "From a file…");
     click(&mut harness, "Install");
     harness.get_by_label_contains("Alpha Mod updated v1.0.0 -> v2.0.0. The old copy of 'mod_alpha' could not go to the Recycle Bin, so it was kept at");
 
@@ -849,7 +849,7 @@ fn game_update_shield_and_dry_run_update_diff_modal() {
     assert!(harness.query_by_label_contains("The game was updated").is_none());
 
     // Open v2.0.0 update preview -> verify What changes lists new settings.
-    add_mod(&mut harness, "From a zip file…");
+    add_mod(&mut harness, "From a file…");
     harness.get_by_label("What changes");
     harness.get_by_label("New settings: turbo");
     harness.get_by_label("Install").click();
@@ -1839,7 +1839,7 @@ fn every_feature_is_reachable_from_five_destinations_in_both_window_sizes() {
             }
         }
         reach(&mut h, "Add mod");
-        for source in ["From a zip file…", "From a folder…"] {
+        for source in ["From a file…", "From a folder…"] {
             h.get_by_label(source);
         }
         reach(&mut h, "Import from MO2 or Vortex");
@@ -1892,7 +1892,7 @@ fn escape_closes_each_dialog_and_enter_presses_the_focused_button() {
     h.run();
     assert!(h.query_by_label("Command search").is_none());
 
-    add_mod(&mut h, "From a zip file…");
+    add_mod(&mut h, "From a file…");
     h.get_by_label("Install this mod?");
     h.key_press(egui::Key::Escape);
     h.run();
@@ -2520,13 +2520,13 @@ mod fableext_setup {
 
             wait_for(&mut h, "Set up mods (2 of 4 done)");
             press(&mut h, "Add your first mod");
-            if h.query_by_label("From a zip file…").is_none() {
+            if h.query_by_label("From a file…").is_none() {
                 // The scan ended between press and release, and a new notice moved the button.
                 press(&mut h, "Add your first mod");
             }
             // The menu stays open when the scan that is running ends and the page changes with it.
             wait_until_scanned(&mut h);
-            press(&mut h, "From a zip file…");
+            press(&mut h, "From a file…");
             wait_for(&mut h, "First Mod (first_mod)");
             press(&mut h, "Install");
             wait_for(&mut h, "First Mod v1.0.0 installed");

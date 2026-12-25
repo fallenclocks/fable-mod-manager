@@ -24,6 +24,7 @@ use crate::loadouts::{
     without_links, write_loadout_to, DecodedShareCode, LOADOUTS_REL_DIR,
 };
 use crate::{
+    UnpackProgress,
     commit_install, is_game_running, load_mods_state, load_order_path, mods_state_path,
     read_install_marker, save_mods_state, solve_with, stage_mod, transaction, ArchiveLimits,
     CommitOptions, DroppedLink, InstallError, InstallOutcome, InstallPlan, InstalledModRecord,
@@ -231,8 +232,18 @@ pub fn prepare_modpack(
     source: &Path,
     limits: &ArchiveLimits,
 ) -> Result<ModpackPlan, InstallError> {
+    prepare_modpack_with(mods_dir, source, limits, &UnpackProgress::default())
+}
+
+/// [`prepare_modpack`] that can be watched and cancelled.
+pub fn prepare_modpack_with(
+    mods_dir: &Path,
+    source: &Path,
+    limits: &ArchiveLimits,
+    progress: &UnpackProgress,
+) -> Result<ModpackPlan, InstallError> {
     let name = source.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
-    read_pack(mods_dir, source, limits).map_err(|err| match err {
+    read_pack(mods_dir, source, limits, progress).map_err(|err| match err {
         InstallError::InvalidModpack(text) if name.ends_with(SETUP_BACKUP_ENDING) => {
             let text = text
                 .replace("This modpack", "This backup")
@@ -247,6 +258,7 @@ fn read_pack(
     mods_dir: &Path,
     source: &Path,
     limits: &ArchiveLimits,
+    progress: &UnpackProgress,
 ) -> Result<ModpackPlan, InstallError> {
     if is_game_running(mods_dir) {
         return Err(InstallError::GameRunning);
@@ -254,12 +266,9 @@ fn read_pack(
     let is_backup = zip_has(source, BACKUP_NOTE_FILE);
     let limits = &if is_backup { backup_limits(source, limits) } else { *limits };
     let staging = StagingDirGuard::create(mods_dir)?;
-    let staged = archive::stage_input(source, &staging.path().join("extract"), limits)
+    let staged = archive::stage_input(source, &staging.path().join("extract"), limits, progress)
         .map_err(|err| match err {
-            InstallError::UnsafeArchive { reason, .. } if reason.starts_with("could not open") => {
-                damaged("the file is damaged or was not downloaded completely")
-            }
-            InstallError::UnsafeArchive { reason, .. } if reason.starts_with("failed decomp") => {
+            InstallError::DamagedArchive { .. } => {
                 damaged("the file is damaged or was not downloaded completely")
             }
             other => other,

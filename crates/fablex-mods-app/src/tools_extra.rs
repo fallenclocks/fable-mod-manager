@@ -25,11 +25,17 @@ use crate::power_tools::{self, DownloadStatus, ScaffoldModRequest};
 use crate::theme::{self, Palette};
 
 impl ModsApp {
+    /// Looks for mods in the downloads folder, in the background.
     pub(crate) fn refresh_downloads_shelf(&mut self) {
-        let Some(ref mods_dir) = self.mods_dir else {
+        if self.mods_dir.is_none() {
             self.tools.scanned_downloads.clear();
-            return;
-        };
+        }
+        self.request_read(LibraryRead::FindDownloads);
+    }
+
+    /// The folder to look in, and the versions of the mods that are installed.
+    pub(crate) fn downloads_to_scan(&self) -> Option<(PathBuf, BTreeMap<String, String>)> {
+        let mods_dir = self.mods_dir.as_ref()?;
         let scan_dir = if self.tools.downloads_scan_path.trim().is_empty() {
             mods_dir.join(power_tools::DOWNLOADS_REL_DIR)
         } else {
@@ -45,7 +51,7 @@ impl ModsApp {
                     .collect()
             })
             .unwrap_or_default();
-        self.tools.scanned_downloads = power_tools::scan_downloads_dir(&scan_dir, &installed);
+        Some((scan_dir, installed))
     }
 
     pub(crate) fn render_tools_downloads_tab(
@@ -73,7 +79,7 @@ impl ModsApp {
                 );
                 ui.label(
                     RichText::new(
-                        "Find mod zips in a folder on this PC. Nothing is downloaded.",
+                        "Find mods (.zip, .7z or .rar) in a folder on this PC. Nothing is downloaded.",
                     )
                     .size(12.0)
                     .color(p.text_secondary),
@@ -146,14 +152,16 @@ impl ModsApp {
             });
 
         ui.add_space(8.0);
-        if self.tools.scanned_downloads.is_empty() {
+        if self.is_reading(&LibraryRead::FindDownloads) {
+            theme::working(ui, p, LibraryRead::FindDownloads.label());
+        } else if self.tools.scanned_downloads.is_empty() {
             theme::card_frame(p, false, 11)
                 .inner_margin(Margin::same(14))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.label(
                         RichText::new(
-                            "No mod zips found here. Choose another folder and press Find mods.",
+                            "No mods found here. Choose another folder and press Find mods.",
                         )
                         .color(p.text_muted),
                     );

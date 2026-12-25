@@ -11,6 +11,7 @@ use super::background::Job;
 use super::*;
 use crate::mod_insights::format_bytes;
 use crate::power_tools::IntegrityReport;
+use fablex_install::UnpackProgress;
 use crate::scan::FolderRead;
 use crate::{benchmark, support_bundle};
 
@@ -30,14 +31,26 @@ enum WriteState {
 /// A write that is due or running.
 struct LibraryWrite {
     label: String,
+    /// For work that can be stopped without leaving anything half done.
+    progress: Option<Arc<UnpackProgress>>,
     asked_at: Instant,
     /// `None` only while it is being started or dropped.
     state: Option<WriteState>,
 }
 
+impl LibraryWrite {
+    /// Stops the work if it can be stopped.
+    fn cancel(&self) {
+        if let Some(progress) = &self.progress {
+            progress.cancel();
+        }
+    }
+}
+
 impl Drop for LibraryWrite {
     fn drop(&mut self) {
         // The process may be about to end. Folders must not be left half moved.
+        self.cancel();
         if let Some(WriteState::Running(job)) = self.state.take() {
             let _ = job.wait();
         }
@@ -53,6 +66,8 @@ pub(crate) enum LibraryRead {
     CompareFiles,
     /// A private backup of the whole setup.
     SetupBackup,
+    /// The mods in the downloads folder.
+    FindDownloads,
 }
 
 impl LibraryRead {
@@ -65,13 +80,14 @@ impl LibraryRead {
         matches!(self, Self::RememberFiles | Self::SetupBackup)
     }
 
-    pub(super) const fn label(&self) -> &'static str {
+    pub(crate) const fn label(&self) -> &'static str {
         match self {
             Self::SupportReport => "Creating the report…",
             Self::LoadTimes { .. } => "Measuring load times…",
             Self::RememberFiles => "Reading your mod files…",
             Self::CompareFiles => "Checking your mod files…",
             Self::SetupBackup => "Backing up your whole setup…",
+            Self::FindDownloads => "Looking for mods…",
         }
     }
 }
@@ -135,6 +151,25 @@ impl ModsApp {
         label: String,
         work: impl FnOnce() -> Finish + Send + 'static,
     ) {
+        self.start_library_write(label, None, work);
+    }
+
+    /// [`Self::write_library`] for unpacking a file, which shows how far it is and can be cancelled.
+    pub(crate) fn unpack_in_library(
+        &mut self,
+        label: String,
+        work: impl FnOnce(&UnpackProgress) -> Finish + Send + 'static,
+    ) {
+        let progress = Arc::new(UnpackProgress::default());
+        self.start_library_write(label, Some(Arc::clone(&progress)), move || work(&progress));
+    }
+
+    fn start_library_write(
+        &mut self,
+        label: String,
+        progress: Option<Arc<UnpackProgress>>,
+        work: impl FnOnce() -> Finish + Send + 'static,
+    ) {
         if self.is_changing_library() {
             return;
         }
@@ -146,6 +181,7 @@ impl ModsApp {
         self.library_edited();
         self.jobs.write = Some(LibraryWrite {
             label,
+            progress,
             asked_at: Instant::now(),
             state: Some(WriteState::Waiting(Box::new(work))),
         });
@@ -247,6 +283,13 @@ impl ModsApp {
                 Box::new(move || {
                     let result = power_tools::verify_integrity_baseline(&mods_dir, &mods);
                     Box::new(move |app| app.show_file_comparison(result))
+                })
+            }
+            LibraryRead::FindDownloads => {
+                let (folder, installed) = self.downloads_to_scan()?;
+                Box::new(move || {
+                    let found = power_tools::scan_downloads_dir(&folder, &installed);
+                    Box::new(move |app| app.tools.scanned_downloads = found)
                 })
             }
             LibraryRead::SetupBackup => Box::new(move || {
@@ -440,6 +483,9 @@ impl ModsApp {
         if self.must_stay_open() {
             if asked {
                 self.jobs.close_when_done = true;
+                if let Some(write) = &self.jobs.write {
+                    write.cancel();
+                }
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             }
         } else if std::mem::take(&mut self.jobs.close_when_done) && !asked {
@@ -481,9 +527,24 @@ impl ModsApp {
                 } else if waiting {
                     "Waiting for other work on your mods to end."
                 } else {
+                    ""
+                };
+                if !note.is_empty() {
+                    ui.label(RichText::new(note).size(12.0).color(p.text_secondary));
+                }
+                let Some(progress) = write.and_then(|w| w.progress.as_ref()).filter(|_| !closing)
+                else {
                     return;
                 };
-                ui.label(RichText::new(note).size(12.0).color(p.text_secondary));
+                ui.add_space(6.0);
+                let bar = egui::ProgressBar::new(progress.fraction().unwrap_or(0.0));
+                ui.add(bar.desired_height(8.0).fill(p.accent));
+                ui.add_space(6.0);
+                let stopping = progress.is_cancelled();
+                let text = if stopping { "Cancelling…" } else { "Cancel" };
+                if ui.add_enabled(!stopping, egui::Button::new(text)).clicked() {
+                    progress.cancel();
+                }
             });
     }
 }

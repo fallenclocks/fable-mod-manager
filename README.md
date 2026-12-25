@@ -18,7 +18,7 @@ Close the game and open **fable-mod-manager.exe**. A checklist on **Home** shows
 
 1. **Find your game.** Pick a copy the app found, or choose the folder containing **Fable.exe**.
 2. **Install FableExt.** See below.
-3. **Add a mod.** Use **Add mod**, or drop a zip or folder into the window. Review the preview before you press **Install**. The preview names every `.dll`, `.exe` and `.asi` in the mod and says whether FableExt loads it. Mods with DLLs can run code on your PC. Only install them from sources you trust.
+3. **Add a mod.** Use **Add mod**, or drop a `.zip`, `.7z` or `.rar` file or a folder into the window. A file with a password, one split into parts, or an old solid `.rar` has to be unpacked first; the app says so. Review the preview before you press **Install**. The preview names every `.dll`, `.exe` and `.asi` in the mod and says whether FableExt loads it. Mods with DLLs can run code on your PC. Only install them from sources you trust.
 4. **Play.** Use **Play with mods**. **Play without mods** starts the original game.
 
 Switches, load order and loadouts apply the next time you start the game. If MO2 or Vortex manages your installation, keep managing its files there.

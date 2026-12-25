@@ -18,7 +18,7 @@ use fablex_cli::ModManager;
 use fablex_install::{
     clear_load_order, commit_install, enable_with_dependencies,
     find_matching_loadout, list_loadouts,
-    load_mods_state, prepare_install, prepare_modpack, preview_loadout, remove_mod,
+    load_mods_state, prepare_install_with, prepare_modpack_with, preview_loadout, InstallError, remove_mod,
     save_layout, save_load_order, set_mod_enabled, ArchiveLimits, CategorySeparator, CommitOptions,
     DependencyGraph, InstallOutcome, InstallPlan, LoadOrderPin, Loadout, LoadoutPreview,
     LoadoutUndoSnapshot, ModLayout, ModListEntry, ModListReport, ModLoadState, PlannedPayload,
@@ -1540,7 +1540,7 @@ impl ModsApp {
         self.apply_new_mod_order(order, &format!("promoting '{mod_id}' over '{anchor_id}'"));
     }
 
-    /// Queues a local `.zip` or folder path for staged preview and user confirmation.
+    /// Queues a local archive or folder path for staged preview and user confirmation.
     pub fn queue_install_path(&mut self, path: PathBuf) {
         self.pending_sources.push_back(path);
         if self.active_install_plan.is_none() {
@@ -1566,14 +1566,16 @@ impl ModsApp {
         };
         let name = next.file_name().unwrap_or(next.as_os_str()).to_string_lossy();
         if fablex_install::is_modpack(&next) {
-            self.write_library(format!("Reading {name}…"), move || {
-                let plan = prepare_modpack(&mods_dir, &next, &ArchiveLimits::default());
+            self.unpack_in_library(format!("Reading {name}…"), move |progress| {
+                let limits = ArchiveLimits::default();
+                let plan = prepare_modpack_with(&mods_dir, &next, &limits, progress);
                 Box::new(move |app| {
                     match plan {
                         Ok(plan) if app.mods_dir.as_ref() == Some(&mods_dir) => {
                             app.modpack = Some(modpack_dialog::ModpackPrompt::new(plan));
                         }
                         Ok(_) => {}
+                        Err(InstallError::Cancelled) => {}
                         Err(err) => app.push_toast(true, err.to_string(), None),
                     }
                     app.advance_install_queue();
@@ -1581,8 +1583,9 @@ impl ModsApp {
             });
             return;
         }
-        self.write_library(format!("Reading {name}…"), move || {
-            let prepared = prepare_install(&mods_dir, &next, &ArchiveLimits::default()).map(|plan| {
+        self.unpack_in_library(format!("Reading {name}…"), move |progress| {
+            let limits = ArchiveLimits::default();
+            let prepared = prepare_install_with(&mods_dir, &next, &limits, progress).map(|plan| {
                 let diffs = match &plan.payload {
                     PlannedPayload::Mods { mods, .. } => {
                         mods.iter().map(install_diff::compute_update_diff).collect()
@@ -1599,6 +1602,7 @@ impl ModsApp {
                         app.active_install_plan = Some(plan);
                     }
                     Ok(_) => {}
+                    Err(InstallError::Cancelled) => {}
                     Err(err) => app.push_toast(true, err.to_string(), None),
                 }
                 app.advance_install_queue();
