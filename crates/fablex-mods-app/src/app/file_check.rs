@@ -60,7 +60,7 @@ impl ModsApp {
         let hash = Arc::clone(&self.file_check.hash);
         if !self.auto_refresh_enabled {
             let result = hash(&path, &|| false);
-            self.show_file_check(&package, &expected, result);
+            self.show_file_check(&expected, result);
             return;
         }
         let stop = Arc::new(AtomicBool::new(false));
@@ -89,13 +89,13 @@ impl ModsApp {
         let Some(result) = running.job.poll() else {
             return;
         };
-        let (package, expected) = (running.package.clone(), running.expected.clone());
+        let expected = running.expected.clone();
         self.file_check.running = None;
         let result = result.unwrap_or_else(|panic| Err(io::Error::other(panic)));
-        self.show_file_check(&package, &expected, result);
+        self.show_file_check(&expected, result);
     }
 
-    fn show_file_check(&mut self, package: &str, expected: &str, result: io::Result<String>) {
+    fn show_file_check(&mut self, expected: &str, result: io::Result<String>) {
         let expected = expected.trim();
         match result {
             Ok(actual_hex) => {
@@ -111,7 +111,6 @@ impl ModsApp {
                     verified,
                     actual_hex,
                     summary: summary.to_owned(),
-                    package_path: PathBuf::from(package.trim()),
                 });
             }
             Err(err) => self.push_toast(true, format!("Could not check the file: {err}"), None),

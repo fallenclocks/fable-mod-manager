@@ -206,7 +206,7 @@ fn file_check_runs_in_the_background_and_belongs_to_the_shown_file() {
     click(&mut h, "Check file");
     gate.wait_until_working();
     h.get_by_label("Checking the file…");
-    assert!(is_disabled(&h, "Check file") && is_disabled(&h, "Replace file"));
+    assert!(is_disabled(&h, "Check file"));
     for _ in 0..3 {
         h.state_mut().request_file_check(&ctx);
         h.step();

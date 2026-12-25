@@ -467,31 +467,6 @@ pub fn parse_sha256_manifest(content: &str, filename: &str) -> Option<String> {
     None
 }
 
-/// Atomically replace `target` with `staged`, preserving a `.bak` rollback copy.
-pub fn apply_with_backup(staged: &Path, target: &Path) -> io::Result<Option<PathBuf>> {
-    if !staged.is_file() {
-        return Err(io::Error::new(
-            ErrorKind::NotFound,
-            "Staged update file does not exist.",
-        ));
-    }
-    let backup = if target.is_file() {
-        let bak = target.with_extension("bak");
-        let _ = fs::remove_file(&bak);
-        fs::rename(target, &bak)?;
-        Some(bak)
-    } else {
-        None
-    };
-    if let Err(err) = fs::rename(staged, target) {
-        if let Some(ref bak) = backup {
-            let _ = fs::rename(bak, target);
-        }
-        return Err(err);
-    }
-    Ok(backup)
-}
-
 /// Minimal FIPS 180-4 SHA-256 implementation (zero external dependencies).
 #[derive(Debug, Clone)]
 pub struct Sha256 {
@@ -673,21 +648,15 @@ mod tests {
     }
 
     #[test]
-    fn verifies_file_and_applies_update_with_backup() {
+    fn finds_the_checksum_of_a_file_and_compares_it() {
         let scratch = Scratch::new();
-        let target = scratch.0.join("fable-mod-manager.exe");
         let staged = scratch.0.join("update.tmp");
-        fs::write(&target, b"old").unwrap();
         fs::write(&staged, b"abc").unwrap();
 
         let manifest =
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  fable-mod-manager.zip\n";
         let expected = parse_sha256_manifest(manifest, "fable-mod-manager.zip").unwrap();
         assert!(verify_sha256(&staged, &expected).unwrap());
-
-        let bak = apply_with_backup(&staged, &target).unwrap().unwrap();
-        assert_eq!(fs::read(&target).unwrap(), b"abc");
-        assert_eq!(fs::read(&bak).unwrap(), b"old");
     }
 
     #[cfg(windows)]

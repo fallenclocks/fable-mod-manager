@@ -552,21 +552,19 @@ fn ipc_server_polling_queues_forwarded_archive_into_confirm_modal() {
 }
 
 #[test]
-fn updater_modal_verifies_semver_sha256_manifest_and_applies_backup() {
+fn updates_page_compares_a_version_and_checks_a_downloaded_file() {
     let tmp = TempDir::new().unwrap();
     let game_dir = tmp.path().join("Fable");
     fs::create_dir_all(game_dir.join("FableExtMods")).unwrap();
 
     let pkg_path = tmp.path().join("update.bin");
     let manifest_path = tmp.path().join("update.sha256");
-    let target_path = tmp.path().join("target.bin");
     fs::write(&pkg_path, b"abc").unwrap();
     fs::write(
         &manifest_path,
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  update.bin\n",
     )
     .unwrap();
-    fs::write(&target_path, b"old").unwrap();
 
     let mut harness = make_harness(game_dir, MockPlatform::default());
     harness.run();
@@ -609,23 +607,7 @@ fn updater_modal_verifies_semver_sha256_manifest_and_applies_backup() {
     click(&mut harness, "Check file");
     harness.get_by_label_contains("The file matches the checksum");
 
-    harness
-        .get_by_role_and_label(role, "Replace this file")
-        .scroll_to_me();
-    harness.run();
-    harness
-        .get_by_role_and_label(role, "Replace this file")
-        .click();
-    harness.run();
-    harness
-        .get_by_role_and_label(role, "Replace this file")
-        .type_text(&target_path.display().to_string());
-    harness.run();
-
-    click(&mut harness, "Replace file");
-
-    assert_eq!(fs::read(&target_path).unwrap(), b"abc");
-    assert_eq!(fs::read(target_path.with_extension("bak")).unwrap(), b"old");
+    assert!(harness.query_by_label_contains("Replace").is_none());
 }
 
 #[test]

@@ -79,7 +79,6 @@ pub(crate) struct UpdaterModalState {
     pub(crate) package_path: String,
     pub(crate) manifest_path: String,
     pub(crate) expected_sha256: String,
-    pub(crate) target_path: String,
     pub(crate) verification: Option<VerificationResult>,
 }
 
@@ -89,7 +88,6 @@ pub(crate) struct VerificationResult {
     pub(crate) verified: bool,
     pub(crate) actual_hex: String,
     pub(crate) summary: String,
-    pub(crate) package_path: PathBuf,
 }
 
 /// State for the offline Tools workspace.

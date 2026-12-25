@@ -35,7 +35,6 @@ impl ModsApp {
         let mut do_load_manifest = false;
         let mut do_verify = false;
         let checking_file = self.is_checking_file();
-        let mut do_apply = false;
 
         theme::page_scroll(ui, "updates_page_scroll", 0.0, |ui| {
                 ui.horizontal_wrapped(|ui| {
@@ -362,38 +361,6 @@ impl ModsApp {
                                     );
                                 });
                         }
-
-                        ui.add_space(6.0);
-                        ui.separator();
-                        ui.add_space(4.0);
-
-                        let can_apply = !game_running
-                            && !self.updater.target_path.trim().is_empty()
-                            && self
-                                .updater
-                                .verification
-                                .as_ref()
-                                .is_some_and(|v| v.verified);
-                        ui.horizontal_wrapped(|ui| {
-                            let lbl = ui.label("Replace this file");
-                            ui.add(
-                                egui::TextEdit::singleline(&mut self.updater.target_path)
-                                    .desired_width(280.0)
-                                    .hint_text(
-                                        "A .bak copy is kept",
-                                    ),
-                            )
-                            .labelled_by(lbl.id);
-                            if ui
-                                .add_enabled(can_apply, egui::Button::new("Replace file"))
-                                .on_disabled_hover_text(
-                                    "Check the file first, choose which file to replace, and close the game.",
-                                )
-                                .clicked()
-                            {
-                                do_apply = true;
-                            }
-                        });
                     });
 
             });
@@ -476,39 +443,6 @@ impl ModsApp {
 
         if do_verify {
             self.request_file_check(ui.ctx());
-        }
-
-        if do_apply {
-            if let Some(ref res) = self.updater.verification {
-                if res.verified {
-                    let target = Path::new(self.updater.target_path.trim());
-                    match updater::apply_with_backup(&res.package_path, target) {
-                        Ok(Some(bak)) => {
-                            self.updater.verification = None;
-                            self.push_toast(
-                                false,
-                                format!(
-                                    "Replaced {}. The old file is kept at {}.",
-                                    target.display(),
-                                    bak.display()
-                                ),
-                                None,
-                            );
-                        }
-                        Ok(None) => {
-                            self.updater.verification = None;
-                            self.push_toast(
-                                false,
-                                format!("Replaced {}.", target.display()),
-                                None,
-                            );
-                        }
-                        Err(err) => {
-                            self.push_toast(true, format!("Could not apply update: {err}"), None);
-                        }
-                    }
-                }
-            }
         }
 
         if close {
