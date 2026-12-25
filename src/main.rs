@@ -9,6 +9,8 @@ mod fableext_backend;
 mod sample;
 #[cfg(any(windows, test))]
 mod settings;
+#[cfg(windows)]
+mod web_backend;
 
 #[cfg(windows)]
 fn main() -> eframe::Result {

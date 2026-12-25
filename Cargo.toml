@@ -37,6 +37,9 @@ zip = { version = "9.9", default-features = false, features = ["deflate-flate2-z
 crc32fast = "1"
 rar-reader = "=0.1.0"
 sevenz-rust2 = { version = "0.30", default-features = false, features = ["deflate", "ppmd"] }
+# Nexus Mods publishes MD5 fingerprints and nothing better.
+md-5 = "0.11"
+getrandom = "0.4"
 tempfile = "3"
 windows = "0.62"
 
@@ -73,11 +76,14 @@ wgpu.workspace = true
 
 [features]
 preview = ["egui_kittest/wgpu"]
+# A build for testers, who sign in to Nexus Mods with their own API key. Never for a release.
+nexus-testing = []
 
 [target.'cfg(windows)'.dev-dependencies]
 egui = { version = "=0.38.1", default-features = false }
 egui_kittest = { version = "=0.38.1", default-features = false }
 tempfile.workspace = true
+fablex-mods-app = { workspace = true, features = ["test-support"] }
 
 [profile.release]
 panic = "unwind"

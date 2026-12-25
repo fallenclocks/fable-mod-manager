@@ -12,16 +12,26 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use fablex_install::SourceUrl;
+
+use crate::online::link_handler::RegistryText;
 use egui::{FontData, FontDefinitions, FontFamily};
 use windows::core::{PCWSTR, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE};
+use windows::Win32::Foundation::{
+    CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, ERROR_NOT_FOUND,
+    ERROR_PATH_NOT_FOUND, HANDLE,
+};
+use windows::Win32::Security::Credentials::{
+    CredDeleteW, CredFree, CredReadW, CredWriteW, CREDENTIALW, CRED_PERSIST_LOCAL_MACHINE,
+    CRED_TYPE_GENERIC,
+};
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER,
     COINIT_APARTMENTTHREADED,
 };
 use windows::Win32::System::Registry::{
-    RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_NOEXPAND, RRF_RT_REG_EXPAND_SZ,
-    RRF_RT_REG_SZ,
+    RegCloseKey, RegDeleteKeyValueW, RegDeleteKeyW, RegGetValueW, RegOpenKeyExW, RegQueryInfoKeyW,
+    RegSetKeyValueW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_EXPAND_SZ, REG_SZ,
+    REG_VALUE_TYPE, RRF_NOEXPAND, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ,
 };
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
@@ -291,8 +301,15 @@ pub(crate) enum RegistryRoot {
 }
 
 /// Reads a text value. `None` when it is missing, empty, unreadable or not text.
-#[allow(unsafe_code)]
 pub(crate) fn read_registry_string(root: RegistryRoot, key: &str, value: &str) -> Option<String> {
+    let text = read_registry_text(root, key, value)?.text;
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
+/// Reads a text value as it is stored, also an empty one. An empty `value` is the key's own.
+#[allow(unsafe_code)]
+pub(crate) fn read_registry_text(root: RegistryRoot, key: &str, value: &str) -> Option<RegistryText> {
     let root = match root {
         RegistryRoot::CurrentUser => HKEY_CURRENT_USER,
         RegistryRoot::LocalMachine => HKEY_LOCAL_MACHINE,
@@ -301,6 +318,7 @@ pub(crate) fn read_registry_string(root: RegistryRoot, key: &str, value: &str) -
     // Longer than any path Windows accepts. A longer value is an error and is ignored.
     let mut text = vec![0u16; 32 * 1024];
     let mut bytes = u32::try_from(std::mem::size_of_val(text.as_slice())).ok()?;
+    let mut kind = REG_VALUE_TYPE::default();
     // SAFETY: `key` and `value` are NUL-terminated UTF-16 strings, and `bytes` is the size of the
     // buffer `text` points to. All of them outlive the call.
     let status = unsafe {
@@ -309,7 +327,7 @@ pub(crate) fn read_registry_string(root: RegistryRoot, key: &str, value: &str) -
             PCWSTR(key.as_ptr()),
             PCWSTR(value.as_ptr()),
             RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND,
-            None,
+            Some(&mut kind),
             Some(text.as_mut_ptr().cast()),
             Some(&mut bytes),
         )
@@ -318,8 +336,148 @@ pub(crate) fn read_registry_string(root: RegistryRoot, key: &str, value: &str) -
     text.truncate(bytes as usize / 2);
     let end = text.iter().position(|&c| c == 0).unwrap_or(text.len());
     let text = String::from_utf16(&text[..end]).ok()?;
-    let text = text.trim();
-    (!text.is_empty()).then(|| text.to_owned())
+    Some(RegistryText { text, expand: kind == REG_EXPAND_SZ })
+}
+
+/// Writes a text value of the current user, and the key when there is none.
+#[allow(unsafe_code)]
+pub(crate) fn write_user_registry_text(
+    key: &str,
+    value: &str,
+    text: &RegistryText,
+) -> Result<(), String> {
+    let (key, value) = (to_wide_null(OsStr::new(key)), to_wide_null(OsStr::new(value)));
+    let data = to_wide_null(OsStr::new(&text.text));
+    let kind = if text.expand { REG_EXPAND_SZ } else { REG_SZ };
+    let bytes = u32::try_from(std::mem::size_of_val(data.as_slice())).map_err(|e| e.to_string())?;
+    // SAFETY: `key`, `value` and `data` are NUL-terminated UTF-16 strings, and `bytes` is the size
+    // of `data`. All of them outlive the call.
+    let status = unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            PCWSTR(key.as_ptr()),
+            PCWSTR(value.as_ptr()),
+            kind.0,
+            Some(data.as_ptr().cast()),
+            bytes,
+        )
+    };
+    status.ok().map_err(|e| format!("Windows did not accept the change: {}", e.message()))
+}
+
+/// Removes a value of the current user. Succeeds when there is none.
+#[allow(unsafe_code)]
+pub(crate) fn remove_user_registry_value(key: &str, value: &str) -> Result<(), String> {
+    let (key, value) = (to_wide_null(OsStr::new(key)), to_wide_null(OsStr::new(value)));
+    // SAFETY: `key` and `value` are NUL-terminated UTF-16 strings that outlive the call.
+    let status = unsafe {
+        RegDeleteKeyValueW(HKEY_CURRENT_USER, PCWSTR(key.as_ptr()), PCWSTR(value.as_ptr()))
+    };
+    if status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND {
+        return Ok(());
+    }
+    status.ok().map_err(|e| format!("Windows did not accept the change: {}", e.message()))
+}
+
+/// Removes a key of the current user that has neither values nor keys in it.
+#[allow(unsafe_code)]
+pub(crate) fn remove_empty_user_registry_key(key: &str) {
+    let key = to_wide_null(OsStr::new(key));
+    let mut open = HKEY::default();
+    // SAFETY: `key` is a NUL-terminated UTF-16 string, and `open` receives the handle.
+    let status = unsafe {
+        RegOpenKeyExW(HKEY_CURRENT_USER, PCWSTR(key.as_ptr()), None, KEY_READ, &mut open)
+    };
+    if status.is_err() {
+        return;
+    }
+    let (mut keys, mut values) = (1u32, 1u32);
+    // SAFETY: `open` was opened above for reading and is closed once. The counts outlive the call.
+    let status = unsafe {
+        let status = RegQueryInfoKeyW(
+            open,
+            None,
+            None,
+            None,
+            Some(&mut keys),
+            None,
+            None,
+            Some(&mut values),
+            None,
+            None,
+            None,
+            None,
+        );
+        let _ = RegCloseKey(open);
+        status
+    };
+    if status.is_ok() && keys == 0 && values == 0 {
+        // SAFETY: `key` is a NUL-terminated UTF-16 string that outlives the call.
+        let _ = unsafe { RegDeleteKeyW(HKEY_CURRENT_USER, PCWSTR(key.as_ptr())) };
+    }
+}
+
+fn credential_problem(err: &windows::core::Error) -> String {
+    format!("Windows Credential Manager reports a problem: {}", err.message())
+}
+
+/// Reads an entry of this app from Windows Credential Manager.
+#[allow(unsafe_code)]
+pub(crate) fn read_credential(name: &str) -> Result<Option<Vec<u8>>, String> {
+    let name = to_wide_null(OsStr::new(name));
+    let mut found: *mut CREDENTIALW = std::ptr::null_mut();
+    // SAFETY: `name` is a NUL-terminated UTF-16 string, and `found` receives a pointer that is
+    // freed below.
+    let read = unsafe { CredReadW(PCWSTR(name.as_ptr()), CRED_TYPE_GENERIC, None, &mut found) };
+    match read {
+        Err(err) if err.code() == ERROR_NOT_FOUND.to_hresult() => return Ok(None),
+        Err(err) => return Err(credential_problem(&err)),
+        Ok(()) if found.is_null() => return Ok(None),
+        Ok(()) => {}
+    }
+    // SAFETY: Windows filled in the entry, with a blob of the given size, which is copied before
+    // the entry is freed. The pointer is not used after that.
+    let bytes = unsafe {
+        let entry = &*found;
+        let bytes = if entry.CredentialBlob.is_null() {
+            Vec::new()
+        } else {
+            std::slice::from_raw_parts(entry.CredentialBlob, entry.CredentialBlobSize as usize).to_vec()
+        };
+        CredFree(found.cast_const().cast());
+        bytes
+    };
+    Ok(Some(bytes))
+}
+
+/// Writes an entry of this app to Windows Credential Manager.
+#[allow(unsafe_code)]
+pub(crate) fn write_credential(name: &str, secret: &[u8]) -> Result<(), String> {
+    let mut name = to_wide_null(OsStr::new(name));
+    let mut user = to_wide_null(OsStr::new("Fable Mod Manager"));
+    let mut secret = secret.to_vec();
+    let entry = CREDENTIALW {
+        Type: CRED_TYPE_GENERIC,
+        TargetName: PWSTR(name.as_mut_ptr()),
+        CredentialBlobSize: u32::try_from(secret.len()).map_err(|e| e.to_string())?,
+        CredentialBlob: secret.as_mut_ptr(),
+        Persist: CRED_PERSIST_LOCAL_MACHINE,
+        UserName: PWSTR(user.as_mut_ptr()),
+        ..Default::default()
+    };
+    // SAFETY: Every pointer in `entry` is to a buffer that outlives the call. Windows copies them.
+    unsafe { CredWriteW(&entry, 0) }.map_err(|e| credential_problem(&e))
+}
+
+/// Removes an entry of this app from Windows Credential Manager. Succeeds when there is none.
+#[allow(unsafe_code)]
+pub(crate) fn delete_credential(name: &str) -> Result<(), String> {
+    let name = to_wide_null(OsStr::new(name));
+    // SAFETY: `name` is a NUL-terminated UTF-16 string that outlives the call.
+    match unsafe { CredDeleteW(PCWSTR(name.as_ptr()), CRED_TYPE_GENERIC, None) } {
+        Err(err) if err.code() != ERROR_NOT_FOUND.to_hresult() => Err(credential_problem(&err)),
+        _ => Ok(()),
+    }
 }
 
 /// Loads Windows' system UI fonts (`Segoe UI` and `Consolas`, with standard fallbacks) into an

@@ -23,8 +23,11 @@ serde_json.workspace = true
 eframe.workspace = true
 egui.workspace = true
 wgpu.workspace = true
+md-5.workspace = true
+getrandom.workspace = true
 windows = { workspace = true, features = [
     "Win32_Foundation",
+    "Win32_Security_Credentials",
     "Win32_System_Com",
     "Win32_System_Registry",
     "Win32_System_Threading",
@@ -33,6 +36,10 @@ windows = { workspace = true, features = [
     "Win32_UI_Shell_Common",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[features]
+# A stand-in for Nexus Mods and GitHub, for the tests of the desktop shell.
+test-support = []
 
 [target.'cfg(windows)'.dev-dependencies]
 egui_kittest.workspace = true

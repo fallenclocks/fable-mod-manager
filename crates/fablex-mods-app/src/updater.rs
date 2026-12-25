@@ -442,6 +442,15 @@ pub(crate) fn sha256_file_hex_until(path: &Path, stop: &dyn Fn() -> bool) -> io:
     Ok(hasher.finalize_hex())
 }
 
+/// The SHA-256 digest of `bytes`.
+#[cfg(windows)]
+pub(crate) fn sha256_bytes(bytes: &[u8]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    let hex = hasher.finalize_hex();
+    std::array::from_fn(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap_or_default())
+}
+
 /// Verify that `path` matches `expected_hex` (case-insensitive).
 pub fn verify_sha256(path: &Path, expected_hex: &str) -> io::Result<bool> {
     let actual = sha256_file_hex(path)?;
