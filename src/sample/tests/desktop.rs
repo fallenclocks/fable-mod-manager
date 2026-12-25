@@ -98,10 +98,10 @@ fn practice_library_switches_survive_real_loadout_apply_undo_and_reopen() {
 }
 
 /// Renders every page into `target/preview`:
-/// `cargo test --features preview capture_sample_gallery -- --ignored`.
+/// `cargo test --features preview capture_ -- --ignored`.
 /// Each window size and theme is a test of its own. Graphics drivers can crash when several
 /// devices are used in one process, so the tests take turns. To run them at the same time, start
-/// one process per test name, such as `capture_sample_gallery_dark_wide`.
+/// one process per test name, such as `wide::capture_sample_gallery_dark`.
 #[cfg(feature = "preview")]
 mod gallery {
     use super::*;
@@ -156,6 +156,14 @@ mod gallery {
         }
     }
 
+    /// Window size in pixels, text zoom and theme of one set of pictures.
+    #[derive(Clone, Copy)]
+    struct Look {
+        size: (u32, u32),
+        zoom: f32,
+        mode: ThemeMode,
+    }
+
     struct Gallery {
         h: Harness<'static, ModsApp>,
         suffix: String,
@@ -163,21 +171,28 @@ mod gallery {
     }
 
     impl Gallery {
-        fn new(app: ModsApp, size: (u32, u32), mode: ThemeMode) -> Self {
+        fn new(app: ModsApp, look: Look) -> Self {
+            let Look { size, zoom, mode } = look;
             let mut app = app;
             app.set_auto_refresh(false);
             app.set_theme_mode(mode);
             let mut h = Harness::builder()
-                .with_size([size.0 as f32, size.1 as f32])
+                .with_size([size.0 as f32 / zoom, size.1 as f32 / zoom])
+                .with_pixels_per_point(zoom)
                 .with_context_setup(install_windows_fonts)
                 .wgpu()
                 .build_ui_state(|ui, app: &mut ModsApp| app.render(ui), app);
             h.set_render_cursor(false);
             h.run();
             let theme = mode.as_str();
+            let text = if zoom == 1.0 {
+                String::new()
+            } else {
+                format!("-text{:.0}", zoom * 100.0)
+            };
             Self {
                 h,
-                suffix: format!("{theme}-{}x{}", size.0, size.1),
+                suffix: format!("{theme}-{}x{}{text}", size.0, size.1),
                 size,
             }
         }
@@ -187,7 +202,9 @@ mod gallery {
                 self.h.step();
             }
             let frame = self.h.render().unwrap();
-            assert_eq!(frame.dimensions(), self.size);
+            // A zoomed window is a whole number of points, so it can differ by a pixel.
+            let (w, h) = frame.dimensions();
+            assert!(w.abs_diff(self.size.0) <= 1 && h.abs_diff(self.size.1) <= 1, "{w}x{h}");
             let output = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/preview");
             std::fs::create_dir_all(&output).unwrap();
             frame
@@ -294,14 +311,15 @@ mod gallery {
         g.shot("missing-mods");
     }
 
-    fn capture(size: (u32, u32), mode: ThemeMode) {
+    fn capture(look: Look) {
+        let mode = look.mode;
         let _turn = GRAPHICS.lock().unwrap_or_else(PoisonError::into_inner);
         let base = Scratch::new();
 
         // First run, with the update question on top.
         let mut app = manager(&base);
         app.set_update_backend(Arc::new(Unasked));
-        let mut g = Gallery::new(app, size, mode);
+        let mut g = Gallery::new(app, look);
         g.shot("first-run");
         g.click("No thanks");
         g.shot("welcome");
@@ -389,8 +407,7 @@ mod gallery {
         std::fs::write(game.join("Fable.exe"), b"MZ").unwrap();
         let mut g = Gallery::new(
             ModsApp::new(Some(game.clone()), vec![], Box::new(NoShell)),
-            size,
-            mode,
+            look,
         );
         g.h.state_mut().set_fableext_backend(Arc::new(OneRelease));
         g.shot("checklist-install");
@@ -402,6 +419,8 @@ mod gallery {
         g.click("Refresh");
         g.shot("checklist-other-mod");
         g.click("Install FableExt…");
+        g.h.get_by_label("Check GitHub for FableExt").scroll_to_me();
+        g.h.run();
         g.h.get_by_label("Check GitHub for FableExt").click();
         for _ in 0..500 {
             g.h.step();
@@ -465,6 +484,10 @@ mod gallery {
         g.shot("saves-restore");
         g.escape();
 
+        if look.size.1 as f32 / look.zoom < 300.0 {
+            // Too little is left of the list here to open the menu of a row.
+            return;
+        }
         // A linked mod folder cannot be recycled, which gives a long warning.
         let source = base.0.join("source/linked_mod");
         std::fs::create_dir_all(&source).unwrap();
@@ -495,27 +518,121 @@ mod gallery {
         capture_links(&mut g, &base.0, &game, mode);
     }
 
-    #[test]
-    #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
-    fn capture_sample_gallery_dark_wide() {
-        capture((1024, 680), ThemeMode::Dark);
+    /// Somebody with 200 mods whose game crashes, then a friend's modpack, then the keyboard.
+    fn capture_large_library(look: Look) {
+        let _turn = GRAPHICS.lock().unwrap_or_else(PoisonError::into_inner);
+        let base = Scratch::new();
+        let game = base.0.join("Fable");
+        let mods = game.join("FableExtMods");
+        std::fs::create_dir_all(mods.join("_bin")).unwrap();
+        std::fs::write(mods.join("_bin/fablex_core.dll"), b"MZ core").unwrap();
+        std::fs::write(game.join("version.dll"), b"MZ FABLEX_PROXY_BOOT").unwrap();
+        std::fs::write(game.join("Fable.exe"), b"MZ").unwrap();
+        for i in 0..200 {
+            let dir = mods.join(format!("mod_{i:03}"));
+            std::fs::create_dir_all(dir.join("assets")).unwrap();
+            std::fs::write(
+                dir.join("manifest.json"),
+                format!(r#"{{"schema_version":1,"mod_id":"mod_{i:03}","name":"Albion Tweak {i:03}","version":"1.{i}.0"}}"#),
+            )
+            .unwrap();
+            std::fs::write(dir.join(format!("assets/tree_{}.dds", i % 150)), b"tree").unwrap();
+        }
+        let logs = mods.join("_runtime/logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        std::fs::write(
+            logs.join("fablex.jsonl"),
+            concat!(
+                r#"{"timestamp":"2027-02-20T19:00:01Z","level":"info","message":"200 mods loaded"}"#, "\n",
+                r#"{"timestamp":"2027-02-20T19:04:11Z","level":"warn","mod_id":"mod_017","message":"timer took 40 ms"}"#, "\n",
+                r#"{"timestamp":"2027-02-20T19:04:12Z","level":"error","mod_id":"mod_042","code":"FX-E401","message":"script stopped: attempt to index a nil value (field 'hero')"}"#, "\n",
+            ),
+        )
+        .unwrap();
+        let app = ModsApp::new(Some(game.clone()), vec![], Box::new(NoShell));
+        let mut g = Gallery::new(app, look);
+        g.shot("many-mods");
+        g.click("Home");
+        g.shot("many-home");
+        g.click("Fix a problem");
+        g.shot("many-fix");
+        g.click("Game logs");
+        g.shot("many-logs");
+        g.click("Fix a problem");
+        g.click("File conflicts");
+        g.shot("many-conflicts");
+        g.click("Fix a problem");
+        g.click("Find a crashing mod");
+        g.click("Start");
+        g.shot("many-crash-finder");
+        g.click("Mods");
+        g.shot("many-crash-finder-mods");
+
+        // Tab alone, from the Mods page.
+        for n in [1, 8, 20] {
+            for _ in 0..n {
+                g.h.key_press(egui::Key::Tab);
+                g.h.run();
+            }
+            g.shot(&format!("keyboard-tab-{n}"));
+        }
+
+        // A modpack from a friend, dropped into a library without any of its mods.
+        let pack = fablex_install::export_portable_modpack_zip(&mods, "Friends pack", true, true).unwrap();
+        let friend = base.0.join("friend/Fable");
+        std::fs::create_dir_all(friend.join("FableExtMods/_bin")).unwrap();
+        std::fs::write(friend.join("FableExtMods/_bin/fablex_core.dll"), b"MZ core").unwrap();
+        std::fs::write(friend.join("version.dll"), b"MZ FABLEX_PROXY_BOOT").unwrap();
+        std::fs::write(friend.join("Fable.exe"), b"MZ").unwrap();
+        for with_mods in [true, false] {
+            let pack = if with_mods {
+                pack.clone()
+            } else {
+                fablex_install::export_portable_modpack_zip(&mods, "List only", false, true).unwrap()
+            };
+            let app = ModsApp::new(Some(friend.clone()), vec![], Box::new(NoShell));
+            let mut g = Gallery::new(app, look);
+            g.h.state_mut().queue_install_path(pack);
+            g.h.run();
+            g.shot(if with_mods { "modpack-with-mods" } else { "modpack-list-only" });
+        }
     }
 
-    #[test]
-    #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
-    fn capture_sample_gallery_light_wide() {
-        capture((1024, 680), ThemeMode::Light);
+    /// One test per theme for each window size and zoom.
+    macro_rules! gallery {
+        ($($name:ident: $size:expr, $zoom:expr;)*) => {$(
+            mod $name {
+                use super::*;
+
+                #[test]
+                #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
+                fn capture_sample_gallery_dark() {
+                    capture(Look { size: $size, zoom: $zoom, mode: ThemeMode::Dark });
+                }
+
+                #[test]
+                #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
+                fn capture_sample_gallery_light() {
+                    capture(Look { size: $size, zoom: $zoom, mode: ThemeMode::Light });
+                }
+
+                #[test]
+                #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
+                fn capture_large_library_dark() {
+                    capture_large_library(Look { size: $size, zoom: $zoom, mode: ThemeMode::Dark });
+                }
+            }
+        )*};
     }
 
-    #[test]
-    #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
-    fn capture_sample_gallery_dark_small() {
-        capture((640, 400), ThemeMode::Dark);
-    }
-
-    #[test]
-    #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
-    fn capture_sample_gallery_light_small() {
-        capture((640, 400), ThemeMode::Light);
+    gallery! {
+        small: (640, 400), 1.0;
+        normal: (1024, 680), 1.0;
+        wide: (1280, 800), 1.0;
+        full_hd: (1920, 1080), 1.0;
+        small_150: (640, 400), 1.5;
+        normal_150: (1024, 680), 1.5;
+        wide_150: (1280, 800), 1.5;
+        full_hd_150: (1920, 1080), 1.5;
     }
 }

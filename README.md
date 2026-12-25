@@ -87,10 +87,10 @@ cargo build --release --locked
 
 The tests use temporary folders to check sample creation, edits, damaged libraries and preference isolation. The standalone executable is `target\release\fable-mod-manager.exe`. The build creates the Explorer icon and version details from source. The GUI uses DirectX 12.
 
-The Windows tests drive the sample library through the real UI without opening a window. To render every page as a developer preview, in both test sizes and both themes, run the following with a graphics adapter available. The PNGs go to `target/preview/`.
+The Windows tests drive the sample library through the real UI without opening a window. To render every page as a developer preview, in four window sizes, both themes and two text sizes, run the following with a graphics adapter available. The PNGs go to `target/preview/`. Add a size to the filter, such as `normal::capture`, to render one set. Debug builds never put anything from the temporary folder into the Recycle Bin, so the tests leave yours alone.
 
 ```powershell
-cargo test --locked --features preview capture_sample_gallery -- --ignored
+cargo test --locked --features preview capture_ -- --ignored
 ```
 
 ## Package a portable build
