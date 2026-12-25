@@ -345,6 +345,9 @@ impl ModsApp {
             .per_mod_bytes
             .get(&entry.mod_id)
             .copied();
+        let known = self.mod_names();
+        let all_names =
+            |ids: &[String]| ids.iter().map(|id| known.of(id)).collect::<Vec<_>>().join(", ");
         let installed_ids: std::collections::BTreeSet<String> = self
             .report
             .as_ref()
@@ -460,7 +463,7 @@ impl ModsApp {
                                 p.gold,
                                 RichText::new(format!(
                                     "Wrong order: this loads before {}, which it needs",
-                                    late_deps.join(", ")
+                                    all_names(&late_deps)
                                 ))
                                 .strong(),
                             );
@@ -481,8 +484,8 @@ impl ModsApp {
                         });
                 }
 
-                // Dependency relationships card (Requires / Required by with clickable jump chips)
-                if !requires_list.is_empty() || !required_by_list.is_empty() {
+                // What this mod needs, what is wrong with that, and which mods need it.
+                if !requires_list.is_empty() || !required_by_list.is_empty() || !deps.is_satisfied() {
                     ui.add_space(8.0);
                     theme::card_frame(p, false, 11)
                         .inner_margin(Margin::same(12))
@@ -494,32 +497,44 @@ impl ModsApp {
                                     .strong()
                                     .color(p.text_secondary),
                             );
-                            if !requires_list.is_empty() {
+                            let here: Vec<&String> =
+                                requires_list.iter().filter(|id| installed_ids.contains(*id)).collect();
+                            if !here.is_empty() {
                                 ui.add_space(4.0);
                                 ui.horizontal_wrapped(|ui| {
                                     ui.label(
                                         RichText::new("Needs:").size(12.0).color(p.text_muted),
                                     );
-                                    for dep_id in &requires_list {
-                                        let installed = installed_ids.contains(dep_id);
-                                        if installed {
-                                            if ui
-                                                .button(dep_id)
-                                                .on_hover_text("Show this mod")
-                                                .clicked()
-                                            {
-                                                jump_to_mod = Some(dep_id.clone());
-                                            }
-                                        } else {
-                                            theme::badge_pill(
-                                                ui,
-                                                &format!("{dep_id} (missing)"),
-                                                p.coral,
-                                                p.coral_soft,
-                                            );
+                                    for dep_id in here {
+                                        if ui
+                                            .button(known.of(dep_id))
+                                            .on_hover_text("Show this mod")
+                                            .clicked()
+                                        {
+                                            jump_to_mod = Some(dep_id.clone());
                                         }
                                     }
                                 });
+                            }
+                            if !deps.disabled_deps.is_empty() {
+                                ui.add_space(4.0);
+                                ui.colored_label(
+                                    p.gold,
+                                    format!("Switched off: {}", all_names(&deps.disabled_deps)),
+                                );
+                                let label = format!(
+                                    "Switch on needed mods ({})",
+                                    deps.disabled_deps.len()
+                                );
+                                enable_deps_clicked |=
+                                    theme::primary_button(ui, p, None, &label, true, "").clicked();
+                            }
+                            if !deps.missing_deps.is_empty() {
+                                ui.add_space(4.0);
+                                ui.colored_label(
+                                    p.coral,
+                                    format!("Not installed: {}", all_names(&deps.missing_deps)),
+                                );
                             }
                             if !required_by_list.is_empty() {
                                 ui.add_space(4.0);
@@ -531,7 +546,7 @@ impl ModsApp {
                                     );
                                     for child_id in &required_by_list {
                                         if ui
-                                            .button(child_id)
+                                            .button(known.of(child_id))
                                             .on_hover_text("Show this mod")
                                             .clicked()
                                         {
@@ -689,54 +704,6 @@ impl ModsApp {
                                 {
                                     category_change = Some(Some(sep.id.clone()));
                                 }
-                            }
-                        });
-                }
-
-                // Dependencies card with one-click resolution
-                if !deps.is_satisfied() {
-                    ui.add_space(8.0);
-                    egui::Frame::new()
-                        .fill(p.bg_card)
-                        .stroke(Stroke::new(1.0, p.gold.linear_multiply(0.5)))
-                        .corner_radius(CornerRadius::same(8))
-                        .inner_margin(Margin::same(10))
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.label(
-                                RichText::new("Needed mods")
-                                    .strong()
-                                    .color(p.text_primary),
-                            );
-                            ui.add_space(4.0);
-                            if !deps.disabled_deps.is_empty() {
-                                ui.colored_label(
-                                    p.gold,
-                                    format!("Switched off: {}", deps.disabled_deps.join(", ")),
-                                );
-                                ui.add_space(4.0);
-                                if ui
-                                    .add(
-                                        egui::Button::new(
-                                            RichText::new(format!(
-                                                "Switch on needed mods ({})",
-                                                deps.disabled_deps.len()
-                                            ))
-                                            .strong()
-                                            .color(p.on_accent),
-                                        )
-                                        .fill(p.accent),
-                                    )
-                                    .clicked()
-                                {
-                                    enable_deps_clicked = true;
-                                }
-                            }
-                            if !deps.missing_deps.is_empty() {
-                                ui.colored_label(
-                                    p.coral,
-                                    format!("Not installed: {}", deps.missing_deps.join(", ")),
-                                );
                             }
                         });
                 }

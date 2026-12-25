@@ -172,6 +172,10 @@ fn a_row_names_a_needed_mod_that_is_not_installed() {
         w.click(w.rect("Needs quest-library").center(), LEFT);
         assert_eq!(w.selected(), "bravo", "{density:?}");
         assert!(w.h.query_by_label_contains("Not installed: quest-library").is_some());
+        w.h.state_mut().inspector_tab = InspectorTab::Overview;
+        w.h.run();
+        assert_eq!(w.h.query_all_by_label("Needed mods").count(), 1);
+        assert!(w.h.query_by_label("Needs:").is_some());
         // Nothing is wrong with a mod that is off.
         w.click(w.rect("bravo (bravo)").center(), LEFT);
         assert!(w.app().ordered_mod_entries()[1].player_off);
