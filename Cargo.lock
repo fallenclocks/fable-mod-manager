@@ -1312,7 +1312,7 @@ dependencies = [
 
 [[package]]
 name = "fable-mod-manager"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "eframe",
  "egui",
@@ -1417,7 +1417,7 @@ dependencies = [
 
 [[package]]
 name = "fablex-install"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "crc32fast",
  "fablex-addrlib",
@@ -1439,7 +1439,7 @@ dependencies = [
 
 [[package]]
 name = "fablex-mods-app"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "eframe",
  "egui",
