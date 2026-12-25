@@ -442,6 +442,7 @@ fn vanilla_onboarding_bootstrap_and_play_modded_vanilla_flow() {
     harness.get_by_label("Play without mods").click();
     harness.run();
     assert!(is_vanilla_bypassed(&game_dir));
+    click(&mut harness, "Dismiss");
     harness.get_by_label_contains("Mods are off because the game was last started without them");
 
     // Turn mods back on and play with them.
@@ -1054,6 +1055,7 @@ fn clean_vanilla_restore_nuclear_unmount_and_one_click_remount() {
     // Return to Mods -> the attention line offers to turn mods back on.
     harness.get_by_label("Mods").click();
     harness.run();
+    click(&mut harness, "Dismiss");
     harness.get_by_label_contains("All mods are turned off");
     click(&mut harness, "Turn mods back on");
 
@@ -1684,15 +1686,15 @@ fn github_auto_updater_checks_downloads_verifies_swaps_and_relaunches() {
         .with_context_setup(install_windows_fonts)
         .build_ui_state(|ui, app| app.render(ui), app);
 
-    // Startup background check completes and surfaces the header "Update v0.2.0" pill!
+    // Startup background check completes and surfaces the update in the status bar!
     for _ in 0..40 {
         harness.step();
-        if harness.query_by_label("Update v0.2.0").is_some() {
+        if harness.query_by_label("See the update").is_some() {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    harness.get_by_label("Update v0.2.0").click();
+    harness.get_by_label("See the update").click();
     harness.run();
 
     // Verify GitHub repo badge + release title + install button
@@ -2857,9 +2859,10 @@ fn copy_stranded_by_a_crash_is_explained_and_can_be_put_back_or_left() {
     put_fableext(&game_dir);
     let mut harness = make_harness(game_dir.clone(), MockPlatform::default());
     harness.run();
-    // Home has it in the attention line, which leads to the whole notice.
-    click(&mut harness, "Show on Mods");
-    harness.get_by_label("An install didn't finish, so Alpha Mod is not installed right now.");
+    click(&mut harness, "Mods");
+    // The status bar says it on every page, and leads to the whole notice.
+    click(&mut harness, "Get it back…");
+    assert_eq!(harness.query_all_by_label_contains("so Alpha Mod is not installed right now.").count(), 2);
     let place = kept.join("mod_alpha").display().to_string();
     harness.get_by_label_contains(&place);
     harness.get_by_label("Put Alpha Mod back").click();
@@ -2868,7 +2871,7 @@ fn copy_stranded_by_a_crash_is_explained_and_can_be_put_back_or_left() {
     harness.get_by_label("Alpha Mod (mod_alpha)");
     assert!(harness.query_by_label_contains("so Alpha Mod is not").is_none());
 
-    harness.get_by_label_contains("so Beta Mod is not");
+    assert!(harness.query_all_by_label_contains("so Beta Mod is not").next().is_some());
     harness.get_by_label("Leave it there").click();
     harness.run();
     assert!(harness.query_by_label_contains("so Beta Mod is not").is_none());
@@ -2955,15 +2958,18 @@ fn importing_a_code_with_a_name_in_use_keeps_both_loadouts_and_says_the_new_name
     );
     harness.get_by_label("Preview: Friend's setup (2)");
 
-    // The long message wraps in a small window: it is all on screen, next to its button.
+    // The long message is cut in a small window, and all of it is one click away.
     let size = egui::Vec2::new(640.0, 400.0);
     harness.set_size(size);
     harness.run();
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
-    let message = harness
-        .get_by_label_contains("this one was saved as 'Friend's setup (2)'")
-        .rect();
     let dismiss = harness.get_by_label("Dismiss").rect();
+    click(&mut harness, "Read all");
+    let message = harness
+        .query_all_by_label_contains("this one was saved as 'Friend's setup (2)'")
+        .last()
+        .unwrap()
+        .rect();
     assert!(screen.contains_rect(message), "{message:?}");
     assert!(!message.intersects(dismiss), "{message:?} {dismiss:?}");
     assert!(message.height() > 20.0, "wrapped: {message:?}");

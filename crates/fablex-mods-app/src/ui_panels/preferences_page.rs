@@ -16,7 +16,6 @@ impl ModsApp {
 
         let game_dir = self.game_dir.clone();
         let mods_dir = self.mods_dir.clone();
-        let bypassed = self.game_files.bypassed;
         let game_running = self.is_game_running();
 
         let mut set_theme: Option<ThemeMode> = None;
@@ -24,7 +23,6 @@ impl ModsApp {
         let mut set_density: Option<ViewDensity> = None;
         let mut set_scale: Option<UiScale> = None;
         let mut open_shortcuts = false;
-        let mut restore_proxy = false;
         let mut clean_staging = false;
         let mut backup_zip = false;
         let mut open_mods_dir = false;
@@ -438,8 +436,7 @@ impl ModsApp {
 
                 let render_launch_card = |ui: &mut Ui,
                                           launch_use_steam: &mut bool,
-                                          launch_extra_args: &mut String,
-                                          restore_proxy: &mut bool| {
+                                          launch_extra_args: &mut String| {
                     theme::card_frame(p, false, 12)
                         .inner_margin(Margin::same(14))
                         .show(ui, |ui| {
@@ -468,18 +465,6 @@ impl ModsApp {
                                     .labelled_by(lbl.id);
                                 });
                             });
-                            if bypassed {
-                                ui.add_space(6.0);
-                                ui.horizontal_wrapped(|ui| {
-                                    ui.colored_label(
-                                        p.gold,
-                                        "Mods are off because the game was last started without them.",
-                                    );
-                                    if ui.button("Turn mods back on").clicked() {
-                                        *restore_proxy = true;
-                                    }
-                                });
-                            }
                         });
                 };
 
@@ -496,7 +481,6 @@ impl ModsApp {
                             &mut cols[1],
                             &mut self.launch_use_steam,
                             &mut self.launch_extra_args,
-                            &mut restore_proxy,
                         );
                     });
                 } else {
@@ -512,7 +496,6 @@ impl ModsApp {
                         ui,
                         &mut self.launch_use_steam,
                         &mut self.launch_extra_args,
-                        &mut restore_proxy,
                     );
                 }
 
@@ -617,9 +600,6 @@ impl ModsApp {
         }
         if open_shortcuts {
             self.shortcuts_overlay_open = true;
-        }
-        if restore_proxy {
-            self.turn_mods_back_on();
         }
         if clean_staging {
             if let Some(ref dir) = mods_dir {

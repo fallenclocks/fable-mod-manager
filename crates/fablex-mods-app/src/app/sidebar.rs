@@ -72,7 +72,7 @@ impl ModsApp {
         theme::fill_area(ui, "sidebar_area", area, |ui| {
                 ui.spacing_mut().item_spacing.y = if expanded { 4.0 } else { 3.0 };
                 let count = Section::ALL.len() + utilities.len();
-                // Several messages leave a small window little room: the icons shrink a bit first.
+                // A small window leaves little room: the icons shrink a bit first.
                 let fitting = (ui.available_height() / count as f32 - 4.0).floor();
                 let size = fitting.clamp(23.0, 28.0);
                 let nav_size = if fitting >= 32.0 { 32.0 } else { size };
@@ -83,12 +83,15 @@ impl ModsApp {
                             Section::Mods => mods_badge.as_deref(),
                             _ => None,
                         };
-                        if theme::sidebar_nav_button(
+                        let finder = section == Section::Fix && self.bisect_session.is_some();
+                        let button = theme::sidebar_nav_button(
                             ui,
                             &p,
                             section.icon(),
                             section.label(),
-                            if enabled {
+                            if finder {
+                                "The crash finder is running. Some mods may be off for now."
+                            } else if enabled {
                                 section.tooltip()
                             } else {
                                 "Finish the setup steps on Home first"
@@ -98,9 +101,20 @@ impl ModsApp {
                             badge,
                             enabled,
                             nav_size,
-                        )
-                        .clicked()
-                        {
+                        );
+                        if finder {
+                            // Also there while the status bar says something else.
+                            let at = if expanded {
+                                button.rect.right_center() - vec2(14.0, 0.0)
+                            } else {
+                                button.rect.right_top() + vec2(-6.0, 6.0)
+                            };
+                            ui.painter().circle(at, 4.5, p.gold, Stroke::new(1.0, p.bg_panel));
+                            ui.ctx().accesskit_node_builder(button.id, |node| {
+                                node.set_description("The crash finder is running");
+                            });
+                        }
+                        if button.clicked() {
                             target = Some(section);
                         }
                     }
@@ -121,7 +135,7 @@ impl ModsApp {
                         }
                     }
                 };
-                // Several messages can leave a small window too low for both groups of icons.
+                // A small window can be too low for both groups of icons.
                 if !expanded && ui.available_height() < (size + 3.0) * count as f32 {
                     ScrollArea::vertical()
                         .id_salt("nav_rail_scroll")

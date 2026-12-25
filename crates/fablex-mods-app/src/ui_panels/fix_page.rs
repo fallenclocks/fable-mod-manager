@@ -1,7 +1,7 @@
 //! Fix a problem: what needs attention now, then every tool that helps to find a cause.
 
 use super::*;
-use crate::app::{AttentionAction, FrameFacts};
+use crate::app::{AttentionAction, AttentionItem, FrameFacts};
 
 /// Where a line on this page leads.
 #[derive(Clone, Copy)]
@@ -14,6 +14,12 @@ enum FixLink {
 type FixEntry<'a> = (&'a str, &'a str, FixLink);
 
 impl ModsApp {
+    /// Whether **Fix a problem** is on screen and has `item` in its list.
+    pub(crate) fn fix_page_lists(&self, item: &AttentionItem) -> bool {
+        self.active_page == ActivePage::FixProblem
+            && self.fix_items.as_ref().is_none_or(|all| all.iter().any(|i| i.text == item.text))
+    }
+
     pub(crate) fn render_fix_page(&mut self, ui: &mut Ui, p: &Palette, frame: &FrameFacts) {
         let ready = self.has_ready_mods_dir();
         let conflicts = self.conflict_report.all_conflicts.len();
@@ -24,6 +30,9 @@ impl ModsApp {
         } else {
             format!("{conflicts} files are changed by more than one mod. Often this is fine.")
         };
+        // The list stays as it was when the page was opened, so the tools below it keep their place.
+        // The status bar tells what is new, and what is over is crossed out.
+        let items = self.fix_items.get_or_insert_with(|| frame.attention.clone()).clone();
         let mut run: Option<AttentionAction> = None;
         let mut open: Option<FixLink> = None;
 
@@ -35,21 +44,33 @@ impl ModsApp {
                     ui,
                     p,
                     "Fix a problem",
-                    if frame.attention.is_empty() {
+                    if items.is_empty() {
                         "Nothing needs your attention right now."
                     } else {
                         "Start with what needs your attention."
                     },
                     None,
                 );
-                for item in &frame.attention {
+                for item in &items {
+                    let over = !frame.attention.iter().any(|i| i.text == item.text);
                     egui::Frame::new()
                         .fill(p.gold_soft)
                         .corner_radius(CornerRadius::same(8))
                         .inner_margin(Margin::symmetric(12, 8))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
-                            ui.label(RichText::new(&item.text).color(p.gold));
+                            if over {
+                                let text = RichText::new(&item.text).strikethrough();
+                                let label = ui.label(text.color(p.text_secondary));
+                                label.widget_info(|| {
+                                    let text = format!("Solved: {}", item.text);
+                                    egui::WidgetInfo::labeled(egui::Role::Label, true, text)
+                                });
+                                label.on_hover_text("Solved");
+                                ui.disable();
+                            } else {
+                                ui.label(RichText::new(&item.text).color(p.gold));
+                            }
                             if !item.actions.is_empty() {
                                 ui.horizontal_wrapped(|ui| {
                                     for (label, action) in &item.actions {
@@ -126,6 +147,7 @@ impl ModsApp {
             });
 
         if let Some(action) = run {
+            self.fix_items = None;
             self.run_attention_action(action);
         }
         match open {

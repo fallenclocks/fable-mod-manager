@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use egui::{Color32, Margin, RichText, ScrollArea, Stroke, Ui};
+use egui::{Color32, Margin, RichText, ScrollArea, Ui};
 use fablex_install::save_backups::{
     check_save_folder, create_save_snapshot, list_save_snapshots, load_save_folder,
     restore_save_snapshot, store_save_folder, RestoreOutcome, RestoreRequest, SaveSnapshotInfo,
@@ -68,9 +68,16 @@ pub(crate) struct SaveBackupsState {
     checked: Option<(PathBuf, bool)>,
     /// How interrupted restores ended (`true` for a problem), until the player closes the notice.
     recovered: Vec<(bool, String)>,
+    /// The dialog with all of them is on screen.
+    pub(crate) recovered_open: bool,
 }
 
 impl SaveBackupsState {
+    #[cfg(test)]
+    pub(crate) fn set_recovered_for_test(&mut self, recovered: Vec<(bool, String)>) {
+        self.recovered = recovered;
+    }
+
     pub(crate) const fn dialog_open(&self) -> bool {
         self.dialog.is_some()
     }
@@ -82,6 +89,12 @@ impl SaveBackupsState {
     /// `true` while a restore is replacing files, when the game must not be started.
     pub(crate) fn is_restoring(&self) -> bool {
         self.job.as_ref().is_some_and(|job| job.restoring)
+    }
+
+    /// The most important line about interrupted restores (`true` for a problem).
+    pub(crate) fn recovered_summary(&self) -> Option<(bool, String)> {
+        let problem = self.recovered.iter().find(|(is_error, _)| *is_error);
+        problem.or(self.recovered.first()).cloned()
     }
 
     /// Looks for an interrupted restore again on the next frame.
@@ -436,37 +449,36 @@ impl ModsApp {
             .collect();
     }
 
-    /// Says on every page how an interrupted restore ended, until the player has read it.
-    pub(crate) fn render_recovered_saves(&mut self, ui: &mut Ui, p: &Palette) {
+    /// How interrupted restores ended. The status bar opens it.
+    pub(crate) fn render_recovered_saves(&mut self, ctx: &egui::Context, p: &Palette) {
         let state = &self.tools.save_backups;
-        if state.recovered.is_empty() {
+        if !state.recovered_open {
             return;
         }
         let failed = state.recovered.iter().any(|(is_error, _)| *is_error);
-        let (mut close, mut open, mut retry) = (false, false, false);
-        egui::Panel::top("recovered_saves")
-            .frame(
-                egui::Frame::new()
-                    .fill(p.bg_card)
-                    .stroke(Stroke::new(1.0, p.border_subtle))
-                    .inner_margin(Margin::symmetric(14, 8)),
-            )
-            .show(ui, |ui| {
-                ui.label(RichText::new("Your saves").strong().color(p.text_primary));
+        let (mut close, mut open, mut retry) = (state.recovered.is_empty(), false, false);
+        theme::dialog("Your saves", 460.0).show(ctx, |ui| {
+            theme::dialog_body(ui, |ui| {
                 for (is_error, text) in &state.recovered {
                     let color = if *is_error { p.coral } else { p.text_primary };
                     ui.label(RichText::new(text).color(color));
                 }
+            });
+            theme::dialog_footer(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     retry = failed && ui.button("Try again").clicked();
-                    close = ui.button("OK").clicked();
+                    close |= ui.button("OK").clicked();
                     open = ui.button("Show save backups").clicked();
                 });
             });
+        });
         if retry {
             self.tools.save_backups.check_again();
         } else if close || open {
             self.tools.save_backups.recovered.clear();
+        }
+        if retry || close || open {
+            self.tools.save_backups.recovered_open = false;
         }
         if open {
             self.tools.tab = ToolsTab::SaveGuard;
@@ -763,6 +775,8 @@ mod tests {
             h.step();
             h.get_by_label_contains("were put back");
         }
+        h.get_by_label("Details…").click();
+        h.run_steps(3);
         h.get_by_label("OK").click();
         h.run_steps(3);
         assert!(h.query_by_label_contains("were put back").is_none());

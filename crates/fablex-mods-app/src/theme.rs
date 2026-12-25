@@ -710,7 +710,7 @@ pub(crate) fn paint_storage_bar(
     });
 }
 
-/// Short message shown in the bar at the bottom of the window.
+/// Short message shown in the status bar.
 #[derive(Debug, Clone)]
 pub(crate) struct ToastItem {
     pub(crate) id: u64,
@@ -720,10 +720,9 @@ pub(crate) struct ToastItem {
     pub(crate) shown_at: std::time::Instant,
 }
 
-/// User interaction returned from [`paint_toast_stack`].
+/// What was clicked next to a message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ToastAction {
-    None,
     Dismiss(u64),
     Undo(u64),
 }
@@ -828,79 +827,6 @@ pub(crate) fn dialog_footer(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
 
 fn footer_height_id(ui: &Ui) -> egui::Id {
     ui.layer_id().id.with("dialog_footer_height")
-}
-
-/// Shows the latest message in its own bar at the bottom, so it never covers a control.
-/// Its buttons are off while a dialog is open (`enabled` is `false`).
-pub(crate) fn paint_toast_bar(
-    ui: &mut Ui,
-    p: &Palette,
-    toasts: &[ToastItem],
-    enabled: bool,
-) -> ToastAction {
-    let Some(toast) = toasts.last() else {
-        return ToastAction::None;
-    };
-    let mut action = ToastAction::None;
-    let (word, color) = if toast.is_error {
-        ("Problem", p.coral)
-    } else {
-        ("Done", p.accent_highlight)
-    };
-    egui::Panel::bottom("toast_bar")
-        .frame(
-            egui::Frame::new()
-                .fill(p.bg_modal)
-                .stroke(Stroke::new(1.0, p.border_strong))
-                .inner_margin(Margin::symmetric(14, 7)),
-        )
-        .show(ui, |ui| {
-            if !enabled {
-                ui.disable();
-            }
-            ui.horizontal(|ui| {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Dismiss").clicked() {
-                        action = ToastAction::Dismiss(toast.id);
-                    }
-                    if toast.can_undo && ui.button("Undo").clicked() {
-                        action = ToastAction::Undo(toast.id);
-                    }
-                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        ui.label(egui::RichText::new(word).size(13.0).strong().color(color));
-                        let text = egui::RichText::new(&toast.message)
-                            .size(13.0)
-                            .color(p.text_primary);
-                        let lines = ui
-                            .painter()
-                            .layout(
-                                toast.message.clone(),
-                                FontId::new(13.0, FontFamily::Proportional),
-                                p.text_primary,
-                                ui.available_width(),
-                            )
-                            .rows
-                            .len();
-                        // A very long message scrolls, so the bar never takes over a small window.
-                        let most = match ui.ctx().content_rect().height() {
-                            h if h < 300.0 => 2,
-                            h if h < 460.0 => 3,
-                            _ => 4,
-                        };
-                        if lines > most {
-                            egui::ScrollArea::vertical()
-                                .id_salt(("toast_text", toast.id))
-                                .max_height(most as f32 * 18.0)
-                                .min_scrolled_height(most as f32 * 18.0)
-                                .show(ui, |ui| ui.add(egui::Label::new(text).wrap()));
-                        } else {
-                            ui.add(egui::Label::new(text).wrap());
-                        }
-                    });
-                });
-            });
-        });
-    action
 }
 
 /// Curated Albion category header accent color presets.

@@ -13,9 +13,9 @@ use super::*;
 const LEFT: PointerButton = PointerButton::Primary;
 const RIGHT: PointerButton = PointerButton::Secondary;
 
-struct Window {
-    h: Harness<'static, ModsApp>,
-    _game: TempDir,
+pub(super) struct Window {
+    pub(super) h: Harness<'static, ModsApp>,
+    pub(super) _game: TempDir,
 }
 
 fn window(ids: &[&str], density: ViewDensity, size: [f32; 2]) -> Window {
@@ -24,7 +24,7 @@ fn window(ids: &[&str], density: ViewDensity, size: [f32; 2]) -> Window {
     window_on(game, density, size)
 }
 
-fn window_on(game: TempDir, density: ViewDensity, size: [f32; 2]) -> Window {
+pub(super) fn window_on(game: TempDir, density: ViewDensity, size: [f32; 2]) -> Window {
     let mut app = open_app(game.path());
     app.set_auto_refresh(false);
     app.view_density = density;
@@ -38,12 +38,12 @@ fn window_on(game: TempDir, density: ViewDensity, size: [f32; 2]) -> Window {
 }
 
 impl Window {
-    fn move_to(&mut self, at: Pos2) {
+    pub(super) fn move_to(&mut self, at: Pos2) {
         self.h.event(Event::PointerMoved(at));
         self.h.run();
     }
 
-    fn button(&mut self, at: Pos2, button: PointerButton, pressed: bool) {
+    pub(super) fn button(&mut self, at: Pos2, button: PointerButton, pressed: bool) {
         self.h.event(Event::PointerButton {
             pos: at,
             button,
@@ -53,7 +53,7 @@ impl Window {
         self.h.run();
     }
 
-    fn click(&mut self, at: Pos2, button: PointerButton) {
+    pub(super) fn click(&mut self, at: Pos2, button: PointerButton) {
         self.move_to(at);
         self.button(at, button, true);
         self.button(at, button, false);
@@ -80,12 +80,12 @@ impl Window {
         self.h.run();
     }
 
-    fn rect(&self, label: &str) -> Rect {
+    pub(super) fn rect(&self, label: &str) -> Rect {
         self.h.get_by_label(label).rect()
     }
 
     /// The card of a mod, worked out from its switch at the left and the list's right edge.
-    fn card(&self, id: &str) -> Rect {
+    pub(super) fn card(&self, id: &str) -> Rect {
         let switch = self.rect(&format!("{id} ({id})"));
         let last = match self.app().view_density {
             ViewDensity::Compact => self.rect(&format!("More for {id}")),
@@ -99,11 +99,11 @@ impl Window {
         Rect::from_min_max(pos2(left, switch.top()), pos2(last.right(), bottom))
     }
 
-    fn app(&self) -> &ModsApp {
+    pub(super) fn app(&self) -> &ModsApp {
         self.h.state()
     }
 
-    fn selected(&self) -> &str {
+    pub(super) fn selected(&self) -> &str {
         self.app().selected_mod_id.as_deref().unwrap_or("none")
     }
 
@@ -346,7 +346,7 @@ fn setting(w: &Window) -> i64 {
     }
 }
 
-fn put_fableext(game: &Path) {
+pub(super) fn put_fableext(game: &Path) {
     let bin = game.join("FableExtMods/_bin");
     fs::create_dir_all(&bin).unwrap();
     fs::write(bin.join("fablex_core.dll"), b"MZ core").unwrap();
@@ -997,7 +997,7 @@ fn the_crash_finder_keeps_its_answers_in_view_with_many_mods() {
     }
     w.h.state_mut().active_page = ActivePage::Mods;
     w.h.run();
-    assert!(w.h.query_by_label_contains("The crash finder is running. ").is_some());
+    assert!(w.h.query_by_label_contains("The crash finder is waiting for your answer. ").is_some());
     w.click(w.rect("Open crash finder").center(), LEFT);
     w.click(w.rect("Stop and restore my mods").center(), LEFT);
     let mods = w.app().report.as_ref().unwrap();
@@ -1028,19 +1028,19 @@ fn the_setup_check_offers_the_fix_and_copies_the_whole_report() {
 }
 
 impl Window {
-    fn press(&mut self, key: egui::Key) {
+    pub(super) fn press(&mut self, key: egui::Key) {
         self.h.key_press(key);
         self.h.run();
     }
 
     /// The control with the keyboard focus.
-    fn focused(&self) -> egui::Response {
+    pub(super) fn focused(&self) -> egui::Response {
         let id = self.h.ctx.memory(|m| m.focused()).expect("something has the focus");
         self.h.ctx.read_response(id).expect("the focus is on something that is drawn")
     }
 }
 
-fn many(game: &TempDir, n: usize) -> Vec<String> {
+pub(super) fn many(game: &TempDir, n: usize) -> Vec<String> {
     let ids: Vec<String> = (0..n).map(|i| format!("mod_{i:02}")).collect();
     make_library(game.path(), &ids.iter().map(String::as_str).collect::<Vec<_>>());
     for dir in ["_config", "_loadouts", "_runtime", "_cosave_vault"] {
@@ -1067,7 +1067,10 @@ fn tab_goes_from_the_top_bar_to_the_list_the_details_and_the_sidebar() {
                 continue; // The edge of the details, which the arrow keys can move.
             }
             let at = focused.center();
-            let area = if at.y < 100.0 && at.x > 164.0 {
+            let bar = w.h.ctx.content_rect().bottom() - status_bar::STATUS_BAR_HEIGHT;
+            let area = if at.y > bar {
+                "page"
+            } else if at.y < 60.0 && at.x > 164.0 {
                 "top"
             } else if at.x < 164.0 {
                 "sidebar"

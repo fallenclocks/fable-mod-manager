@@ -154,6 +154,12 @@ impl ModsApp {
     pub(super) fn close_top_dialog(&mut self) -> bool {
         if self.is_waiting_for_jobs() {
             // Work on files cannot be stopped half way.
+        } else if self.full_message.is_some() {
+            self.full_message = None;
+        } else if self.kept_copies.open {
+            self.kept_copies.open = false;
+        } else if self.tools.save_backups.recovered_open {
+            self.tools.save_backups.recovered_open = false;
         } else if self.shortcuts_overlay_open {
             self.shortcuts_overlay_open = false;
         } else if self.whats_new.open {

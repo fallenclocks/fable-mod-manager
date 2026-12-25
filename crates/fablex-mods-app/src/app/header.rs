@@ -38,12 +38,8 @@ impl ModsApp {
             )
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    let tight = viewport_w < ROOM_FOR_ALL_BUTTONS;
-                    if !tight || self.updater.available_release.is_none() {
-                        let (logo_rect, _) =
-                            ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
-                        theme::draw_brand_logo(ui, logo_rect);
-                    }
+                    let (logo_rect, _) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
+                    theme::draw_brand_logo(ui, logo_rect);
                     if viewport_w >= 860.0 || self.game_dir.is_none() {
                         ui.label(
                             RichText::new("Fable Mod Manager")
@@ -51,20 +47,6 @@ impl ModsApp {
                                 .strong()
                                 .color(p.text_primary),
                         );
-                    }
-                    if let Some(ref rel) = self.updater.available_release.clone() {
-                        let label = if tight {
-                            "Update".to_owned()
-                        } else {
-                            format!("Update v{}", rel.version)
-                        };
-                        if ui
-                            .button(label)
-                            .on_hover_text("A new version of this app is ready to install")
-                            .clicked()
-                        {
-                            self.navigate_to_page(ActivePage::Updates);
-                        }
                     }
                     if self.in_sample_mode {
                         theme::badge_pill(ui, "Practice library", p.gold, p.gold_soft);
@@ -162,14 +144,15 @@ impl ModsApp {
                             "Fable.exe was not found. You can start through Steam in Launch options."
                         };
                         // One main action per screen: Play leads on Home and Mods once setup is done.
-                        let leads = can_launch_modded
+                        // It keeps its size while the game runs, so nothing beside it moves.
+                        let leads = (can_launch_modded || game_running)
                             && match self.active_page {
                                 ActivePage::Mods => true,
                                 ActivePage::Home => self.setup_complete(),
                                 _ => false,
                             };
                         let play = if leads {
-                            theme::primary_button(ui, &p, Some(Icon::Play), "Play with mods", true, "")
+                            theme::primary_button(ui, &p, Some(Icon::Play), "Play with mods", can_launch_modded, cannot)
                         } else {
                             ui.add_enabled(can_launch_modded, egui::Button::new("Play with mods"))
                                 .on_disabled_hover_text(cannot)

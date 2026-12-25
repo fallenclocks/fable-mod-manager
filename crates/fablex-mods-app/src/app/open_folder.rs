@@ -46,6 +46,19 @@ impl Default for FolderOpening {
 }
 
 impl FolderOpening {
+    /// Reads a folder for as long as nothing else is opened.
+    #[cfg(test)]
+    pub(super) fn never_ends(ctx: &egui::Context, dir: PathBuf) -> Self {
+        let (keep, wait) = mpsc::channel::<()>();
+        std::mem::forget(keep);
+        let job = Job::start("open-folder", ctx, move || {
+            let _ = wait.recv();
+            None
+        });
+        let active = Reading { choice: Choice { dir, unchecked: true }, generation: 0, job: job.unwrap() };
+        Self { active: Some(active), ..Self::default() }
+    }
+
     pub(super) fn dir(&self) -> Option<&Path> {
         let active = self.active.as_ref().map(|a| &a.choice);
         self.queued.as_ref().or(active).map(|c| c.dir.as_path())
@@ -209,22 +222,5 @@ impl ModsApp {
             self.push_toast(true, problem, None);
         }
         self.advance_install_queue();
-    }
-
-    /// Says which folder is being opened, on every page.
-    pub(super) fn render_opening_folder(&self, ui: &mut Ui, p: Palette) {
-        let Some(dir) = self.folder_opening.dir() else {
-            return;
-        };
-        egui::Panel::top("opening_folder")
-            .frame(
-                egui::Frame::new()
-                    .fill(p.bg_card)
-                    .stroke(Stroke::new(1.0, p.border_subtle))
-                    .inner_margin(Margin::symmetric(14, 7)),
-            )
-            .show(ui, |ui| {
-                theme::working(ui, &p, &format!("Opening {}…", compact_path_label(dir)));
-            });
     }
 }

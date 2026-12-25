@@ -53,7 +53,7 @@ use crate::scan::{self, GameFiles, Scanner};
 use crate::setting_drafts::SettingDrafts;
 use crate::source_links_ui::SourceLinksState;
 use crate::theme::{
-    self, AccentColor, Icon, Palette, ThemeMode, ToastAction, ToastItem, UiScale, ViewDensity,
+    self, AccentColor, Icon, Palette, ThemeMode, ToastItem, UiScale, ViewDensity,
 };
 use crate::ui_panels::{ToolsModalState, ToolsTab, UpdaterModalState};
 use crate::update_shield::{self, GameUpdateStatus};
@@ -82,6 +82,8 @@ mod navigation;
 mod open_folder;
 mod refresh;
 #[cfg(test)]
+mod notice_tests;
+#[cfg(test)]
 mod pointer_tests;
 #[cfg(test)]
 pub(crate) mod scan_tests;
@@ -93,6 +95,7 @@ pub(crate) mod slow_job_tests;
 mod library_job_tests;
 mod shell;
 mod sidebar;
+mod status_bar;
 mod welcome;
 mod workspace;
 
@@ -415,6 +418,10 @@ pub struct ModsApp {
     on_scale_changed: Option<ScaleChangedCallback>,
     pub(crate) whats_new: crate::whats_new::WhatsNew,
     on_auto_update_changed: Option<AutoUpdateChangedCallback>,
+    /// A message from the status bar, shown in full.
+    full_message: Option<String>,
+    /// What **Fix a problem** listed when it was opened.
+    pub(crate) fix_items: Option<Vec<AttentionItem>>,
     pub(crate) platform: Box<dyn AppPlatform>,
 }
 
@@ -574,6 +581,8 @@ impl ModsApp {
             on_density_changed: None,
             on_scale_changed: None,
             whats_new: Default::default(),
+            full_message: None,
+            fix_items: None,
             on_auto_update_changed: None,
             platform,
         };
@@ -865,17 +874,9 @@ impl ModsApp {
                     self.updater.checking = false;
                     match result {
                         Ok(UpdateCheckOutcome::UpdateAvailable(rel)) => {
-                            let ver = rel.version;
                             self.updater.available_release = Some(rel);
                             self.updater.up_to_date_checked = false;
                             self.updater.remote_error = None;
-                            self.push_toast(
-                                false,
-                                format!(
-                                    "Version {ver} of this app is available."
-                                ),
-                                None,
-                            );
                         }
                         Ok(UpdateCheckOutcome::UpToDate { latest, .. }) => {
                             self.updater.available_release = None;
@@ -1071,6 +1072,7 @@ impl ModsApp {
 
     pub(crate) fn navigate_to_page(&mut self, page: ActivePage) {
         self.active_page = page;
+        self.fix_items = None;
         if page != ActivePage::Doctor {
             self.drop_setup_check();
         }
@@ -1632,6 +1634,9 @@ impl ModsApp {
             || self.old_copies.dialog_open()
             || self.fableext.open
             || self.source_links.dialog_open()
+            || self.kept_copies.open
+            || self.tools.save_backups.recovered_open
+            || self.full_message.is_some()
     }
 
     pub(crate) fn trigger_launch(&mut self, mode: LaunchMode) {

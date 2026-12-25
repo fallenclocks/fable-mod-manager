@@ -470,6 +470,8 @@ fn copy_put_back_during_a_scan_stays_installed() {
     gate.wait_until_read();
 
     // The held scan has closed its files, so the wait for it only runs into its time limit.
+    click(&mut harness, "Fix a problem");
+    click(&mut harness, "Get it back…");
     click(&mut harness, "Put it back");
     let shown = |harness: &Harness<'static, ModsApp>| {
         let app = harness.state();

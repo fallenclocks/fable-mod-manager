@@ -248,6 +248,9 @@ impl ModsApp {
         self.sync_kept_copies();
         self.sync_old_copies();
         self.recover_saves(&ctx, game_running);
+        if self.active_page != ActivePage::FixProblem {
+            self.fix_items = None;
+        }
         let frame = FrameFacts {
             game_running,
             has_ready_mods,
@@ -258,23 +261,9 @@ impl ModsApp {
         };
 
         self.render_header(ui, p, &frame);
-        self.render_update_question(ui, p);
-        self.render_opening_folder(ui, p);
-        self.render_recovered_saves(ui, &p);
-        self.render_attention_line(ui, p, &frame);
-
-        // The latest message has its own bar, so it never covers a control.
-        let dialog_open = self.any_modal_open();
-        match theme::paint_toast_bar(ui, &p, &self.toasts, !dialog_open) {
-            ToastAction::None => {}
-            ToastAction::Dismiss(id) => self.toasts.retain(|t| t.id != id),
-            ToastAction::Undo(id) => {
-                self.toasts.retain(|t| t.id != id);
-                self.execute_undo();
-            }
-        }
+        self.render_status_bar(ui, p, &frame);
         // egui names a control after the number of things drawn before it. Below the bars it starts
-        // again, so a bar that comes or goes does not take the keyboard focus from a control.
+        // again, so a message that comes or goes does not take the keyboard focus from a control.
         let mut below = ui.new_child(
             egui::UiBuilder::new()
                 .scope_id(egui::Id::unique("below_bars"))
@@ -357,6 +346,9 @@ impl ModsApp {
         self.render_shortcuts_overlay_modal(&ctx, &p);
         self.render_whats_new(&ctx, &p);
         self.render_save_restore_modal(&ctx, &p);
+        self.render_recovered_saves(&ctx, &p);
+        self.render_kept_copies_dialog(&ctx, &p);
+        self.render_full_message(&ctx);
         self.render_old_copies_dialog(&ctx, &p);
         self.render_fableext_dialog(&ctx, &p);
         self.render_share_links_modal(&ctx, &p);
