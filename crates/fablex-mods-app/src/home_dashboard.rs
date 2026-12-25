@@ -71,7 +71,7 @@ impl ModsApp {
                         ui.set_width(ui.available_width());
                         ui.label(
                             RichText::new(if any_favorite {
-                                "Favourite mods"
+                                "Favorite mods"
                             } else {
                                 "Your mods"
                             })

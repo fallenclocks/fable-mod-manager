@@ -1,5 +1,6 @@
 //! The Logs page.
 
+use crate::wording::count;
 use super::*;
 
 impl ModsApp {
@@ -49,8 +50,8 @@ impl ModsApp {
                         ui.colored_label(
                             p.coral,
                             RichText::new(format!(
-                                "{} mod(s) reported problems",
-                                triage.len()
+                                "{} reported problems",
+                                count(triage.len(), "mod", "mods")
                             ))
                             .strong(),
                         );

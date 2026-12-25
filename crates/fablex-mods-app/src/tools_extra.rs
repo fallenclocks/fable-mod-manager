@@ -7,6 +7,7 @@
 //! - Read-only Text/Script File Preview modal (`render_file_preview_modal`)
 //! - `?` Keyboard Shortcuts overlay (`render_shortcuts_overlay_modal`)
 
+use crate::wording::count;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -127,7 +128,8 @@ impl ModsApp {
                             !game_running,
                             egui::Button::new(
                                 RichText::new(format!(
-                                    "Install {actionable_count} new or updated mod(s)"
+                                    "Install {}",
+                                    count(actionable_count, "new or updated mod", "new or updated mods")
                                 ))
                                 .strong()
                                 .color(p.accent_highlight),
@@ -287,7 +289,7 @@ impl ModsApp {
                     );
                     theme::badge_pill(
                         ui,
-                        &format!("{} event(s)", self.history_entries.len()),
+                        &count(self.history_entries.len(), "change", "changes"),
                         p.accent_highlight,
                         p.accent_soft,
                     );
@@ -491,8 +493,8 @@ impl ModsApp {
                             p.accent_highlight,
                             p.accent_soft,
                             format!(
-                                "No changes. {} file(s) are the same as on {}.",
-                                rep.verified_ok, crate::dates::friendly_text(&rep.baseline_timestamp)
+                                "No changes since {1}. Checked {0}.",
+                                count(rep.verified_ok, "file", "files"), crate::dates::friendly_text(&rep.baseline_timestamp)
                             ),
                         )
                     } else {
@@ -573,8 +575,9 @@ impl ModsApp {
                         render_trust_badge(ui, p, audit.trust_level);
                         ui.label(
                             RichText::new(format!(
-                                "{} · {} file(s)",
-                                audit.mod_id, audit.total_files
+                                "{} · {}",
+                                audit.mod_id,
+                                count(audit.total_files, "file", "files")
                             ))
                             .size(12.0)
                             .color(p.text_muted),
@@ -822,20 +825,21 @@ impl ModsApp {
                         RichText::new(if diff.identical {
                             "Binary asset files are byte-for-byte identical."
                         } else {
-                            "Binary asset files differ in content (line diff is available for text/Lua/TOML/JSON files)."
+                            "The files are different. Only text files can be compared line by line."
                         })
                         .color(p.text_secondary),
                     );
                 } else if diff.identical {
                     ui.colored_label(
                         p.accent_highlight,
-                        "Both files are identical line-for-line (safe overlap).",
+                        "Both files are the same.",
                     );
                 } else {
                     ui.label(
                         RichText::new(format!(
-                            "{} line(s) only in the file in use, {} line(s) only in the other file",
-                            diff.added_count, diff.removed_count
+                            "{} only in the file in use, {} only in the other file",
+                            count(diff.added_count, "line", "lines"),
+                            count(diff.removed_count, "line", "lines")
                         ))
                         .size(12.0)
                         .color(p.text_muted),
@@ -921,7 +925,7 @@ impl ModsApp {
                 ui.add_space(6.0);
                 if preview.is_binary {
                     ui.label(
-                        RichText::new("Binary file — preview is available for UTF-8 text, Lua, TOML, and JSON files.")
+                        RichText::new("This is not a text file, so it can't be shown here.")
                             .color(p.text_muted),
                     );
                 } else {

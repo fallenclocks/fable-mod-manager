@@ -218,6 +218,9 @@ impl ModsApp {
             .filter(|e| e.level == LogLevel::Error)
             .count();
         let fableext = self.game_files.can_install.then(|| self.fableext_status());
+        let names_of = |mods: &BTreeMap<String, Vec<String>>| -> Vec<String> {
+            mods.keys().map(|id| self.mod_name(id)).collect()
+        };
         let readiness_checks = evaluate_launch_readiness(&ReadinessInput {
             has_exe,
             bypassed: self.game_files.bypassed,
@@ -228,8 +231,8 @@ impl ModsApp {
             vanilla_unmounted: self.vanilla_unmounted,
             game_update_status: &self.game_update_status,
             id_table_status: &self.id_table_status,
-            disabled_dep_mods: self.mod_disabled_deps.len(),
-            out_of_order_mods: self.out_of_order_mods.len(),
+            disabled_dep_mods: &names_of(&self.mod_disabled_deps),
+            out_of_order_mods: &names_of(&self.out_of_order_mods),
             conflict_count: self.conflict_report.all_conflicts.len(),
             recent_log_errors,
         });

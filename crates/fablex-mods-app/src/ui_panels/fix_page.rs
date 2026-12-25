@@ -19,8 +19,10 @@ impl ModsApp {
         let conflicts = self.conflict_report.all_conflicts.len();
         let conflicts_text = if conflicts == 0 {
             "No two active mods change the same file.".to_owned()
+        } else if conflicts == 1 {
+            "1 file is changed by more than one mod. Often this is fine.".to_owned()
         } else {
-            format!("{conflicts} file(s) are changed by more than one mod. Often this is fine.")
+            format!("{conflicts} files are changed by more than one mod. Often this is fine.")
         };
         let mut run: Option<AttentionAction> = None;
         let mut open: Option<FixLink> = None;

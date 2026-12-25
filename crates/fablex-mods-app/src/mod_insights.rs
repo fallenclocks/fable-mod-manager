@@ -5,6 +5,7 @@
 //! - Pre-Flight Launch Readiness checklist (BG3MM / DMM style)
 //! - In-session Undo history stack for toggles, bulk switches, and load-order changes
 
+use crate::wording::{count, names};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -245,10 +246,10 @@ pub struct ReadinessInput<'a> {
     pub game_update_status: &'a GameUpdateStatus,
     /// Current ID-table status summary.
     pub id_table_status: &'a str,
-    /// Count of enabled mods that have disabled required dependencies.
-    pub disabled_dep_mods: usize,
-    /// Count of mods placed earlier than a required dependency in load order.
-    pub out_of_order_mods: usize,
+    /// Names of the mods that are on and need a mod that is off.
+    pub disabled_dep_mods: &'a [String],
+    /// Names of the mods that load before a mod they need.
+    pub out_of_order_mods: &'a [String],
     /// Count of active file conflicts across enabled mods.
     pub conflict_count: usize,
     /// Count of recent `ERROR` entries in runtime logs.
@@ -395,21 +396,24 @@ pub fn evaluate_launch_readiness(input: &ReadinessInput<'_>) -> Vec<ReadinessChe
     }
 
     // 4. Dependencies & Load Order
-    if input.disabled_dep_mods > 0 {
+    if !input.disabled_dep_mods.is_empty() {
         checks.push(ReadinessCheck {
             id: "deps",
             title: "Needed mods".to_owned(),
-            detail: format!("{} mod(s) need another mod that is switched off.", input.disabled_dep_mods),
+            detail: match input.disabled_dep_mods {
+                [one] => format!("{one} needs another mod that is switched off."),
+                all => format!("{} need other mods that are switched off.", names(all)),
+            },
             state: CheckState::Fail,
         });
-    } else if input.out_of_order_mods > 0 {
+    } else if !input.out_of_order_mods.is_empty() {
         checks.push(ReadinessCheck {
             id: "order",
             title: "Load order".to_owned(),
-            detail: format!(
-                "{} mod(s) load before a mod they need.",
-                input.out_of_order_mods
-            ),
+            detail: match input.out_of_order_mods {
+                [one] => format!("{one} loads before a mod it needs."),
+                all => format!("{} load before mods they need.", names(all)),
+            },
             state: CheckState::Warn,
         });
     } else {
@@ -426,10 +430,10 @@ pub fn evaluate_launch_readiness(input: &ReadinessInput<'_>) -> Vec<ReadinessChe
         checks.push(ReadinessCheck {
             id: "conflicts",
             title: "File conflicts".to_owned(),
-            detail: format!(
-                "{} file(s) are changed by more than one mod.",
-                input.conflict_count
-            ),
+            detail: match input.conflict_count {
+                1 => "1 file is changed by more than one mod.".to_owned(),
+                n => format!("{n} files are changed by more than one mod."),
+            },
             state: CheckState::Warn,
         });
     } else {
@@ -447,8 +451,8 @@ pub fn evaluate_launch_readiness(input: &ReadinessInput<'_>) -> Vec<ReadinessChe
             id: "logs",
             title: "Game log".to_owned(),
             detail: format!(
-                "The last game log has {} error(s).",
-                input.recent_log_errors
+                "The last game log has {}.",
+                count(input.recent_log_errors, "error", "errors")
             ),
             state: CheckState::Warn,
         });
@@ -718,8 +722,8 @@ mod tests {
                 vanilla_unmounted: false,
                 game_update_status: &GameUpdateStatus::NoExecutable,
                 id_table_status: "",
-                disabled_dep_mods: 0,
-                out_of_order_mods: 0,
+                disabled_dep_mods: &[],
+                out_of_order_mods: &[],
                 conflict_count: 0,
                 recent_log_errors: 0,
             });

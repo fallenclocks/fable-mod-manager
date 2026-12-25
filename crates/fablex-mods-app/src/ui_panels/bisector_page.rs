@@ -1,5 +1,6 @@
 //! The guided crash bisector page.
 
+use crate::wording::count;
 use super::*;
 
 impl ModsApp {
@@ -63,10 +64,10 @@ impl ModsApp {
                                     } => {
                                         ui.label(
                                             RichText::new(format!(
-                                                "Test {}. {} mod(s) could be the cause, about {} test(s) left.",
+                                                "Test {}. {} could be the cause, about {} left.",
                                                 session.history.len() + 1,
-                                                suspects.len(),
-                                                estimated_steps_left
+                                                count(suspects.len(), "mod", "mods"),
+                                                count(estimated_steps_left, "test", "tests")
                                             ))
                                             .size(15.0)
                                             .strong()
@@ -158,7 +159,8 @@ impl ModsApp {
                                         ui.colored_label(
                                             p.coral,
                                             RichText::new(format!(
-                                                "This mod causes the crash: {culprit} (found in {steps_taken} test(s))"
+                                                "This mod causes the crash: {culprit} (found in {})",
+                                                count(steps_taken, "test", "tests")
                                             ))
                                             .size(15.0)
                                             .strong(),
@@ -201,7 +203,8 @@ impl ModsApp {
                                         ui.colored_label(
                                             p.gold,
                                             format!(
-                                                "No single mod causes the crash ({steps_taken} test(s))"
+                                                "No single mod causes the crash ({})",
+                                                count(steps_taken, "test", "tests")
                                             ),
                                         );
                                         ui.label(detail);

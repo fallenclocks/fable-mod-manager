@@ -365,9 +365,9 @@ pub fn verify_integrity_baseline(
 ) -> Result<IntegrityReport, String> {
     let path = mods_dir.join(INTEGRITY_BASELINE_REL);
     let raw = fs::read_to_string(&path)
-        .map_err(|_| "No integrity baseline recorded yet. Click 'Record baseline' first.".to_owned())?;
+        .map_err(|_| "Remember the files first, then you can check them for changes.".to_owned())?;
     let baseline: IntegrityBaseline =
-        serde_json::from_str(&raw).map_err(|e| format!("Invalid baseline JSON: {e}"))?;
+        serde_json::from_str(&raw).map_err(|e| format!("The remembered list of files is damaged. Remember the files again. ({e})"))?;
     let current = hash_all_mod_files(entries);
 
     let mut verified_ok = 0usize;

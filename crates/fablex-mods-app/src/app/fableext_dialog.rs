@@ -1,6 +1,7 @@
 //! The "Install or update FableExt" window. The work itself is in [`crate::fableext_setup`] and
 //! runs on a worker thread.
 
+use crate::wording::count;
 use super::*;
 use crate::fableext_setup::{
     self as setup, CancelFlag, FableExtBackend, FableExtRelease, FableExtStatus, GitHubCheck, InstallPreview,
@@ -667,8 +668,8 @@ fn review_text(
         ui.label("No existing files are replaced.");
     } else {
         ui.label(format!(
-            "Replaces {} existing file(s). They are kept so you can go back:",
-            preview.replaces.len()
+            "Replaces {}. The old ones are kept, so you can go back:",
+            count(preview.replaces.len(), "existing file", "existing files")
         ));
         for rel in &preview.replaces {
             ui.label(

@@ -1,5 +1,6 @@
 //! Launch options and safety confirmation dialogs.
 
+use crate::wording::count;
 use super::*;
 use crate::app::ROOM_FOR_ALL_BUTTONS;
 
@@ -183,8 +184,8 @@ impl ModsApp {
                 theme::dialog_body(ui, |ui| {
                     ui.label(
                         RichText::new(format!(
-                            "'{name}' ({mod_id}) is required by {} active mod(s):",
-                            dependents.len()
+                            "{name} is needed by {}:",
+                            count(dependents.len(), "mod that is on", "mods that are on")
                         ))
                         .strong()
                         .color(p.gold),

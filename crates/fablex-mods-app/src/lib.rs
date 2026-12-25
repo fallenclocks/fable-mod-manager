@@ -28,6 +28,8 @@ mod data_explorer;
 
 mod dates;
 #[cfg(windows)]
+mod wording;
+#[cfg(windows)]
 pub mod diff_view;
 #[cfg(windows)]
 pub mod f10_bridge;

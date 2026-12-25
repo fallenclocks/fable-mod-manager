@@ -1,5 +1,6 @@
 //! The Tools page and its tabs.
 
+use crate::wording::count;
 use super::*;
 
 impl ModsApp {
@@ -276,11 +277,11 @@ impl ModsApp {
                                 ui.add_space(6.0);
                                 ui.strong(&prev.source_kind);
                                 ui.label(format!(
-                                    "Found {} on, {} off, {} in order, {} category heading(s)",
+                                    "Found {} on, {} off, {} in order, {}",
                                     prev.matched_enabled.len(),
                                     prev.matched_disabled.len(),
                                     prev.ordered_mod_ids.len(),
-                                    prev.separators.len()
+                                    count(prev.separators.len(), "category", "categories")
                                 ));
                                 if !prev.unmatched_entries.is_empty() {
                                     ui.label(
@@ -333,8 +334,9 @@ impl ModsApp {
                                 ui.label(status_lbl);
                                 ui.separator();
                                 ui.label(format!(
-                                    "Last game log: {} error(s), {} warning(s)",
-                                    bridge_status.recent_errors, bridge_status.recent_warnings
+                                    "Last game log: {}, {}",
+                                    count(bridge_status.recent_errors, "error", "errors"),
+                                    count(bridge_status.recent_warnings, "warning", "warnings")
                                 ));
                             });
                             ui.add_space(6.0);
@@ -512,8 +514,9 @@ impl ModsApp {
                         self.push_toast(
                             false,
                             format!(
-                                "Restored save loadout for '{}' ({changed} switch(es) updated; undo available in Loadouts).",
-                                rep.file_name
+                                "Went back to the mods used with {}. Changed {}. You can undo this on the Loadouts page.",
+                                rep.file_name,
+                                count(changed, "switch", "switches")
                             ),
                             None,
                         );

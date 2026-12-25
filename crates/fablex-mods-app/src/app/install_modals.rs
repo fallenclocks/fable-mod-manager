@@ -1,5 +1,6 @@
 //! Install preview and remove confirmation dialogs.
 
+use crate::wording::count;
 use fablex_install::InstallError;
 use fablex_scene::Diagnostic;
 
@@ -21,6 +22,19 @@ impl ModsApp {
         }
         let mut do_confirm = false;
         let mut do_cancel = false;
+        // Names of the mods in the library and of the new ones.
+        let mut known: BTreeMap<String, String> = self
+            .report
+            .iter()
+            .flat_map(|r| &r.mods)
+            .map(|m| (m.mod_id.clone(), m.name.clone()))
+            .collect();
+        if let Some(PlannedPayload::Mods { mods, .. }) =
+            self.active_install_plan.as_ref().map(|plan| &plan.payload)
+        {
+            known.extend(mods.iter().map(|m| (m.manifest.mod_id.clone(), m.manifest.name.clone())));
+        }
+        let name = |id: &str| known.get(id).cloned().unwrap_or_else(|| id.to_owned());
 
         egui::Window::new("Install this mod?")
             .collapsible(false)
@@ -45,8 +59,11 @@ impl ModsApp {
                     match &plan.payload {
                         PlannedPayload::IdTable(id) => {
                             ui.label(format!(
-                                "Game support data ({}) v{}: {} entries, {} known game version(s)",
-                                id.game, id.table_version, id.id_count, id.build_count
+                                "Game support data ({}) v{}: {}, {}",
+                                id.game,
+                                id.table_version,
+                                count(id.id_count, "entry", "entries"),
+                                count(id.build_count, "known game version", "known game versions")
                             ));
                             ui.label(format!("Installs to: {}", id.target_file.display()));
                         }
@@ -95,8 +112,8 @@ impl ModsApp {
                                             .show(ui, |ui| {
                                                 ui.strong("What changes");
                                                 ui.label(format!(
-                                                    "{} file(s) added, {} changed, {} removed",
-                                                    diff.added_files.len(),
+                                                    "{} added, {} changed, {} removed",
+                                                    count(diff.added_files.len(), "file", "files"),
                                                     diff.modified_files.len(),
                                                     diff.removed_files.len()
                                                 ));
@@ -149,16 +166,17 @@ impl ModsApp {
                             } else {
                                 ui.colored_label(
                                     p.gold,
-                                    format!("{errs} problem(s), {warns} warning(s):"),
+                                    format!("{}:", problem_counts(errs, warns)),
                                 );
-                                list_problems(ui, &check_report.diagnostics);
+                                list_problems(ui, &check_report.diagnostics, &name);
                             }
                             if old_errs + old_warns > 0 {
                                 egui::CollapsingHeader::new(format!(
-                                    "Already in your library: {old_errs} problem(s), {old_warns} warning(s)"
+                                    "Already in your library: {}",
+                                    problem_counts(old_errs, old_warns)
                                 ))
                                 .id_salt(("existing_problems", plan.source_path()))
-                                .show(ui, |ui| list_problems(ui, existing_problems));
+                                .show(ui, |ui| list_problems(ui, existing_problems, &name));
                             }
                         }
                     }
@@ -353,13 +371,21 @@ fn count_problems(diagnostics: &[Diagnostic]) -> (usize, usize) {
     (count(Severity::Error), count(Severity::Warning))
 }
 
-fn list_problems(ui: &mut Ui, diagnostics: &[Diagnostic]) {
+/// "2 problems, 1 warning", without the one there is none of.
+fn problem_counts(errors: usize, warnings: usize) -> String {
+    let errs = (errors > 0).then(|| count(errors, "problem", "problems"));
+    let warns = (warnings > 0).then(|| count(warnings, "warning", "warnings"));
+    errs.into_iter().chain(warns).collect::<Vec<_>>().join(", ")
+}
+
+fn list_problems(ui: &mut Ui, diagnostics: &[Diagnostic], name: &dyn Fn(&str) -> String) {
     const SHOWN: usize = 8;
     let problems = || diagnostics.iter().filter(|d| d.severity != Severity::Info);
     for d in problems().take(SHOWN) {
         let code = d.code.as_str();
-        let title = codes::lookup(code).map_or("", |h| h.title);
-        ui.label(format!("• {title}: {} ({code})", d.what));
+        let said = wording::problem(code, &d.what, &d.why, name);
+        ui.label(format!("• {} {}", said.text, said.fix))
+            .on_hover_text(format!("{}\n{} ({code})", d.what, d.why));
     }
     let more = problems().count().saturating_sub(SHOWN);
     if more > 0 {
@@ -415,7 +441,10 @@ fn render_install_warnings(ui: &mut Ui, p: &Palette, payload: &PlannedPayload) {
     if errors > 0 {
         ui.colored_label(
             p.gold,
-            format!("The check found {errors} problem(s). They are listed above."),
+            match errors {
+                1 => "The check found 1 problem. It is listed above.".to_owned(),
+                n => format!("The check found {n} problems. They are listed above."),
+            },
         );
     }
 }

@@ -13,7 +13,6 @@ use std::time::{Duration, Instant};
 use egui::{
     pos2, vec2, Align, Color32, CornerRadius, Margin, Rect, RichText, ScrollArea, Sense, Stroke, Ui,
 };
-use fablex_cli::codes;
 use fablex_cli::commands::doctor::{format_report_text, run_doctor, DoctorOptions};
 use fablex_cli::ModManager;
 use fablex_install::{
@@ -63,6 +62,7 @@ use crate::updater::{
 };
 use crate::vanilla_restore;
 use crate::win_shell;
+use crate::wording;
 
 #[cfg(test)]
 mod action_benchmark;
@@ -724,7 +724,7 @@ impl ModsApp {
         let Some(backend) = self.update_backend.clone() else {
             if !silent {
                 self.updater.remote_error = Some(
-                    "Automatic GitHub update transport is not attached in this build. Use manual offline SHA-256 verification below."
+                    "This version can't look for updates by itself."
                         .to_owned(),
                 );
             }
@@ -1098,6 +1098,12 @@ impl ModsApp {
         }
     }
 
+    /// The name of a mod, or its ID when it is not installed.
+    pub(crate) fn mod_name(&self, id: &str) -> String {
+        let mods = self.report.as_ref().map_or(&[][..], |r| &r.mods[..]);
+        mods.iter().find(|m| m.mod_id == id).map_or_else(|| id.to_owned(), |m| m.name.clone())
+    }
+
     pub(crate) fn request_mod_toggle(&mut self, mod_id: String, new_enabled: bool) {
         if !new_enabled {
             let enabled_set: BTreeSet<String> = self
@@ -1169,15 +1175,16 @@ impl ModsApp {
                 return;
             }
         };
-        let verb = if enable_val { "ON" } else { "OFF" };
+        let verb = if enable_val { "on" } else { "off" };
+        let mods = wording::count(count, "mod", "mods");
         history::record_event(
             mods_dir,
             HistoryKind::BulkToggle,
-            format!("Switched {count} mod(s) {verb} ({label})"),
+            format!("Switched {mods} {verb} ({label})"),
         );
         self.push_toast(
             false,
-            format!("Switched {count} mod(s) {verb}. Applies the next time you start the game."),
+            format!("Switched {mods} {verb}. Applies the next time you start the game."),
             Some(UndoEntry::BulkSwitches {
                 previous_off,
                 label: label.to_owned(),
@@ -1231,8 +1238,12 @@ impl ModsApp {
                 }
                 if outcome.cleaned_staging_entries > 0 {
                     notes.push(format!(
-                        "{} unfinished install(s) cleared",
-                        outcome.cleaned_staging_entries
+                        "{} cleared",
+                        wording::count(
+                            outcome.cleaned_staging_entries,
+                            "unfinished install",
+                            "unfinished installs"
+                        )
                     ));
                 }
                 for copy in &outcome.rescued_mod_copies {
@@ -1680,7 +1691,10 @@ impl ModsApp {
             total_enabled.dedup();
             self.push_toast(
                 false,
-                format!("Switched on: {}.", total_enabled.join(", ")),
+                format!(
+                    "Switched on: {}.",
+                    wording::names(&total_enabled.iter().map(|id| self.mod_name(id)).collect::<Vec<_>>())
+                ),
                 None,
             );
             self.refresh_switches();
@@ -1798,7 +1812,7 @@ pub(crate) fn render_state_line(ui: &mut Ui, p: &Palette, entry: &ModListEntry) 
         }
         ModLoadState::OffByPlayer => {
             ui.label(
-                RichText::new("○ Off, switched off by you (FX-I011)")
+                RichText::new("○ Off, switched off by you")
                     .size(12.0)
                     .color(p.text_muted),
             );
@@ -1816,14 +1830,13 @@ pub(crate) fn render_state_line(ui: &mut Ui, p: &Palette, entry: &ModListEntry) 
                 RichText::new("● Not loaded: missing from the load order").size(12.0),
             );
         }
-        ModLoadState::NotLoaded { code, summary, .. } => {
-            let plain = codes::lookup(code).map_or("", |h| h.title);
-            let msg = if plain.is_empty() {
-                format!("● Not loaded: {summary} ({code})")
-            } else {
-                format!("● Not loaded: {plain}. {summary} ({code})")
-            };
-            ui.colored_label(p.coral, RichText::new(msg).size(12.0));
+        ModLoadState::NotLoaded { code, summary, detail } => {
+            let said = wording::problem(code, summary, detail, &|id| {
+                if id == entry.mod_id { entry.name.clone() } else { id.to_owned() }
+            });
+            let msg = format!("● Not loaded: {}", said.text);
+            ui.colored_label(p.coral, RichText::new(msg).size(12.0))
+                .on_hover_text(format!("{summary} ({code})"));
         }
     }
 }

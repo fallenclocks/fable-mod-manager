@@ -4,6 +4,7 @@
 //! required dependencies, ranks prime suspects using trust level + recent runtime errors, and
 //! persists session state to `FableExtMods/_runtime/bisect_state.json`.
 
+use crate::wording::count;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -141,10 +142,10 @@ fn collect_log_evidence(mods_dir: &Path) -> BTreeMap<String, (u32, Vec<String>)>
         let bonus = ((errs as u32) * 20).saturating_add((warns as u32) * 5).min(100);
         let mut reasons = Vec::new();
         if errs > 0 {
-            reasons.push(format!("{errs} recent error(s) in fablex.jsonl"));
+            reasons.push(format!("{} in the game log", count(errs, "error", "errors")));
         }
         if warns > 0 {
-            reasons.push(format!("{warns} recent warning(s) in fablex.jsonl"));
+            reasons.push(format!("{} in the game log", count(warns, "warning", "warnings")));
         }
         evidence.insert(mod_id, (bonus, reasons));
     }

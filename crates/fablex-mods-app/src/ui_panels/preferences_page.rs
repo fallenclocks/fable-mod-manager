@@ -1,5 +1,6 @@
 //! The Settings page.
 
+use crate::wording::count;
 use super::*;
 use crate::fableext_setup::InstalledState;
 
@@ -619,8 +620,8 @@ impl ModsApp {
                 match mod_insights::clean_incoming_staging(dir) {
                     Ok(done) => {
                         let mut msg = format!(
-                            "Cleared {} unfinished install(s).",
-                            done.removed
+                            "Cleared {}.",
+                            count(done.removed, "unfinished install", "unfinished installs")
                         );
                         for copy in &done.rescued {
                             msg.push_str(&format!(" Kept an old mod copy: {}.", copy.display()));

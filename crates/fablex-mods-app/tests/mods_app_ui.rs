@@ -1001,14 +1001,14 @@ fn format_badges_config_quick_jump_favorites_and_personal_notes_persist() {
     harness.run();
     harness.get_by_label("fast_travel");
 
-    // Star favorite persists and enables the favourites filter.
+    // Star favorite persists and enables the favorites filter.
     harness.get_by_label("Favorite mod_lua").click();
     harness.run();
     click(&mut harness, "View");
-    click(&mut harness, "Favourites (1)");
+    click(&mut harness, "Favorites (1)");
     assert!(harness.query_by_label("HD Textures (mod_assets)").is_none());
     harness.get_by_label("Hero Script (mod_lua)");
-    click(&mut harness, "Only favourites ×");
+    click(&mut harness, "Only favorites ×");
 
     // Add a personal note in Inspector Overview and verify persistence to fmm_layout.json.
     harness.get_by_label("Overview").click();
@@ -1359,11 +1359,11 @@ fn prism_crash_triage_in_logs_and_launch_readiness_popover() {
 
     // Fix a problem lists the logged error and links straight to the logs.
     click(&mut harness, "Fix a problem");
-    harness.get_by_label("The last game log has 1 error(s).");
+    harness.get_by_label("The last game log has 1 error.");
     click(&mut harness, "Open logs");
 
     // Prism-style Crash Triage offers one-click Switch off mod_beta!
-    harness.get_by_label_contains("1 mod(s) reported problems");
+    harness.get_by_label_contains("1 mod reported problems");
     harness.get_by_label("Switch off mod_beta").click();
     harness.run();
     assert!(load_mods_state(&mods_dir).0.off.contains("mod_beta"));
@@ -1516,7 +1516,7 @@ fn power_wave_history_global_config_diff_preview_security_downloads_and_scale() 
     open_fix(&mut harness, "Mod safety");
     click(&mut harness, "Remember current files");
     click(&mut harness, "Check for changes");
-    harness.get_by_label_contains("No changes. ");
+    harness.get_by_label_contains("No changes since ");
 
     // 7. UI Scale switcher & ? Shortcuts sheet in Preferences
     click(&mut harness, "Settings");
@@ -1591,7 +1591,7 @@ fn performance_self_benchmark_runs_and_brand_icon_is_valid() {
     // Only measured times and counted facts are shown, never a grade or a prediction.
     harness.get_by_label("Measured on this PC");
     harness.get_by_label("Read mod files");
-    harness.get_by_label_contains("1 script hook(s)");
+    harness.get_by_label_contains("1 script that runs on a timer");
     for claim in ["FPS", "VRAM", "Grade", "score", "/frame"] {
         assert!(harness.query_all_by_label_contains(claim).next().is_none());
     }

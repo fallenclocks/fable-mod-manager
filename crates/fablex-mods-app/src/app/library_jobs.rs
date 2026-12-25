@@ -235,7 +235,7 @@ impl ModsApp {
                         Ok(baseline) => {
                             app.tools.integrity_report = None;
                             let count = baseline.files.len();
-                            app.push_toast(false, format!("Remembered {count} file(s)."), None);
+                            app.push_toast(false, format!("Remembered {}.", crate::wording::count(count, "file", "files")), None);
                         }
                         Err(err) => app.push_toast(true, err, None),
                     })

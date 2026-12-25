@@ -53,7 +53,7 @@ impl ModsApp {
                                             try_sample = true;
                                         }
                                         ui.label(
-                                            RichText::new("Practise with example mods. No game needed.")
+                                            RichText::new("Practice with example mods. No game needed.")
                                                 .color(p.text_secondary),
                                         );
                                     });

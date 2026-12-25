@@ -715,7 +715,7 @@ fn the_install_window_folds_problems_the_library_already_has() {
     let mut w = window(&["alpha"], ViewDensity::Compact, [1280.0, 800.0]);
     let broken = new_mod(&w, "broken", "missing_old");
     std::fs::rename(broken, w._game.path().join("FableExtMods/broken")).unwrap();
-    let old = "Already in your library: 1 problem(s), 0 warning(s)";
+    let old = "Already in your library: 1 problem";
 
     let fine = new_mod(&w, "fine", "");
     w.h.state_mut().queue_install_path(fine);
@@ -730,10 +730,10 @@ fn the_install_window_folds_problems_the_library_already_has() {
     let needy = new_mod(&w, "needy", "missing_new");
     w.h.state_mut().queue_install_path(needy);
     w.h.run();
-    assert!(w.h.query_by_label("1 problem(s), 0 warning(s):").is_some());
+    assert!(w.h.query_by_label("1 problem:").is_some());
     assert!(w.h.query_by_label_contains("missing_new").is_some());
     assert!(w.h.query_by_label_contains("missing_old").is_none());
-    assert!(w.h.query_by_label("The check found 1 problem(s). They are listed above.").is_some());
+    assert!(w.h.query_by_label("The check found 1 problem. It is listed above.").is_some());
     assert!(w.h.query_by_label(old).is_some());
 }
 

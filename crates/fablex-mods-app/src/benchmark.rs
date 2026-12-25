@@ -7,6 +7,7 @@
 //! 3. **Logged events** from `FableExtMods/_runtime/logs/fablex.jsonl` (`FX-W410` slow scripts and
 //!    `FX-E402` stopped scripts) when present.
 
+use crate::wording::count;
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::Read;
@@ -334,20 +335,22 @@ fn collect_mod_facts(
     let mut notes: Vec<String> = Vec::new();
     if observed_slow_events > 0 {
         notes.push(format!(
-            "{observed_slow_events} slow or stopped script event(s) in the game log"
+            "{} in the game log",
+            count(observed_slow_events, "slow or stopped script", "slow or stopped scripts")
         ));
     }
     if scan.lua_script_count > 0 {
-        notes.push(format!("{} script file(s)", scan.lua_script_count));
+        notes.push(count(scan.lua_script_count, "script file", "script files"));
     }
     if scan.hot_tick_hooks > 0 {
-        notes.push(format!(
-            "{} script hook(s) that run on a timer or every frame",
-            scan.hot_tick_hooks
+        notes.push(count(
+            scan.hot_tick_hooks,
+            "script that runs on a timer or every frame",
+            "scripts that run on a timer or every frame",
         ));
     }
     if scan.patch_file_count > 0 {
-        notes.push(format!("{} data file(s)", scan.patch_file_count));
+        notes.push(count(scan.patch_file_count, "data file", "data files"));
     }
     if has_native_dll {
         notes.push("Runs a DLL".to_owned());
@@ -356,7 +359,7 @@ fn collect_mod_facts(
         notes.push("Reads or changes game memory".to_owned());
     }
     if conflict_files > 0 {
-        notes.push(format!("{conflict_files} file conflict(s)"));
+        notes.push(count(conflict_files, "file conflict", "file conflicts"));
     }
 
     ModLoadFacts {
@@ -555,7 +558,7 @@ mod tests {
         let md = format_benchmark_markdown(&report);
         assert!(md.contains("Combat AI Overhaul"));
         assert!(md.contains("measured on this PC"));
-        assert!(md.contains("1 slow or stopped script event(s) in the game log"));
+        assert!(md.contains("1 slow or stopped script in the game log"));
         for claim in ["FPS", "VRAM", "Grade", "Score", "Estimated", "frame time"] {
             assert!(!md.contains(claim), "report must not claim {claim}");
         }

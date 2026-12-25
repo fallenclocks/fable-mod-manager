@@ -1,5 +1,6 @@
 //! The Mods page: filters and the mod list.
 
+use crate::wording::count;
 use super::header::{menu, menu_items};
 use super::*;
 
@@ -113,7 +114,7 @@ impl ModsApp {
                 }
                 if self.favorites_only
                     && ui
-                        .button("Only favourites ×")
+                        .button("Only favorites ×")
                         .on_hover_text("Show all mods")
                         .clicked()
                 {
@@ -669,7 +670,12 @@ impl ModsApp {
                     Ok(enabled) => {
                         self.push_toast(
                             false,
-                            format!("Switched on: {}.", enabled.join(", ")),
+                            format!(
+                                "Switched on: {}.",
+                                wording::names(
+                                    &enabled.iter().map(|id| self.mod_name(id)).collect::<Vec<_>>()
+                                )
+                            ),
                             None,
                         );
                         self.refresh_switches();
@@ -732,7 +738,7 @@ impl ModsApp {
         }
         let text = match missing.as_slice() {
             [only] if only.chars().count() <= 24 => format!("Needs {only}"),
-            all => format!("Needs {} missing mod(s)", all.len()),
+            all => format!("Needs {}", count(all.len(), "missing mod", "missing mods")),
         };
         let button = egui::Button::new(RichText::new(text).size(12.0).color(p.coral))
             .fill(p.coral_soft)
@@ -837,7 +843,7 @@ impl ModsApp {
             }
         }
         if ui
-            .selectable_label(self.favorites_only, format!("Favourites ({fav_count})"))
+            .selectable_label(self.favorites_only, format!("Favorites ({fav_count})"))
             .clicked()
         {
             self.favorites_only = !self.favorites_only;
@@ -1049,7 +1055,7 @@ impl ModsApp {
                             let (star, response) =
                                 ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
                             theme::draw_icon(ui.painter(), star, Icon::StarFilled, p.gold);
-                            response.on_hover_text("Favourite");
+                            response.on_hover_text("Favorite");
                         }
                         if entry.trust_level != ModTrustLevel::Sandboxed {
                             render_trust_badge(ui, p, entry.trust_level);
@@ -1168,7 +1174,7 @@ impl ModsApp {
                         if is_fav {
                             "Remove from favorites"
                         } else {
-                            "Pin as favorite"
+                            "Add to favorites"
                         },
                         is_fav,
                         false,
@@ -1227,7 +1233,7 @@ impl ModsApp {
                                     .stroke(Stroke::NONE)
                                     .corner_radius(CornerRadius::same(11)),
                                 )
-                                .on_hover_text("Open visual TOML settings for this mod")
+                                .on_hover_text("Change this mod's settings")
                                 .clicked()
                             {
                                 *select_request =
@@ -1584,9 +1590,9 @@ fn row_menu(ui: &mut Ui, p: &Palette, entry: &ModListEntry, row: &RowFacts) -> O
     };
     item(ui, true, switch, RowAction::Toggle);
     let favorite = if row.is_fav {
-        "Remove from favourites"
+        "Remove from favorites"
     } else {
-        "Add to favourites"
+        "Add to favorites"
     };
     item(ui, true, favorite, RowAction::Favorite);
     if row.can_reorder {

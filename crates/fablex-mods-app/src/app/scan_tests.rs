@@ -517,8 +517,8 @@ fn a_running_scan_never_shows_a_false_state() {
             vanilla_unmounted: app.vanilla_unmounted,
             game_update_status: &app.game_update_status,
             id_table_status: &app.id_table_status,
-            disabled_dep_mods: app.mod_disabled_deps.len(),
-            out_of_order_mods: app.out_of_order_mods.len(),
+            disabled_dep_mods: &app.mod_disabled_deps.keys().cloned().collect::<Vec<_>>(),
+            out_of_order_mods: &app.out_of_order_mods.keys().cloned().collect::<Vec<_>>(),
             conflict_count: 0,
             recent_log_errors: 0,
         });

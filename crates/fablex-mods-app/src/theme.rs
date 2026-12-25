@@ -986,9 +986,9 @@ pub(crate) fn paint_drop_overlay(ctx: &Context, p: &Palette, count: usize) {
                 StrokeKind::Inside,
             );
             let title = if count == 1 {
-                "Drop 1 item to stage & preview".to_owned()
+                "Drop to look at it before installing".to_owned()
             } else {
-                format!("Drop {count} items to stage & preview")
+                format!("Drop {count} items to look at them before installing")
             };
             painter.text(
                 pos2(inner.center().x, inner.center().y - 12.0),

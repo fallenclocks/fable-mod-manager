@@ -2,7 +2,6 @@
 //! for the currently selected mod in [`crate::app::ModsApp`].
 
 use egui::{vec2, Color32, CornerRadius, Margin, RichText, ScrollArea, Sense, Stroke, Ui};
-use fablex_cli::codes;
 use fablex_install::{
     enable_with_dependencies, LoadOrderPin, LoadOrderRule,
     ModListEntry,
@@ -16,6 +15,7 @@ use crate::history::{self, HistoryKind};
 use crate::log_viewer::LogLevel;
 use crate::mod_insights::format_bytes;
 use crate::theme::{self, Icon, Palette};
+use crate::wording::{self, count};
 
 /// Active tab inside the right-hand Master-Detail Mod Inspector.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -149,11 +149,11 @@ impl ModsApp {
                             p,
                             if is_fav { Icon::StarFilled } else { Icon::Star },
                             28.0,
-                            "Favourite",
+                            "Favorite",
                             if is_fav {
-                                "Remove from favourites"
+                                "Remove from favorites"
                             } else {
-                                "Add to favourites"
+                                "Add to favorites"
                             },
                             is_fav,
                             false,
@@ -746,7 +746,8 @@ impl ModsApp {
                     );
                     ui.add_space(4.0);
                     for d in &entry.diagnostics {
-                        let title = codes::lookup(&d.code).map_or("", |h| h.title);
+                        let said =
+                            wording::problem(&d.code, &d.summary, &d.detail, &|id| self.mod_name(id));
                         let color = match d.severity.as_str() {
                             "error" => p.coral,
                             "warning" => p.gold,
@@ -761,21 +762,21 @@ impl ModsApp {
                                 ui.set_width(ui.available_width());
                                 ui.colored_label(
                                     color,
-                                    RichText::new(if title.is_empty() {
-                                        d.code.clone()
-                                    } else {
-                                        format!("{}: {title}", d.code)
-                                    })
-                                    .strong(),
+                                    RichText::new(&said.text).strong(),
                                 );
-                                ui.label(&d.summary);
-                                if !d.how_to_fix.is_empty() {
-                                    ui.label(
-                                        RichText::new(format!("Fix: {}", d.how_to_fix))
-                                            .size(12.0)
-                                            .color(p.text_muted),
-                                    );
+                                if !said.fix.is_empty() {
+                                    ui.label(&said.fix);
                                 }
+                                // The check's own words, which a mod author can search for.
+                                egui::CollapsingHeader::new("For the mod's author")
+                                    .id_salt((&d.code, &d.summary))
+                                    .show(ui, |ui| {
+                                        for line in [&d.code, &d.summary, &d.how_to_fix] {
+                                            ui.label(
+                                                RichText::new(line).size(12.0).color(p.text_muted),
+                                            );
+                                        }
+                                    });
                             });
                         ui.add_space(4.0);
                     }
@@ -1203,7 +1204,7 @@ impl ModsApp {
                         if !summary.overrides_mods.is_empty() {
                             theme::badge_pill(
                                 ui,
-                                &format!("Overrides {} mod(s)", summary.overrides_mods.len()),
+                                &format!("Overrides {}", count(summary.overrides_mods.len(), "mod", "mods")),
                                 p.accent_highlight,
                                 p.accent_soft,
                             );
@@ -1212,8 +1213,8 @@ impl ModsApp {
                             theme::badge_pill(
                                 ui,
                                 &format!(
-                                    "Overridden by {} mod(s)",
-                                    summary.overridden_by_mods.len()
+                                    "Overridden by {}",
+                                    count(summary.overridden_by_mods.len(), "mod", "mods")
                                 ),
                                 p.gold,
                                 p.gold_soft,
@@ -1445,8 +1446,8 @@ impl ModsApp {
                             if files.len() > 60 {
                                 ui.label(
                                     RichText::new(format!(
-                                        "… and {} more file(s)",
-                                        files.len() - 60
+                                        "… and {}",
+                                        count(files.len() - 60, "more file", "more files")
                                     ))
                                     .color(p.text_muted),
                                 );
