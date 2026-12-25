@@ -1115,7 +1115,9 @@ fn arrows_and_space_work_in_the_list_wherever_the_focus_is_in_a_row() {
     assert!(off(&w, "mod_25") && !w.app().compact_inspector_open);
 
     // From a button of the row the arrows go on too, but Space presses the button.
-    w.press(egui::Key::Tab);
+    w.h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::Tab);
+    w.h.run();
+    assert!(w.app().list_keys.has_focus, "still in the row");
     assert_ne!(Some(w.focused().id), w.app().list_keys.title);
     w.press(egui::Key::Space);
     assert!(off(&w, "mod_25"), "Space went to the button, not to the switch");
@@ -1357,4 +1359,44 @@ fn the_list_stays_in_view_while_choosing_several_mods_in_the_smallest_window() {
     w.h.get_by_role_and_label(egui::accesskit::Role::Button, "Done").click();
     w.h.run_steps(6);
     assert!(!w.app().bulk_select_mode && w.app().bulk_selected.is_empty());
+}
+
+#[test]
+fn a_message_leaves_the_switched_mod_in_view() {
+    let game = TempDir::new().unwrap();
+    many(&game, 12);
+    let mut w = window_on(game, ViewDensity::Compact, [427.0, 300.0]);
+    for _ in 0..4 {
+        w.press(egui::Key::ArrowDown);
+    }
+    w.press(egui::Key::Space);
+    w.h.run_steps(6);
+    assert!(!w.app().toasts.is_empty());
+    let row = w.focused();
+    assert_eq!(row.rect.intersect(row.interact_rect), row.rect);
+}
+
+#[test]
+fn a_message_does_not_take_the_focus_from_a_control() {
+    let mut w = window(&["alpha", "bravo", "carol"], ViewDensity::Compact, [1024.0, 680.0]);
+    w.press(egui::Key::Home);
+    w.press(egui::Key::ArrowDown);
+    for _ in 0..2 {
+        w.press(egui::Key::Space);
+        assert!(!w.app().toasts.is_empty());
+        assert_eq!(Some(w.focused().id), w.app().list_keys.title, "after switching");
+    }
+    w.h.state_mut().toasts.clear();
+    w.h.run();
+    assert_eq!(Some(w.focused().id), w.app().list_keys.title, "after the message left");
+
+    // The same for a control on another page.
+    w.h.state_mut().navigate_to_page(ActivePage::Preferences);
+    w.h.run();
+    w.h.get_by_label("Light").focus();
+    w.h.run();
+    let before = w.focused().id;
+    w.h.state_mut().push_toast(false, "Something happened.".to_owned(), None);
+    w.h.run();
+    assert_eq!(w.focused().id, before);
 }

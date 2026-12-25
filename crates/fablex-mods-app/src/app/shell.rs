@@ -26,6 +26,12 @@ pub(super) struct ListKeys {
     pub(super) has_focus: bool,
     /// The row takes the focus as soon as it is drawn.
     pub(super) focus_pending: bool,
+    /// Whether the name in that row had the focus in the last frame.
+    pub(super) on_title: bool,
+    /// How high the visible part of the list was in the last frame.
+    pub(super) view_height: f32,
+    /// Frames until the row is scrolled back into view, once the list keeps its height.
+    pub(super) reveal: u8,
 }
 
 /// Scrolls to the control that the Tab key went to.
@@ -267,6 +273,16 @@ impl ModsApp {
                 self.execute_undo();
             }
         }
+        // egui names a control after the number of things drawn before it. Below the bars it starts
+        // again, so a bar that comes or goes does not take the keyboard focus from a control.
+        let mut below = ui.new_child(
+            egui::UiBuilder::new()
+                .scope_id(egui::Id::unique("below_bars"))
+                .max_rect(ui.available_rect_before_wrap()),
+        );
+        let ui = &mut below;
+        // The lines between the panels let through what is behind them.
+        ui.painter().rect_filled(ui.max_rect(), 0.0, p.bg_panel);
         let sidebar = self.sidebar_panel(ui, p, &frame);
 
         // 4. Master-Detail Right Inspector Panel (shown only on ActivePage::Mods)

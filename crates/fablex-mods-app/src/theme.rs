@@ -746,8 +746,7 @@ pub(crate) fn checkbox(
 /// Tab stops at it depends on [`set_tab_stops`].
 pub(crate) fn tick_box(ui: &mut Ui, p: &Palette, checked: &mut bool, label: &str) -> Response {
     let side = ui.spacing().interact_size.y;
-    let (rect, mut tick) =
-        ui.allocate_exact_size(Vec2::new(ui.spacing().icon_width, side), click_sense(ui));
+    let (rect, mut tick) = ui.allocate_exact_size(Vec2::splat(side), click_sense(ui));
     if tick.clicked() {
         *checked = !*checked;
         tick.mark_changed();
@@ -883,7 +882,11 @@ pub(crate) fn paint_toast_bar(
                             .rows
                             .len();
                         // A very long message scrolls, so the bar never takes over a small window.
-                        let most = if ui.ctx().content_rect().height() < 460.0 { 2 } else { 4 };
+                        let most = match ui.ctx().content_rect().height() {
+                            h if h < 300.0 => 2,
+                            h if h < 460.0 => 3,
+                            _ => 4,
+                        };
                         if lines > most {
                             egui::ScrollArea::vertical()
                                 .id_salt(("toast_text", toast.id))

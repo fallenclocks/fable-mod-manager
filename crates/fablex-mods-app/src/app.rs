@@ -1180,7 +1180,7 @@ impl ModsApp {
                 };
                 self.push_toast(
                     false,
-                    format!("Switched {name} {verb}. Applies the next time you start the game."),
+                    format!("Switched {name} {verb}. Applies when you next play."),
                     Some(undo),
                 );
                 self.refresh_switches();
@@ -1212,7 +1212,7 @@ impl ModsApp {
         );
         self.push_toast(
             false,
-            format!("Switched {mods} {verb}. Applies the next time you start the game."),
+            format!("Switched {mods} {verb}. Applies when you next play."),
             Some(UndoEntry::BulkSwitches {
                 previous_off,
                 label: label.to_owned(),

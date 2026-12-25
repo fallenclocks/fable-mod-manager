@@ -1385,13 +1385,29 @@ impl ModsApp {
         theme::set_tab_stops(ui, true);
         let card_rect = row.rect;
         if let Some(title) = title_response.as_ref().filter(|_| tab_stop) {
-            if std::mem::take(&mut self.list_keys.focus_pending) {
+            // Something new above the list gives the row another ID.
+            let renamed = self.list_keys.on_title && self.list_keys.title != Some(title.id);
+            if std::mem::take(&mut self.list_keys.focus_pending) || renamed {
                 title.request_focus();
             }
+            // A message below the list makes it lower, which could hide the row.
+            let view = ui.clip_rect();
+            if title.has_focus() && view.height() < self.list_keys.view_height - 0.5 {
+                self.list_keys.reveal = 3;
+            }
+            self.list_keys.view_height = view.height();
             if title.gained_focus() {
                 ui.scroll_to_rect(card_rect, None);
+            } else if self.list_keys.reveal > 0 {
+                self.list_keys.reveal -= 1;
+                if self.list_keys.reveal == 0 && !view.y_range().contains(card_rect.bottom()) {
+                    let still = egui::style::ScrollAnimation::none();
+                    ui.scroll_to_rect_animation(card_rect, None, still);
+                }
+                ui.ctx().request_repaint();
             }
             self.list_keys.title = Some(title.id);
+            self.list_keys.on_title = title.has_focus();
             let focused = ui.memory(|m| m.focused()).and_then(|id| ui.ctx().read_response(id));
             self.list_keys.has_focus = title.has_focus()
                 || focused.is_some_and(|r| r.layer_id == ui.layer_id() && card_rect.contains(r.rect.center()));
