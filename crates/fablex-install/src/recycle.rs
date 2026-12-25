@@ -19,7 +19,41 @@ pub fn move_to_recycle_bin(path: &Path) -> Result<(), InstallError> {
     if crate::transaction::is_reparse(path) {
         return Err(not_recycled(path, "it is a link to another folder"));
     }
+    #[cfg(debug_assertions)]
+    if let Some(result) = stand_in::recycle(path) {
+        return result.map_err(|e| not_recycled(path, &e.to_string()));
+    }
     recycle(path).map_err(|reason| not_recycled(path, &reason))
+}
+
+/// Debug builds only: folders in the temporary folder, which is where every test keeps its
+/// library, go to a folder there instead of the Recycle Bin of whoever runs the tests.
+#[cfg(debug_assertions)]
+mod stand_in {
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    pub(super) fn dir() -> PathBuf {
+        std::env::temp_dir().join("fmm-recycled-by-tests")
+    }
+
+    /// `None` when `path` is not in the temporary folder.
+    pub(super) fn recycle(path: &Path) -> Option<std::io::Result<()>> {
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        // Without following links, like the real thing.
+        let path = std::path::absolute(path).ok()?;
+        if !path.starts_with(std::env::temp_dir()) {
+            return None;
+        }
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let to = dir().join(format!("{}-{nanos:x}-{seq}", std::process::id()));
+        Some(std::fs::create_dir_all(&to).and_then(|()| {
+            std::fs::rename(&path, to.join(path.file_name().unwrap_or_default()))
+        }))
+    }
 }
 
 fn not_recycled(path: &Path, reason: &str) -> InstallError {
@@ -367,6 +401,23 @@ mod tests {
     }
 
     #[test]
+    fn test_libraries_never_reach_the_real_recycle_bin() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let dir = tmp.path().join("fmm-stand-in-test");
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("sub/a.txt"), b"a").unwrap();
+        move_to_recycle_bin(&dir).unwrap();
+        assert!(!dir.exists());
+        let arrived = std::fs::read_dir(stand_in::dir())
+            .unwrap()
+            .flatten()
+            .any(|e| e.path().join("fmm-stand-in-test/sub/a.txt").is_file());
+        assert!(arrived);
+        assert!(stand_in::recycle(Path::new(r"C:\Games\Fable\FableExtMods\mod")).is_none());
+    }
+
+    #[test]
+    #[ignore = "puts a small folder into the Recycle Bin of this PC"]
     fn small_folder_is_recycled_whole() {
         let tmp = tempfile::TempDir::new().unwrap();
         let dir = tmp.path().join("fmm-recycle-test");
@@ -374,12 +425,11 @@ mod tests {
         std::fs::write(dir.join("sub/a.txt"), b"a").unwrap();
         std::fs::write(dir.join("b.txt"), b"b").unwrap();
         // CI images and RAM disks may have no Recycle Bin; then the folder must be untouched.
-        match move_to_recycle_bin(&dir) {
+        match recycle(&dir) {
             Ok(()) => assert!(!dir.exists()),
-            Err(InstallError::NotRecycled { .. }) => {
+            Err(_) => {
                 assert!(dir.join("sub/a.txt").is_file() && dir.join("b.txt").is_file());
             }
-            Err(other) => panic!("{other}"),
         }
     }
 
