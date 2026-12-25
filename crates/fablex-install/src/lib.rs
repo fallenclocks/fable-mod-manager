@@ -13,6 +13,7 @@ mod kept_copies;
 pub mod load_order;
 pub mod loadouts;
 pub mod marker;
+pub mod modpack;
 pub mod old_copies;
 mod program_files;
 pub mod recycle;
@@ -63,6 +64,10 @@ pub use program_files::{find_program_files, is_program_file, ProgramFiles};
 pub use marker::{
     read_install_marker, write_install_marker, InstallMarker, INSTALL_MARKER_FILE,
     INSTALL_MARKER_SCHEMA_VERSION,
+};
+pub use modpack::{
+    commit_modpack, is_modpack, prepare_modpack, AddedModpack, ModpackPlan, PackMod, PackModState,
+    MODPACK_ENDING, MODPACK_FILE,
 };
 pub use recycle::move_to_recycle_bin;
 pub use source_link::{
@@ -202,6 +207,25 @@ pub struct InstallPlan {
 }
 
 impl InstallPlan {
+    /// A plan for mods that are staged already, without problems of its own.
+    fn of_mods(
+        mods_dir: &Path,
+        source: &Path,
+        staging: StagingDirGuard,
+        mods: Vec<PlannedModInstall>,
+    ) -> Self {
+        Self {
+            mods_dir: mods_dir.to_path_buf(),
+            source_path: source.to_path_buf(),
+            _staging: staging,
+            payload: PlannedPayload::Mods {
+                mods,
+                check_report: CheckReport::from_parts(Vec::new(), Vec::new(), false),
+                existing_problems: Vec::new(),
+            },
+        }
+    }
+
     /// Path to `FableExtMods/`.
     #[must_use]
     pub fn mods_dir(&self) -> &Path {
@@ -333,65 +357,11 @@ pub fn prepare_install(
             let mut seen_ids = BTreeSet::new();
 
             for src_mod_dir in mod_dirs {
-                let mf_path = src_mod_dir.join("manifest.json");
-                let manifest = ModManifest::from_file_with_options(
-                    &mf_path,
-                    None,
-                    &ManifestParseOptions::runtime(),
-                )
-                .map_err(|diag| InstallError::InvalidManifest {
-                    path: mf_path.clone(),
-                    reason: format!("{}: {} ({})", diag.code, diag.what, diag.why),
-                })?;
-
-                if !seen_ids.insert(manifest.mod_id.clone()) {
-                    return Err(InstallError::DuplicateModId(manifest.mod_id));
+                let item = stage_mod(mods_dir, &src_mod_dir, &ready_root, &staged_source)?;
+                if !seen_ids.insert(item.manifest.mod_id.clone()) {
+                    return Err(InstallError::DuplicateModId(item.manifest.mod_id));
                 }
-
-                // If the mod lived directly at `extract/`, strip ignored metadata dirs (`fomod/`,
-                // `__MACOSX/`) before staging so they never land inside `FableExtMods/<mod_id>/`.
-                if src_mod_dir == staged_source.extract_dir {
-                    archive::strip_ignored_metadata_dirs(&src_mod_dir);
-                }
-
-                let ready_dir = ready_root.join(&manifest.mod_id);
-                fs::rename(&src_mod_dir, &ready_dir)
-                    .map_err(|e| InstallError::io(&ready_dir, e))?;
-
-                let has_native_files = manifest.has_native_plugins();
-                let trust_level = manifest.trust_level();
-                let program_files = find_program_files(&ready_dir, Some(&manifest));
-
-                let target_dir = mods_dir.join(&manifest.mod_id);
-                let already_installed = target_dir.exists();
-                let existing_marker = read_install_marker(&target_dir);
-                let existing_has_marker = existing_marker.is_some();
-                let existing_version = if already_installed {
-                    ModManifest::from_file_with_options(
-                        &target_dir.join("manifest.json"),
-                        Some(&manifest.mod_id),
-                        &ManifestParseOptions::runtime(),
-                    )
-                    .ok()
-                    .map(|m| m.version)
-                } else {
-                    None
-                };
-
-                planned.push(PlannedModInstall {
-                    manifest,
-                    staged_dir: ready_dir,
-                    target_dir,
-                    archive_name: staged_source.archive_name.clone(),
-                    sha256: staged_source.sha256.clone(),
-                    trust_level,
-                    has_native_files,
-                    program_files,
-                    existing_version,
-                    already_installed,
-                    existing_has_marker,
-                    source_url: existing_marker.and_then(|m| m.source_url),
-                });
+                planned.push(item);
             }
 
             let (check_report, existing_problems) = preview_scene_check(mods_dir, &planned);
@@ -410,6 +380,73 @@ pub fn prepare_install(
     }
 }
 
+/// Reads the mod in `src_mod_dir` and moves it to `ready_root`, next to what it would replace.
+fn stage_mod(
+    mods_dir: &Path,
+    src_mod_dir: &Path,
+    ready_root: &Path,
+    staged: &archive::StagedSource,
+) -> Result<PlannedModInstall, InstallError> {
+    let mf_path = src_mod_dir.join("manifest.json");
+    let manifest = ModManifest::from_file_with_options(
+        &mf_path,
+        None,
+        &ManifestParseOptions::runtime(),
+    )
+    .map_err(|diag| InstallError::InvalidManifest {
+        path: mf_path.clone(),
+        reason: format!("{}: {} ({})", diag.code, diag.what, diag.why),
+    })?;
+
+    // If the mod lived directly at `extract/`, strip ignored metadata dirs (`fomod/`,
+    // `__MACOSX/`) before staging so they never land inside `FableExtMods/<mod_id>/`.
+    if src_mod_dir == staged.extract_dir {
+        archive::strip_ignored_metadata_dirs(src_mod_dir);
+    }
+
+    let ready_dir = ready_root.join(&manifest.mod_id);
+    if ready_dir.exists() {
+        return Err(InstallError::DuplicateModId(manifest.mod_id));
+    }
+    fs::rename(src_mod_dir, &ready_dir)
+        .map_err(|e| InstallError::io(&ready_dir, e))?;
+
+    let has_native_files = manifest.has_native_plugins();
+    let trust_level = manifest.trust_level();
+    let program_files = find_program_files(&ready_dir, Some(&manifest));
+
+    let target_dir = mods_dir.join(&manifest.mod_id);
+    let already_installed = target_dir.exists();
+    let existing_marker = read_install_marker(&target_dir);
+    let existing_has_marker = existing_marker.is_some();
+    let existing_version = if already_installed {
+        ModManifest::from_file_with_options(
+            &target_dir.join("manifest.json"),
+            Some(&manifest.mod_id),
+            &ManifestParseOptions::runtime(),
+        )
+        .ok()
+        .map(|m| m.version)
+    } else {
+        None
+    };
+
+    Ok(PlannedModInstall {
+        manifest,
+        staged_dir: ready_dir,
+        target_dir,
+        archive_name: staged.archive_name.clone(),
+        sha256: staged.sha256.clone(),
+        trust_level,
+        has_native_files,
+        program_files,
+        existing_version,
+        already_installed,
+        existing_has_marker,
+        source_url: existing_marker.and_then(|m| m.source_url),
+    })
+}
+
 /// Runs `fablex-scene`'s full check over currently installed mods combined with the staged
 /// mod(s) so conflicts, missing dependencies, and version mismatches are shown before commit.
 /// Problems that are there without the staged mod(s) too are returned apart.
@@ -417,8 +454,9 @@ fn preview_scene_check(
     mods_dir: &Path,
     planned: &[PlannedModInstall],
 ) -> (CheckReport, Vec<Diagnostic>) {
-    let (_, before) = solve_with(mods_dir, &[]);
-    let (load_order, after) = solve_with(mods_dir, planned);
+    let off = load_mods_state(mods_dir).0.off;
+    let (_, before) = solve_with(mods_dir, &[], &off);
+    let (load_order, after) = solve_with(mods_dir, planned, &off);
     let (existing, new) = after.into_iter().partition(|d| {
         let concerns_staged = planned.iter().any(|m| d.mods.contains(&m.manifest.mod_id));
         !concerns_staged
@@ -429,8 +467,12 @@ fn preview_scene_check(
     (CheckReport::from_parts(load_order, new, false), existing)
 }
 
-/// Load order and diagnostics of the library once `planned` is in it.
-fn solve_with(mods_dir: &Path, planned: &[PlannedModInstall]) -> (Vec<String>, Vec<Diagnostic>) {
+/// Load order and diagnostics of the library once `planned` is in it and `off` is switched off.
+fn solve_with(
+    mods_dir: &Path,
+    planned: &[PlannedModInstall],
+    off: &BTreeSet<String>,
+) -> (Vec<String>, Vec<Diagnostic>) {
     let parse_opts = ManifestParseOptions::runtime();
     let mut discovered = discover_mods_dir_with_options(mods_dir, &parse_opts).unwrap_or_default();
 
@@ -451,7 +493,6 @@ fn solve_with(mods_dir: &Path, planned: &[PlannedModInstall]) -> (Vec<String>, V
         .candidates
         .sort_by(|a, b| a.manifest.mod_id.cmp(&b.manifest.mod_id));
 
-    let (mods_state, _) = load_mods_state(mods_dir);
     discovered.default_load_order_path = None;
     // Preview without an existing manager load-order file so the newly staged mod is always
     // checked even if a stale `fablex_load_order.json` does not list it yet.
@@ -460,7 +501,7 @@ fn solve_with(mods_dir: &Path, planned: &[PlannedModInstall]) -> (Vec<String>, V
         discovered.diagnostics,
         &SolveOptions {
             load_order: None,
-            excluded_mods: mods_state.off,
+            excluded_mods: off.clone(),
             ..SolveOptions::default()
         },
     );

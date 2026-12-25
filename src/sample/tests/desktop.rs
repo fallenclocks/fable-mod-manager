@@ -764,6 +764,56 @@ mod gallery {
         g.click("Check again");
         g.wait_for("Some mods will not work.");
         g.shot("check-problems");
+        capture_modpack(&base.0.join("pack"), look);
+    }
+
+    /// A friend's modpack: new mods, another version, missing ones, and one with a program in it.
+    fn capture_modpack(base: &Path, look: Look) {
+        let theirs = ready_game(&base.join("friend"), &[
+            ("night_sky", "Night Sky"),
+            ("sword_glow", "Sword Glow"),
+            ("wild_rivers", "Wild Rivers"),
+            ("old_roads", "Old Roads"),
+            ("camera_tool", "Camera Tool"),
+        ]);
+        let theirs = theirs.join("FableExtMods");
+        let manifest = |id: &str, name: &str, version: &str| {
+            format!(r#"{{"schema_version":1,"mod_id":"{id}","name":"{name}","version":"{version}"}}"#)
+        };
+        std::fs::write(theirs.join("night_sky/manifest.json"), manifest("night_sky", "Night Sky", "1.4.0")).unwrap();
+        // Mods with a program in them are left out of a pack, so these are missing.
+        for id in ["old_roads", "camera_tool"] {
+            std::fs::write(theirs.join(id).join("tool.dll"), b"MZ").unwrap();
+        }
+        let link = fablex_install::SourceUrl::parse("https://www.example.com/mods/old-roads").ok();
+        let mut marker = fablex_install::InstallMarker::new("old_roads", "old_roads.zip", "0");
+        marker.source_url = link;
+        fablex_install::write_install_marker(&theirs.join("old_roads"), &marker).unwrap();
+        std::fs::write(theirs.join("_config/night_sky.toml"), "stars = 9000\n").unwrap();
+        let pack = fablex_install::export_portable_modpack_zip(&theirs, "Moonlit Albion", true, true).unwrap();
+
+        let game = ready_game(&base.join("mine"), &[("night_sky", "Night Sky"), ("own_mod", "My Own Mod")]);
+        let sky = game.join("FableExtMods/night_sky");
+        let marker = fablex_install::InstallMarker::new("night_sky", "night_sky.zip", "0");
+        fablex_install::write_install_marker(&sky, &marker).unwrap();
+        let mut g = open(&game, look);
+        g.h.state_mut().queue_install_path(pack);
+        g.wait_for("Open this modpack?");
+        g.shot("modpack-preview");
+        g.click("Open link…");
+        g.shot("modpack-link");
+        g.click("Don't open");
+        g.click("Replace mine with the versions in the pack");
+        g.shot("modpack-replace");
+        g.click("Replace mine with the versions in the pack");
+        g.click("Install 2 mods and add loadout");
+        g.wait_for("Preview: Moonlit Albion");
+        g.shot("modpack-added");
+        let bad = base.join("half.fmmpack.zip");
+        std::fs::write(&bad, b"PK").unwrap();
+        g.h.state_mut().queue_install_path(bad);
+        g.h.run();
+        g.shot("modpack-damaged");
     }
 
     const SKY_SETTINGS: &str = "stars = 400\nshooting_stars = true\nmoon_size = 1.25\n\

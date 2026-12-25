@@ -18,7 +18,7 @@ use fablex_cli::ModManager;
 use fablex_install::{
     clear_load_order, commit_install, enable_with_dependencies,
     find_matching_loadout, list_loadouts,
-    load_mods_state, prepare_install, preview_loadout, remove_mod,
+    load_mods_state, prepare_install, prepare_modpack, preview_loadout, remove_mod,
     save_layout, save_load_order, set_mod_enabled, ArchiveLimits, CategorySeparator, CommitOptions,
     DependencyGraph, InstallOutcome, InstallPlan, LoadOrderPin, Loadout, LoadoutPreview,
     LoadoutUndoSnapshot, ModLayout, ModListEntry, ModListReport, ModLoadState, PlannedPayload,
@@ -76,6 +76,7 @@ mod game_search_tests;
 mod header;
 mod install_modals;
 pub(crate) mod library_jobs;
+mod modpack_dialog;
 mod mods_page;
 mod navigation;
 mod open_folder;
@@ -284,6 +285,8 @@ pub struct ModsApp {
     pub(crate) id_table_status: String,
     pending_sources: VecDeque<PathBuf>,
     active_install_plan: Option<InstallPlan>,
+    /// A modpack that was read and waits for the player's decision.
+    modpack: Option<modpack_dialog::ModpackPrompt>,
     active_install_diffs: Vec<Option<ModUpdateDiff>>,
     pending_remove: Option<(String, String)>,
     pub(crate) pending_disable_guard: Option<(String, String, Vec<String>)>,
@@ -378,6 +381,8 @@ pub struct ModsApp {
     pub(crate) loadouts: Vec<Loadout>,
     pub(crate) loadout_name_input: String,
     pub(crate) loadout_preview: Option<LoadoutPreview>,
+    /// Whether the preview has to come into view.
+    pub(crate) scroll_to_preview: bool,
     pub(crate) last_loadout_undo: Option<(String, LoadoutUndoSnapshot)>,
     pub(crate) last_share_code: String,
     pub(crate) import_share_code_input: String,
@@ -464,6 +469,7 @@ impl ModsApp {
             id_table_status: "Checking...".to_owned(),
             pending_sources: VecDeque::from(initial_install_paths),
             active_install_plan: None,
+            modpack: None,
             active_install_diffs: Vec::new(),
             pending_remove: None,
             pending_disable_guard: None,
@@ -543,6 +549,7 @@ impl ModsApp {
             loadouts: Vec::new(),
             loadout_name_input: String::new(),
             loadout_preview: None,
+            scroll_to_preview: false,
             last_loadout_undo: None,
             last_share_code: String::new(),
             import_share_code_input: String::new(),
@@ -1335,6 +1342,7 @@ impl ModsApp {
         self.game_dir = Some(dir.to_path_buf());
         self.in_sample_mode = is_sample;
         self.active_install_plan = None;
+        self.modpack = None;
         self.active_install_diffs.clear();
         self.pending_remove = None;
         self.pending_disable_guard = None;
@@ -1549,6 +1557,7 @@ impl ModsApp {
             || self.is_opening_folder()
             || self.is_changing_library()
             || self.active_install_plan.is_some()
+            || self.modpack.is_some()
         {
             return;
         }
@@ -1556,6 +1565,22 @@ impl ModsApp {
             return;
         };
         let name = next.file_name().unwrap_or(next.as_os_str()).to_string_lossy();
+        if fablex_install::is_modpack(&next) {
+            self.write_library(format!("Reading {name}…"), move || {
+                let plan = prepare_modpack(&mods_dir, &next, &ArchiveLimits::default());
+                Box::new(move |app| {
+                    match plan {
+                        Ok(plan) if app.mods_dir.as_ref() == Some(&mods_dir) => {
+                            app.modpack = Some(modpack_dialog::ModpackPrompt::new(plan));
+                        }
+                        Ok(_) => {}
+                        Err(err) => app.push_toast(true, err.to_string(), None),
+                    }
+                    app.advance_install_queue();
+                })
+            });
+            return;
+        }
         self.write_library(format!("Reading {name}…"), move || {
             let prepared = prepare_install(&mods_dir, &next, &ArchiveLimits::default()).map(|plan| {
                 let diffs = match &plan.payload {
@@ -1592,6 +1617,7 @@ impl ModsApp {
     fn any_modal_open(&self) -> bool {
         self.is_waiting_for_jobs()
             || self.active_install_plan.is_some()
+            || self.modpack.is_some()
             || self.pending_remove.is_some()
             || self.pending_disable_guard.is_some()
             || self.launch_options_open

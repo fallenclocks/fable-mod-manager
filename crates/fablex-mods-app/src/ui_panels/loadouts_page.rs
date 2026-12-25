@@ -28,12 +28,11 @@ impl ModsApp {
         let mut do_copy_markdown = false;
         let mut do_copy_plain = false;
         let mut do_backup_zip = false;
+        let mut do_open_pack = false;
         let mut link_action = None;
         let active_match_name = self.active_matching_loadout_name();
 
-        ScrollArea::vertical()
-            .id_salt("loadouts_page_scroll")
-            .show(ui, |ui| {
+        theme::page_scroll(ui, "loadouts_page_scroll", 0.0, |ui| {
                 // Save current setup card
                 theme::card_frame(p, false, 12)
                     .inner_margin(Margin::same(14))
@@ -206,6 +205,15 @@ impl ModsApp {
 
                 if let Some(ref preview) = self.loadout_preview {
                     ui.add_space(8.0);
+                    let known = self.mod_names();
+                    let all_names = |ids: &[String]| {
+                        ids.iter().map(|id| known.of(id)).collect::<Vec<_>>().join(", ")
+                    };
+                    let top = ui.cursor().min;
+                    if std::mem::take(&mut self.scroll_to_preview) {
+                        let place = egui::Rect::from_min_size(top, egui::vec2(1.0, 1.0));
+                        ui.scroll_to_rect(place, Some(egui::Align::TOP));
+                    }
                     egui::Frame::new()
                         .fill(p.bg_card_selected)
                         .stroke(Stroke::new(1.5, p.accent))
@@ -232,14 +240,14 @@ impl ModsApp {
                                         p.accent_highlight,
                                         format!("Switch on ({})", preview.switch_on.len()),
                                     );
-                                    ui.weak(preview.switch_on.join(", "));
+                                    ui.weak(all_names(&preview.switch_on));
                                 }
                                 if !preview.switch_off.is_empty() {
                                     ui.colored_label(
                                         p.gold,
                                         format!("Switch off ({})", preview.switch_off.len()),
                                     );
-                                    ui.weak(preview.switch_off.join(", "));
+                                    ui.weak(all_names(&preview.switch_off));
                                 }
                                 if preview.order_changed {
                                     ui.colored_label(
@@ -256,7 +264,7 @@ impl ModsApp {
                                         format!(
                                             "Mod settings that change ({}): {}",
                                             preview.config_changes.len(),
-                                            preview.config_changes.join(", ")
+                                            all_names(&preview.config_changes)
                                         ),
                                     );
                                 }
@@ -267,7 +275,7 @@ impl ModsApp {
                                     .version_mismatches
                                     .iter()
                                     .map(|(id, pin, cur)| {
-                                        format!("{id} (pinned v{pin}, installed v{cur})")
+                                        format!("{} (loadout v{pin}, yours v{cur})", known.of(id))
                                     })
                                     .collect();
                                 ui.colored_label(
@@ -467,6 +475,13 @@ impl ModsApp {
                                 do_copy_plain = true;
                             }
                             if ui
+                                .button("Open modpack…")
+                                .on_hover_text("Look at a friend's modpack (.fmmpack.zip) before anything changes")
+                                .clicked()
+                            {
+                                do_open_pack = true;
+                            }
+                            if ui
                                 .button("Back up settings")
                                 .on_hover_text("Saves mod settings, loadouts and load order as a zip in FableExtMods/_backups/")
                                 .clicked()
@@ -526,6 +541,11 @@ impl ModsApp {
                 "Mod list copied.".to_owned(),
                 None,
             );
+        }
+        if do_open_pack {
+            if let Some(path) = self.platform.pick_mod_archive() {
+                self.queue_install_path(path);
+            }
         }
         if do_backup_zip {
             match export_config_backup_zip(&mods_dir) {
@@ -593,13 +613,7 @@ impl ModsApp {
                     self.import_share_code_input.clear();
                     self.library_edited();
                     self.loadouts = list_loadouts(&mods_dir);
-                    let installed_ids: Vec<String> = self
-                        .report
-                        .as_ref()
-                        .map(|r| r.mods.iter().map(|m| m.mod_id.clone()).collect())
-                        .unwrap_or_default();
-                    self.loadout_preview =
-                        Some(preview_loadout(&mods_dir, &imported, &installed_ids));
+                    self.preview_loadout(&mods_dir, &imported);
                     self.push_toast(
                         false,
                         format!("{saved_as} Check what changes before you apply it.{left_out}"),
@@ -613,12 +627,7 @@ impl ModsApp {
         }
 
         if let Some(target) = preview_target {
-            let installed_ids: Vec<String> = self
-                .report
-                .as_ref()
-                .map(|r| r.mods.iter().map(|m| m.mod_id.clone()).collect())
-                .unwrap_or_default();
-            self.loadout_preview = Some(preview_loadout(&mods_dir, &target, &installed_ids));
+            self.preview_loadout(&mods_dir, &target);
         }
 
         if let Some(name) = delete_target {
@@ -665,6 +674,7 @@ impl ModsApp {
                     load_order: preview.target_load_order,
                     pinned_versions: preview.pinned_versions,
                     configs: preview.target_configs,
+                    mod_names: preview.mod_names,
                     source_links: preview.source_links,
                 };
                 match apply_full_loadout(&mods_dir, &loadout, &installed_ids) {

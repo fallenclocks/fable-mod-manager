@@ -1183,3 +1183,91 @@ fn the_details_are_as_wide_as_their_tabs() {
     let id = last.rect();
     assert!(id.right() <= 1024.0 - 14.0, "{id:?}");
 }
+
+/// A modpack of a friend who has `ids`, with a link for each.
+fn friends_pack(w: &Window, ids: &[&str], with_mods: bool) -> std::path::PathBuf {
+    let friend = w._game.path().join("friend");
+    make_library(&friend, ids);
+    let mods = friend.join("FableExtMods");
+    fs::create_dir_all(mods.join("_config")).unwrap();
+    for id in ids {
+        // A pack leaves out mods with program files.
+        fs::remove_dir_all(mods.join(id).join("plugins")).unwrap();
+        let manifest = format!(
+            r#"{{"schema_version": 1, "mod_id": "{id}", "name": "The {id} mod", "version": "2.0.0"}}"#
+        );
+        fs::write(mods.join(id).join("manifest.json"), manifest).unwrap();
+        let mut marker = fablex_install::InstallMarker::new(*id, "x.zip", "0");
+        marker.source_url = SourceUrl::parse(&format!("https://www.example.com/{id}")).ok();
+        fablex_install::write_install_marker(&mods.join(id), &marker).unwrap();
+    }
+    fablex_install::export_portable_modpack_zip(&mods, "Friends", with_mods, true).unwrap()
+}
+
+#[test]
+fn a_modpack_is_shown_before_it_changes_anything_and_can_be_undone() {
+    let mut w = window(&["alpha", "bravo"], ViewDensity::Compact, [1024.0, 680.0]);
+    let pack = friends_pack(&w, &["bravo", "carol", "delta"], true);
+    w.h.state_mut().queue_install_path(pack.clone());
+    w.h.run();
+    assert!(w.h.query_by_label("Open this modpack?").is_some());
+    assert!(w.h.query_by_label("Will be installed (2)").is_some());
+    assert!(w.h.query_by_label("yours v1.0.0, the pack's v2.0.0").is_some());
+    w.press(egui::Key::Escape);
+    assert!(w.h.query_by_label("Open this modpack?").is_none());
+    assert_eq!(w.order(), ["alpha", "bravo"]);
+
+    w.h.state_mut().queue_install_path(pack);
+    w.h.run();
+    w.click(w.rect("Install 2 mods and add loadout").center(), LEFT);
+    assert_eq!(w.app().active_page, ActivePage::Loadouts);
+    let off = |w: &Window| -> Vec<String> {
+        let mods = w.app().ordered_mod_entries();
+        mods.into_iter().filter(|m| m.player_off).map(|m| m.mod_id).collect()
+    };
+    assert_eq!(off(&w), ["carol", "delta"], "nothing is on before the loadout is applied");
+    assert!(w.h.query_by_label("The carol mod, The delta mod").is_some());
+
+    let apply = w.rect("Apply loadout");
+    assert!(apply.bottom() < 680.0, "{apply:?}");
+    w.click(apply.center(), LEFT);
+    assert_eq!(off(&w), ["alpha"]);
+    w.click(w.rect("Undo").center(), LEFT);
+    assert_eq!(off(&w), ["carol", "delta"]);
+}
+
+#[test]
+fn a_link_in_a_modpack_opens_only_after_a_question() {
+    let mut w = window(&["alpha"], ViewDensity::Compact, [1024.0, 680.0]);
+    let pack = friends_pack(&w, &["carol"], false);
+    w.h.state_mut().queue_install_path(pack);
+    w.h.run();
+    assert!(w.h.query_by_label("Not in the pack (1)").is_some());
+    assert!(w.h.query_by_label("The carol mod").is_some());
+    // The question comes up each time, and Escape goes back to the pack.
+    for _ in 0..2 {
+        w.click(w.rect("Open link…").center(), LEFT);
+        assert!(w.h.query_by_label("Open this address in your browser?").is_some());
+        assert!(w.h.query_by_label("Site: www.example.com").is_some());
+        assert!(w.h.query_by_label("Open this modpack?").is_none());
+        w.press(egui::Key::Escape);
+        assert!(w.h.query_by_label("Open this modpack?").is_some());
+    }
+    w.click(w.rect("Add loadout").center(), LEFT);
+    assert!(w.h.query_by_label("Open link for The carol mod…").is_some());
+    assert_eq!(w.order(), ["alpha"]);
+}
+
+#[test]
+fn a_damaged_modpack_says_so_and_the_next_file_opens() {
+    let mut w = window(&["alpha"], ViewDensity::Compact, [1024.0, 680.0]);
+    let bad = w._game.path().join("bad.fmmpack.zip");
+    fs::write(&bad, b"PK half a file").unwrap();
+    let good = friends_pack(&w, &["carol"], false);
+    w.h.state_mut().queue_install_path(bad);
+    w.h.state_mut().queue_install_path(good);
+    w.h.run();
+    let said = "damaged or was not downloaded completely";
+    assert!(w.app().toasts.iter().any(|t| t.is_error && t.message.contains(said)));
+    assert!(w.h.query_by_label("Open this modpack?").is_some());
+}

@@ -92,6 +92,12 @@ impl ModsApp {
                     PaletteCommand::AddModFromArchive,
                 ));
                 items.push((
+                    "Open a friend's modpack…".to_owned(),
+                    "Action",
+                    Icon::Loadouts,
+                    PaletteCommand::AddModFromArchive,
+                ));
+                items.push((
                     "Add a mod from a folder…".to_owned(),
                     "Action",
                     Icon::Folder,

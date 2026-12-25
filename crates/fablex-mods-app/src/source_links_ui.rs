@@ -33,7 +33,7 @@ impl LinkOrigin {
     const fn text(self) -> &'static str {
         match self {
             Self::Player => "This is the address saved with your installed mod. This app hasn't checked the site.",
-            Self::Loadout => "This address came from the author of the share code or loadout. It hasn't been checked. Only open it if you trust the site.",
+            Self::Loadout => "This address came from the person who shared the loadout or modpack. It hasn't been checked. Only open it if you trust the site.",
         }
     }
 }
@@ -235,17 +235,18 @@ impl SourceLinksState {
             ui.colored_label(p.coral, format!("Mods you don't have ({})", missing.len()));
             if missing.iter().any(|id| preview.source_links.contains_key(id)) {
                 ui.label(small(
-                    "The links came from the author of the share code or loadout. They haven't been checked.",
+                    "The links came from the person who shared this. They haven't been checked.",
                     p.gold,
                 ));
             }
             for mod_id in missing.iter().take(MISSING_MODS_SHOWN) {
                 ui.add_space(4.0);
                 let version = preview.pinned_versions.get(mod_id);
+                let name = preview.mod_names.get(mod_id).filter(|n| !n.is_empty()).unwrap_or(mod_id);
                 ui.label(
                     RichText::new(version.map_or_else(
-                        || mod_id.clone(),
-                        |v| format!("{mod_id} (v{v})"),
+                        || name.to_owned(),
+                        |v| format!("{name} (v{v})"),
                     ))
                     .strong()
                     .color(p.text_primary),
@@ -255,10 +256,10 @@ impl SourceLinksState {
                 };
                 address_label(ui, p, url);
                 ui.horizontal_wrapped(|ui| {
-                    if ui.button(format!("Open link for {mod_id}…")).clicked() {
+                    if ui.button(format!("Open link for {name}…")).clicked() {
                         action = Some(LinkAction::Open(url.clone()));
                     }
-                    if ui.button(format!("Copy link for {mod_id}")).clicked() {
+                    if ui.button(format!("Copy link for {name}")).clicked() {
                         action = Some(LinkAction::Copy(url.clone()));
                     }
                 });

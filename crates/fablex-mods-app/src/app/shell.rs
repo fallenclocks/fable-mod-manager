@@ -329,6 +329,7 @@ impl ModsApp {
         }
 
         self.render_install_confirm_modal(&ctx, &p);
+        self.render_modpack_dialog(&ctx, &p);
         self.render_remove_confirm_modal(&ctx, &p);
         self.render_disable_guard_modal(&ctx, &p);
         self.render_launch_options_modal(&ctx, &p);

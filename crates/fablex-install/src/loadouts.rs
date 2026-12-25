@@ -52,6 +52,10 @@ pub struct Loadout {
     /// Optional per-mod player config snapshots (`mod_id -> _config/<mod_id>.toml`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub configs: BTreeMap<String, String>,
+    /// Optional names of the mods (`mod_id -> name`), so that a missing one can be named. Older
+    /// versions ignore this field.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub mod_names: BTreeMap<String, String>,
     /// Optional web addresses the mods came from (`mod_id -> address`). Older versions ignore this
     /// field. In an imported loadout they were chosen by the code's author.
     #[serde(
@@ -71,6 +75,7 @@ impl Default for Loadout {
             load_order: Vec::new(),
             pinned_versions: BTreeMap::new(),
             configs: BTreeMap::new(),
+            mod_names: BTreeMap::new(),
             source_links: BTreeMap::new(),
         }
     }
@@ -112,6 +117,8 @@ pub struct LoadoutPreview {
     pub missing_mods: Vec<String>,
     /// Pinned versions from the loadout.
     pub pinned_versions: BTreeMap<String, String>,
+    /// Names of the mods from the loadout, which may be somebody else's.
+    pub mod_names: BTreeMap<String, String>,
     /// Web addresses from the loadout, also for mods that are installed.
     pub source_links: BTreeMap<String, SourceUrl>,
 }
@@ -179,6 +186,7 @@ pub fn save_loadout(mods_dir: &Path, name: &str) -> Result<Loadout, InstallError
 
     let mut pinned_versions = BTreeMap::new();
     let mut configs = BTreeMap::new();
+    let mut mod_names = BTreeMap::new();
     let mut source_links = BTreeMap::new();
     if mods_dir.is_dir() {
         let discovered =
@@ -187,6 +195,7 @@ pub fn save_loadout(mods_dir: &Path, name: &str) -> Result<Loadout, InstallError
         for cand in discovered.candidates {
             let mod_id = cand.manifest.mod_id;
             pinned_versions.insert(mod_id.clone(), cand.manifest.version);
+            mod_names.insert(mod_id.clone(), cand.manifest.name);
             if let Some(url) = source_url_of(cand.mod_dir.as_deref()) {
                 source_links.insert(mod_id.clone(), url);
             }
@@ -204,6 +213,7 @@ pub fn save_loadout(mods_dir: &Path, name: &str) -> Result<Loadout, InstallError
         load_order,
         pinned_versions,
         configs,
+        mod_names,
         source_links,
     };
 
@@ -230,7 +240,7 @@ pub fn write_loadout_file(mods_dir: &Path, loadout: &Loadout) -> Result<(), Inst
     write_loadout_to(&target, &normalized)
 }
 
-fn write_loadout_to(target: &Path, loadout: &Loadout) -> Result<(), InstallError> {
+pub(crate) fn write_loadout_to(target: &Path, loadout: &Loadout) -> Result<(), InstallError> {
     let mut bytes = serde_json::to_vec_pretty(loadout)?;
     bytes.push(b'\n');
     atomic_write(target, &bytes)
@@ -328,6 +338,7 @@ pub fn preview_loadout(
         version_mismatches,
         missing_mods,
         pinned_versions: loadout.pinned_versions.clone(),
+        mod_names: loadout.mod_names.clone(),
         source_links: loadout.source_links.clone(),
     }
 }
@@ -476,13 +487,6 @@ pub fn decode_loadout_code(code: &str) -> Result<Loadout, InstallError> {
 
 /// Decodes and validates a shareable loadout code, reporting links that were left out.
 pub fn decode_share_code(code: &str) -> Result<DecodedShareCode, InstallError> {
-    /// Second look at the links alone, because [`Loadout`] drops refused ones without a word.
-    #[derive(Deserialize)]
-    struct RawLinks {
-        #[serde(default)]
-        source_links: serde_json::Value,
-    }
-
     let trimmed = code.trim();
     let payload = trimmed.strip_prefix(SHARE_CODE_PREFIX).ok_or_else(|| {
         InstallError::InvalidShareCode(
@@ -495,8 +499,40 @@ pub fn decode_share_code(code: &str) -> Result<DecodedShareCode, InstallError> {
             "Share code payload exceeds maximum allowed size.".to_owned(),
         ));
     }
-    let mut loadout: Loadout = serde_json::from_slice(&bytes)?;
+    parse_loadout(&bytes)
+}
+
+/// `raw` without line breaks and invisible characters that change how text reads, and not longer
+/// than `max` characters. For names and versions from somebody else.
+pub(crate) fn clean_text(raw: &str, max: usize) -> String {
+    let hidden = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+                | '\u{2060}'..='\u{206f}' | '\u{feff}')
+    };
+    let kept: String = raw.chars().filter(|c| !hidden(*c)).take(max).collect();
+    kept.trim().to_owned()
+}
+
+/// Reads and checks a loadout that somebody else made.
+pub(crate) fn parse_loadout(bytes: &[u8]) -> Result<DecodedShareCode, InstallError> {
+    /// Second look at the links alone, because [`Loadout`] drops refused ones without a word.
+    #[derive(Deserialize)]
+    struct RawLinks {
+        #[serde(default)]
+        source_links: serde_json::Value,
+    }
+
+    let mut loadout: Loadout = serde_json::from_slice(bytes)?;
     loadout.name = validate_loadout_name(&loadout.name)?;
+    loadout.pinned_versions.retain(|id, _| validate_mod_id(id).is_ok());
+    for version in loadout.pinned_versions.values_mut() {
+        *version = clean_text(version, 40);
+    }
+    loadout.mod_names.retain(|id, _| validate_mod_id(id).is_ok());
+    for name in loadout.mod_names.values_mut() {
+        *name = clean_text(name, 80);
+    }
     loadout.schema_version = LOADOUT_SCHEMA_VERSION;
 
     for id in &loadout.off {
@@ -520,7 +556,7 @@ pub fn decode_share_code(code: &str) -> Result<DecodedShareCode, InstallError> {
             )));
         }
     }
-    let raw: RawLinks = serde_json::from_slice(&bytes)?;
+    let raw: RawLinks = serde_json::from_slice(bytes)?;
     Ok(DecodedShareCode {
         loadout,
         dropped_links: check_links(&raw.source_links).1,
@@ -562,7 +598,7 @@ pub fn import_loadout_code(mods_dir: &Path, code: &str) -> Result<ImportedLoadou
 ///
 /// A name is taken if a saved loadout has it in any letter case, or if its file already exists,
 /// even one that can't be read as a loadout.
-fn free_loadout_name(mods_dir: &Path, name: &str) -> String {
+pub(crate) fn free_loadout_name(mods_dir: &Path, name: &str) -> String {
     let dir = loadouts_dir(mods_dir);
     let used: BTreeSet<String> = list_loadouts(mods_dir)
         .iter()
@@ -781,11 +817,13 @@ pub fn export_portable_modpack_zip(
 
     let mut pinned_versions = BTreeMap::new();
     let mut configs = BTreeMap::new();
+    let mut mod_names = BTreeMap::new();
     let mut source_links = BTreeMap::new();
     let mut mod_dirs_to_pack: Vec<(String, PathBuf)> = Vec::new();
     for cand in discovered.candidates {
         let mod_id = cand.manifest.mod_id.clone();
         pinned_versions.insert(mod_id.clone(), cand.manifest.version.clone());
+        mod_names.insert(mod_id.clone(), cand.manifest.name.clone());
         if include_source_links {
             if let Some(url) = source_url_of(cand.mod_dir.as_deref()) {
                 source_links.insert(mod_id.clone(), url);
@@ -812,9 +850,11 @@ pub fn export_portable_modpack_zip(
         load_order,
         pinned_versions,
         configs,
+        mod_names,
         source_links,
     };
-    let share_code = encode_loadout_code(&loadout)?;
+    // The settings of many mods do not fit in a share code. The pack has them anyway.
+    let share_code = encode_loadout_code(&loadout).unwrap_or_default();
 
     let slug: String = clean_name
         .chars()
@@ -834,27 +874,23 @@ pub fn export_portable_modpack_zip(
 
     let file = File::create(&zip_path).map_err(|e| InstallError::io(&zip_path, e))?;
     let mut writer = ZipWriter::new(file);
-    let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
-
     let manifest_json = serde_json::json!({
-        "schema_version": 1,
+        "schema_version": crate::modpack::MODPACK_SCHEMA_VERSION,
         "pack_name": clean_name,
         "exported_at": utc_rfc3339_now(),
         "includes_sandboxed_mods": include_sandboxed_mods,
         "share_code": share_code,
         "loadout": loadout,
     });
-    if let Ok(bytes) = serde_json::to_vec_pretty(&manifest_json) {
-        let _ = writer.start_file("fmm-modpack.json", opts);
-        let _ = writer.write_all(&bytes);
-    }
+    let written = |e: std::io::Error| InstallError::io(&zip_path, e);
+    let bytes = serde_json::to_vec_pretty(&manifest_json)?;
+    crate::modpack::add_file(&mut writer, crate::modpack::MODPACK_FILE, &bytes).map_err(written)?;
 
     let lo_file = mods_dir.join("fablex_load_order.json");
     if lo_file.is_file() {
         if let Ok(bytes) = fs::read(&lo_file) {
             if (bytes.len() as u64) <= MAX_ENTRY_BYTES {
-                let _ = writer.start_file("fablex_load_order.json", opts);
-                let _ = writer.write_all(&bytes);
+                let _ = crate::modpack::add_file(&mut writer, "fablex_load_order.json", &bytes);
             }
         }
     }
@@ -866,7 +902,6 @@ pub fn export_portable_modpack_zip(
                 &mut writer,
                 &dir,
                 folder,
-                opts,
                 MAX_ENTRY_BYTES,
                 include_source_links,
             );
@@ -875,14 +910,14 @@ pub fn export_portable_modpack_zip(
 
     if include_sandboxed_mods {
         for (mod_id, dir) in mod_dirs_to_pack {
-            append_dir_to_zip(
-                &mut writer,
-                &dir,
-                &format!("mods/{mod_id}"),
-                opts,
-                MAX_ENTRY_BYTES,
-                include_source_links,
-            );
+            let folder = format!("mods/{mod_id}");
+            let added = crate::modpack::add_mod_folder(&mut writer, &dir, &folder, include_source_links);
+            if let Err(err) = added {
+                // A pack that lacks a file would not be the same mod.
+                drop(writer);
+                let _ = fs::remove_file(&zip_path);
+                return Err(err);
+            }
         }
     }
 
@@ -896,7 +931,6 @@ fn append_dir_to_zip(
     writer: &mut ZipWriter<File>,
     dir: &Path,
     prefix: &str,
-    opts: SimpleFileOptions,
     max_bytes: u64,
     keep_links: bool,
 ) {
@@ -917,7 +951,7 @@ fn append_dir_to_zip(
         };
         let entry_name = format!("{prefix}/{name}");
         if meta.is_dir() {
-            append_dir_to_zip(writer, &path, &entry_name, opts, max_bytes, keep_links);
+            append_dir_to_zip(writer, &path, &entry_name, max_bytes, keep_links);
         } else if meta.is_file() && meta.len() <= max_bytes {
             if let Ok(mut bytes) = fs::read(&path) {
                 let may_hold_links = prefix == LOADOUTS_REL_DIR || name == INSTALL_MARKER_FILE;
@@ -927,16 +961,14 @@ fn append_dir_to_zip(
                     };
                     bytes = stripped;
                 }
-                if writer.start_file(entry_name, opts).is_ok() {
-                    let _ = writer.write_all(&bytes);
-                }
+                let _ = crate::modpack::add_file(writer, &entry_name, &bytes);
             }
         }
     }
 }
 
 /// A loadout file or install record without its links, or `None` if it is not a JSON object.
-fn without_links(json: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn without_links(json: &[u8]) -> Option<Vec<u8>> {
     let mut value: serde_json::Value = serde_json::from_slice(json).ok()?;
     let fields = value.as_object_mut()?;
     fields.remove("source_links");
@@ -983,7 +1015,7 @@ fn find_loadout_file(dir: &Path, name: &str) -> Option<PathBuf> {
     None
 }
 
-fn loadout_filename(name: &str) -> String {
+pub(crate) fn loadout_filename(name: &str) -> String {
     let mut slug = String::new();
     let mut last_dash = false;
     for ch in name.chars() {
@@ -1255,6 +1287,7 @@ mod tests {
             off: BTreeSet::from([off.to_owned()]),
             load_order: Vec::new(),
             pinned_versions: BTreeMap::new(),
+            mod_names: BTreeMap::new(),
             configs: BTreeMap::new(),
             source_links: BTreeMap::new(),
         })

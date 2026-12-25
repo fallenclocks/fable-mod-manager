@@ -30,7 +30,8 @@ impl ModsApp {
                 // The list on Mods draws only the rows in view, so it scrolls by itself.
                 let needed = match self.active_page {
                     ActivePage::DataConflicts | ActivePage::Logs | ActivePage::Bisector
-                    | ActivePage::Doctor | ActivePage::Tools | ActivePage::Updates => 360.0,
+                    | ActivePage::Doctor | ActivePage::Tools | ActivePage::Updates
+                    | ActivePage::Loadouts => 360.0,
                     _ => 0.0,
                 };
                 let id = ("whole_page", self.active_page);

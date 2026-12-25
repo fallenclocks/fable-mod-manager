@@ -39,6 +39,14 @@ const NOTES: &[Notes] = &[Notes {
             "Text size goes up to 150%, and everything fits in small windows.",
         ),
         (
+            "Open a friend's modpack",
+            "You see what is in it first, and it becomes a new loadout next to your own setup.",
+        ),
+        (
+            "Works with the keyboard",
+            "Tab goes through the window in order, and the arrow keys and Space work in the mod list.",
+        ),
+        (
             "Old copies",
             "Settings shows how much space old mod versions take, and can move them to the Recycle Bin.",
         ),

@@ -370,7 +370,7 @@ fn problem_counts(errors: usize, warnings: usize) -> String {
     errs.into_iter().chain(warns).collect::<Vec<_>>().join(", ")
 }
 
-fn list_problems(ui: &mut Ui, diagnostics: &[Diagnostic], name: &dyn Fn(&str) -> String) {
+pub(super) fn list_problems(ui: &mut Ui, diagnostics: &[Diagnostic], name: &dyn Fn(&str) -> String) {
     const SHOWN: usize = 8;
     let problems = || diagnostics.iter().filter(|d| d.severity != Severity::Info);
     for d in problems().take(SHOWN) {

@@ -85,6 +85,9 @@ pub enum InstallError {
     /// A share code that cannot be read, or a loadout that does not fit in one.
     #[error("{0}")]
     InvalidShareCode(String),
+    /// A modpack that cannot be opened.
+    #[error("{0}")]
+    InvalidModpack(String),
     /// State or marker JSON failed to serialize.
     #[error("JSON error: {0}")]
     Json(#[from] serde_json::Error),

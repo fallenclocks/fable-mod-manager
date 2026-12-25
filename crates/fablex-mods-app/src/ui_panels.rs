@@ -8,7 +8,7 @@ use egui::{vec2, Color32, CornerRadius, Margin, RichText, ScrollArea, Sense, Str
 use fablex_install::{
     apply_full_loadout, delete_loadout, diff_loadouts,
     export_config_backup_zip, import_loadout_code, list_loadouts,
-    preview_loadout, restore_full_snapshot, save_loadout, Loadout, LOADOUT_SCHEMA_VERSION,
+    restore_full_snapshot, save_loadout, Loadout, LOADOUT_SCHEMA_VERSION,
 };
 use fablex_scene::{BisectOutcome, BisectVerdict};
 
