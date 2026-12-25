@@ -25,8 +25,7 @@ impl ModsApp {
         let mut do_apply = false;
         let mut clear_preview = false;
         let mut do_import_code = false;
-        let mut do_copy_markdown = false;
-        let mut do_copy_plain = false;
+        let mut do_copy_list = false;
         let mut do_backup_zip = false;
         let mut do_open_pack = false;
         let mut link_action = None;
@@ -461,18 +460,11 @@ impl ModsApp {
                         ui.add_space(6.0);
                         ui.horizontal_wrapped(|ui| {
                             if ui
-                                .button("Copy mod list (Markdown)")
-                                .on_hover_text("A table for Discord or Nexus")
-                                .clicked()
-                            {
-                                do_copy_markdown = true;
-                            }
-                            if ui
-                                .button("Copy mod list (text)")
+                                .button("Copy mod list")
                                 .on_hover_text("One mod per line, + for on and - for off")
                                 .clicked()
                             {
-                                do_copy_plain = true;
+                                do_copy_list = true;
                             }
                             if ui
                                 .button("Open modpack…")
@@ -522,19 +514,9 @@ impl ModsApp {
                     });
             });
 
-        if do_copy_markdown {
+        if do_copy_list {
             let entries = self.ordered_mod_entries();
-            let text = mod_insights::export_modlist_markdown(&entries, false);
-            ui.ctx().copy_text(text);
-            self.push_toast(
-                false,
-                "Mod list copied.".to_owned(),
-                None,
-            );
-        }
-        if do_copy_plain {
-            let entries = self.ordered_mod_entries();
-            let text = mod_insights::export_modlist_plain(&entries, false);
+            let text = mod_insights::mod_list_text(&entries);
             ui.ctx().copy_text(text);
             self.push_toast(
                 false,

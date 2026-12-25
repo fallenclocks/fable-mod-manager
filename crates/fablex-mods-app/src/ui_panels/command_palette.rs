@@ -14,7 +14,7 @@ enum PaletteCommand {
     ToggleDensity,
     AutoSortOrder,
     UndoLast,
-    CopyMarkdownModlist,
+    CopyModList,
     BackupConfigsZip,
     Refresh,
     LaunchOptions,
@@ -110,10 +110,10 @@ impl ModsApp {
                     PaletteCommand::AutoSortOrder,
                 ));
                 items.push((
-                    "Copy mod list (Markdown)".to_owned(),
+                    "Copy mod list".to_owned(),
                     "Export",
                     Icon::Loadouts,
-                    PaletteCommand::CopyMarkdownModlist,
+                    PaletteCommand::CopyModList,
                 ));
                 items.push((
                     "Back up settings and loadouts".to_owned(),
@@ -557,9 +557,9 @@ impl ModsApp {
                 PaletteCommand::ToggleDensity => self.toggle_density(),
                 PaletteCommand::AutoSortOrder => self.auto_sort_load_order(),
                 PaletteCommand::UndoLast => self.execute_undo(),
-                PaletteCommand::CopyMarkdownModlist => {
+                PaletteCommand::CopyModList => {
                     let entries = self.ordered_mod_entries();
-                    ctx.copy_text(mod_insights::export_modlist_markdown(&entries, false));
+                    ctx.copy_text(mod_insights::mod_list_text(&entries));
                     self.push_toast(
                         false,
                         "Mod list copied.".to_owned(),

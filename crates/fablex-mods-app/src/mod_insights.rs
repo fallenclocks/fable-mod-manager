@@ -96,45 +96,11 @@ pub fn format_bytes(bytes: u64) -> String {
     }
 }
 
-/// Exports the ordered modlist as a clean Markdown table for Discord / GitHub / Nexus posts.
+/// The mods in load order as plain text, to paste anywhere (`+` is on, `-` is off).
 #[must_use]
-pub fn export_modlist_markdown(entries: &[ModListEntry], active_only: bool) -> String {
-    let mut out = String::from("# Fable Modlist\n\n| # | Status | Name | Mod ID | Version |\n|---:|:---:|---|---|---|\n");
-    let mut shown = 0usize;
-    for (idx, m) in entries.iter().enumerate() {
-        if active_only && m.player_off {
-            continue;
-        }
-        shown += 1;
-        let status = if m.player_off { "OFF" } else { "ON" };
-        let ver = if m.version.is_empty() {
-            "-"
-        } else {
-            m.version.as_str()
-        };
-        out.push_str(&format!(
-            "| {} | {} | {} | `{}` | {} |\n",
-            idx + 1,
-            status,
-            m.name.replace('|', "/"),
-            m.mod_id,
-            ver
-        ));
-    }
-    if shown == 0 {
-        out.push_str("| - | - | *(No mods)* | - | - |\n");
-    }
-    out
-}
-
-/// Exports the ordered modlist as concise plain text (`+` enabled, `-` disabled).
-#[must_use]
-pub fn export_modlist_plain(entries: &[ModListEntry], active_only: bool) -> String {
+pub fn mod_list_text(entries: &[ModListEntry]) -> String {
     let mut out = String::new();
     for (idx, m) in entries.iter().enumerate() {
-        if active_only && m.player_off {
-            continue;
-        }
         let mark = if m.player_off { '-' } else { '+' };
         let ver = if m.version.is_empty() {
             String::new()

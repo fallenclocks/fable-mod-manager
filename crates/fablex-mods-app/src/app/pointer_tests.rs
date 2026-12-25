@@ -1275,3 +1275,20 @@ fn a_damaged_modpack_says_so_and_the_next_file_opens() {
     assert!(w.app().toasts.iter().any(|t| t.is_error && t.message.contains(said)));
     assert!(w.h.query_by_label("Open this modpack?").is_some());
 }
+
+#[test]
+fn the_mod_list_is_copied_as_text_from_one_button() {
+    let mut w = window(&["alpha", "bravo"], ViewDensity::Compact, [1280.0, 800.0]);
+    w.click(w.rect("bravo (bravo)").center(), LEFT);
+    w.h.state_mut().navigate_to_page(ActivePage::Loadouts);
+    w.h.run();
+    w.click(w.rect("Copy mod list").center(), LEFT);
+    let copied = w.h.output().platform_output.commands.iter().find_map(|c| match c {
+        egui::OutputCommand::CopyText(text) => Some(text.clone()),
+        _ => None,
+    });
+    let expected = "  1. [+] alpha (alpha) v1.0.0\n  2. [-] bravo (bravo) v1.0.0\n";
+    assert_eq!(crate::mod_insights::mod_list_text(&w.app().ordered_mod_entries()), expected);
+    assert!(copied.is_none_or(|text| text == expected));
+    assert!(w.app().toasts.iter().any(|t| t.message == "Mod list copied."));
+}
