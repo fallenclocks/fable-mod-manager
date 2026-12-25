@@ -353,10 +353,20 @@ fn setting(w: &Window) -> i64 {
     }
 }
 
+fn put_fableext(game: &Path) {
+    let bin = game.join("FableExtMods/_bin");
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(bin.join("fablex_core.dll"), b"MZ core").unwrap();
+    fs::write(game.join("version.dll"), b"MZ FABLEX_PROXY_BOOT").unwrap();
+    fs::write(game.join("Fable.exe"), b"MZ").unwrap();
+}
+
 /// Starts the app again on the same library, as if it had been closed or had crashed.
 fn reopen(w: Window) -> Window {
     let Window { h, _game: game } = w;
     drop(h);
+    // Without it, that is the most serious problem.
+    put_fableext(game.path());
     window_on(game, ViewDensity::Compact, [1280.0, 800.0])
 }
 
@@ -952,4 +962,51 @@ fn what_is_new_shows_once_after_an_update_and_never_on_a_first_start() {
 
     let w = start(Some(latest));
     assert!(!w.app().any_modal_open());
+}
+
+/// The names are long and there are many, as in a real library.
+#[test]
+fn the_crash_finder_keeps_its_answers_in_view_with_many_mods() {
+    let ids: Vec<String> = (0..60).map(|i| format!("mod_{i:02}")).collect();
+    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let game = TempDir::new().unwrap();
+    make_library(game.path(), &ids);
+    put_fableext(game.path());
+    for id in &ids {
+        let file = game.path().join("FableExtMods").join(id).join("manifest.json");
+        let text = fs::read_to_string(&file).unwrap();
+        let named = text.replace(&format!(r#""name": "{id}""#), &format!(r#""name": "Albion {id}""#));
+        fs::write(file, named).unwrap();
+    }
+    // A log error is more serious than a missing working folder.
+    let logs = game.path().join("FableExtMods/_runtime/logs");
+    fs::create_dir_all(&logs).unwrap();
+    let line = r#"{"timestamp":"2027-02-20T19:04:12Z","level":"error","mod_id":"mod_42","message":"stopped"}"#;
+    fs::write(logs.join("fablex.jsonl"), line).unwrap();
+
+    let mut w = window_on(game, ViewDensity::Compact, [640.0, 400.0]);
+    assert!(w.h.query_by_label("The last game log has 1 error.").is_some());
+    w.h.state_mut().active_page = ActivePage::Logs;
+    w.h.run();
+    assert!(w.h.query_by_label("1 error").is_some());
+    assert!(w.h.query_by_label("Switch off Albion mod_42").is_some());
+
+    w.h.state_mut().active_page = ActivePage::Bisector;
+    w.h.run();
+    w.click(w.rect("Start").center(), LEFT);
+    let screen = Rect::from_min_size(Pos2::ZERO, vec2(640.0, 400.0));
+    for test in 0..4 {
+        for answer in ["Play to test", "It worked", "It crashed", "Stop and restore my mods"] {
+            assert!(screen.contains_rect(w.rect(answer)), "{answer}, test {test}");
+        }
+        assert!(w.h.query_by_label("Albion mod_42").is_some(), "the likely cause is named");
+        w.click(w.rect("It crashed").center(), LEFT);
+    }
+    w.h.state_mut().active_page = ActivePage::Mods;
+    w.h.run();
+    assert!(w.h.query_by_label_contains("The crash finder is running. ").is_some());
+    w.click(w.rect("Open crash finder").center(), LEFT);
+    w.click(w.rect("Stop and restore my mods").center(), LEFT);
+    let mods = w.app().report.as_ref().unwrap();
+    assert!(mods.mods.iter().all(|m| !m.player_off));
 }

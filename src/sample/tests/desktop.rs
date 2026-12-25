@@ -571,6 +571,8 @@ mod gallery {
         g.click("Find a crashing mod");
         g.click("Start");
         g.shot("many-crash-finder");
+        g.click("It crashed");
+        g.shot("many-crash-finder-2");
         g.click("Mods");
         g.shot("many-crash-finder-mods");
 
@@ -766,6 +768,12 @@ options = [{ value = "deep", label = "Deep blue" }, { value = "aurora", label = 
                 #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
                 fn capture_large_library_dark() {
                     capture_large_library(Look { size: $size, zoom: $zoom, mode: ThemeMode::Dark });
+                }
+
+                #[test]
+                #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
+                fn capture_large_library_light() {
+                    capture_large_library(Look { size: $size, zoom: $zoom, mode: ThemeMode::Light });
                 }
 
                 #[test]

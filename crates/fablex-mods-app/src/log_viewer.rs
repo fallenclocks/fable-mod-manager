@@ -34,10 +34,10 @@ impl LogLevel {
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
-            Self::Error => "ERROR",
-            Self::Warn => "WARN",
-            Self::Info => "INFO",
-            Self::Debug => "DEBUG",
+            Self::Error => "Error",
+            Self::Warn => "Warning",
+            Self::Info => "Info",
+            Self::Debug => "Debug",
         }
     }
 }

@@ -48,9 +48,7 @@ impl ModsApp {
             .map(|r| r.mods.iter().map(|m| m.mod_id.clone()).collect())
             .unwrap_or_default();
 
-        ScrollArea::vertical()
-            .id_salt("tools_page_scroll")
-            .show(ui, |ui| match self.tools.tab {
+        theme::page_scroll(ui, "tools_page_scroll", 0.0, |ui| match self.tools.tab {
                 ToolsTab::Benchmark => self.render_tools_benchmark_tab(ui, p, &mods_dir),
                 ToolsTab::Downloads => self.render_tools_downloads_tab(ui, p, &mods_dir),
                 ToolsTab::History => self.render_tools_history_tab(ui, p, &mods_dir),

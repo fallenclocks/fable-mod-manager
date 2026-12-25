@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use egui::{Color32, CornerRadius, Margin, RichText, ScrollArea, Stroke, Ui};
+use egui::{Color32, CornerRadius, Margin, RichText, Stroke, Ui};
 
 use crate::app::{ActivePage, ModsApp, Section};
 use crate::conflicts;
@@ -118,6 +118,7 @@ impl ModsApp {
         let mut jump_to_mod: Option<(String, InspectorTab)> = None;
 
         let needle = self.data_explorer.search.trim().to_ascii_lowercase();
+        let names = self.mod_names();
 
         match self.data_explorer.tab {
             DataExplorerTab::GlobalConflicts => {
@@ -128,10 +129,7 @@ impl ModsApp {
                     .filter(|c| {
                         needle.is_empty()
                             || c.rel_path.to_ascii_lowercase().contains(&needle)
-                            || c.winner.to_ascii_lowercase().contains(&needle)
-                            || c.participants
-                                .iter()
-                                .any(|m| m.to_ascii_lowercase().contains(&needle))
+                            || c.participants.iter().any(|m| names.matches(m, &needle))
                     })
                     .cloned()
                     .collect();
@@ -162,9 +160,7 @@ impl ModsApp {
                             .color(p.text_muted),
                     );
                 } else {
-                    ScrollArea::vertical()
-                        .id_salt("global_conflicts_scroll")
-                        .show(ui, |ui| {
+                    theme::page_scroll(ui, "global_conflicts_scroll", 0.0, |ui| {
                             for c in &matching {
                                 theme::card_frame(p, false, 11)
                                     .stroke(Stroke::new(1.0, p.gold.linear_multiply(0.45)))
@@ -180,7 +176,7 @@ impl ModsApp {
                                             );
                                             theme::badge_pill(
                                                 ui,
-                                                &format!("In use: {}", c.winner),
+                                                &format!("In use: {}", names.of(&c.winner)),
                                                 p.accent_highlight,
                                                 p.accent_soft,
                                             );
@@ -189,7 +185,11 @@ impl ModsApp {
                                         ui.label(
                                             RichText::new(format!(
                                                 "Load order: {}",
-                                                c.participants.join(" → ")
+                                                c.participants
+                                                    .iter()
+                                                    .map(|id| names.of(id))
+                                                    .collect::<Vec<_>>()
+                                                    .join(" → ")
                                             ))
                                             .size(12.0)
                                             .color(p.text_muted),
@@ -202,7 +202,8 @@ impl ModsApp {
                                                         .add_enabled(
                                                             !game_running,
                                                             egui::Button::new(format!(
-                                                                "Use the file from {participant}"
+                                                                "Use the file from {}",
+                                                                names.of(participant)
                                                             )),
                                                         )
                                                         .clicked()
@@ -218,7 +219,7 @@ impl ModsApp {
                                                     !game_running,
                                                     egui::Button::new(format!(
                                                         "Ignore the file in {}",
-                                                        c.winner
+                                                        names.of(&c.winner)
                                                     )),
                                                 )
                                                 .on_hover_text(
@@ -338,7 +339,7 @@ impl ModsApp {
                     .filter(|r| {
                         needle.is_empty()
                             || r.rel_path.to_ascii_lowercase().contains(&needle)
-                            || r.winner_mod_id.to_ascii_lowercase().contains(&needle)
+                            || names.matches(&r.winner_mod_id, &needle)
                     })
                     .collect();
 
@@ -357,9 +358,7 @@ impl ModsApp {
                         .inner_margin(Margin::same(12))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
-                            ScrollArea::vertical()
-                                .id_salt("virtual_data_tree_scroll")
-                                .show(ui, |ui| {
+                            theme::page_scroll(ui, "virtual_data_tree_scroll", 0.0, |ui| {
                                     for row in rows.iter().take(250) {
                                         ui.horizontal_wrapped(|ui| {
                                             ui.label(
@@ -371,7 +370,7 @@ impl ModsApp {
                                             if ui
                                                 .add(
                                                     egui::Button::new(
-                                                        RichText::new(&row.winner_mod_id)
+                                                        RichText::new(names.of(&row.winner_mod_id))
                                                             .size(12.0)
                                                             .strong()
                                                             .color(p.accent_highlight),
@@ -398,7 +397,7 @@ impl ModsApp {
                                             if row.provider_count > 1 {
                                                 theme::badge_pill(
                                                     ui,
-                                                    &format!("{} providers", row.provider_count),
+                                                    &format!("In {} mods", row.provider_count),
                                                     p.gold,
                                                     p.gold_soft,
                                                 );
@@ -443,7 +442,10 @@ impl ModsApp {
                     Ok(_) => {
                         self.push_toast(
                             false,
-                            format!("The file '{rel_path}' in {mod_id} is now ignored."),
+                            format!(
+                                "The file '{rel_path}' in {} is now ignored.",
+                                names.of(&mod_id)
+                            ),
                             None,
                         );
                         self.refresh_mod_files(&mod_id);

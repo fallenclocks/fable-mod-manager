@@ -2,6 +2,7 @@
 //! **Fix a problem**. Nothing is drawn when everything is fine.
 
 use super::*;
+use crate::wording::count;
 use crate::mod_insights::ReadinessCheck;
 
 /// What a button next to a problem does.
@@ -30,6 +31,33 @@ pub(crate) struct AttentionItem {
     pub(crate) setup: bool,
 }
 
+/// How serious an item is. The line under the top bar shows the first one only.
+mod rank {
+    /// Mods can't work like this, or parts of the app are paused.
+    pub(super) const BROKEN: u8 = 0;
+    /// Explains why some or all mods do nothing right now.
+    pub(super) const MODS_OFF: u8 = 1;
+    /// A mod did something wrong, or could.
+    pub(super) const MOD_PROBLEM: u8 = 2;
+    /// Nothing is wrong in the game.
+    pub(super) const TIDY: u8 = 3;
+    pub(super) const OLD_COPIES: u8 = 4;
+}
+
+/// What the crash finder has done to the switches.
+fn crash_finder_text(session: &fablex_scene::BisectSessionState) -> String {
+    if !matches!(session.outcome(), fablex_scene::BisectOutcome::InProgress { .. }) {
+        return "The crash finder is done. Open it to get your mods back.".to_owned();
+    }
+    match session.disabled_mods_for_current_step().len() {
+        0 => "The crash finder is running. All the mods you had on are on for this test.".to_owned(),
+        n => format!(
+            "The crash finder is running. {} off for this test.",
+            count(n, "mod is", "mods are")
+        ),
+    }
+}
+
 impl ModsApp {
     /// Lists everything that needs attention, most important first.
     pub(super) fn attention_items(
@@ -37,35 +65,37 @@ impl ModsApp {
         game_running: bool,
         checks: &[ReadinessCheck],
     ) -> Vec<AttentionItem> {
-        let mut items = Vec::new();
+        let mut items: Vec<(u8, AttentionItem)> = Vec::new();
         if self.game_dir.is_none() {
-            return items;
+            return Vec::new();
         }
-        let mut push = |text: String, setup: bool, actions: Vec<(&'static str, AttentionAction)>| {
-            items.push(AttentionItem {
-                text,
-                actions,
-                setup,
-            });
+        let mut push = |rank: u8, text: String, setup: bool, actions: Vec<(&'static str, AttentionAction)>| {
+            items.push((rank, AttentionItem { text, actions, setup }));
         };
 
         if game_running {
             push(
+                rank::BROKEN,
                 "The game is running. Switches apply next time you start it. Adding and removing mods is paused."
                     .to_owned(),
                 false,
                 Vec::new(),
             );
         }
-        if self.bisect_session.is_some() {
-            push(
-                "The crash finder is running, so some mods are off for testing.".to_owned(),
-                false,
-                vec![("Open crash finder", AttentionAction::Open(ActivePage::Bisector))],
-            );
+        if let Some(session) = &self.bisect_session {
+            // Its own page says all this.
+            if self.active_page != ActivePage::Bisector {
+                push(
+                    rank::MODS_OFF,
+                    crash_finder_text(session),
+                    false,
+                    vec![("Open crash finder", AttentionAction::Open(ActivePage::Bisector))],
+                );
+            }
         }
         if let Some(warning) = self.report.as_ref().and_then(|r| r.state_warning.as_ref()) {
             push(
+                rank::BROKEN,
                 format!("Your mod switches could not be read fully: {warning}"),
                 false,
                 vec![("Check my setup", AttentionAction::Open(ActivePage::Doctor))],
@@ -75,6 +105,7 @@ impl ModsApp {
         if self.active_page != ActivePage::Mods {
             if let Some(text) = self.kept_copies_summary() {
                 push(
+                    rank::MOD_PROBLEM,
                     text,
                     false,
                     vec![("Show on Mods", AttentionAction::Open(ActivePage::Mods))],
@@ -90,6 +121,7 @@ impl ModsApp {
                     n => format!(" and {n} other mods"),
                 };
                 push(
+                    rank::TIDY,
                     format!("Last time you changed settings for {first}{more} without saving them. They are not used until you save."),
                     false,
                     vec![("Show them", AttentionAction::ShowUnsavedSettings)],
@@ -123,12 +155,19 @@ impl ModsApp {
                 "logs" => vec![("Open logs", AttentionAction::Open(ActivePage::Logs))],
                 _ => Vec::new(),
             };
-            push(check.detail.clone(), check.id == "proxy" && check.state == CheckState::Fail, actions);
+            let rank = match (check.state, check.id) {
+                (CheckState::Fail, _) => rank::BROKEN,
+                (_, "proxy" | "id_table") => rank::MODS_OFF,
+                (_, "folders") => rank::TIDY,
+                _ => rank::MOD_PROBLEM,
+            };
+            push(rank, check.detail.clone(), check.id == "proxy" && check.state == CheckState::Fail, actions);
         }
         if let Some(text) = self.old_copies_summary() {
-            push(text, false, vec![("Review", AttentionAction::ReviewOldCopies)]);
+            push(rank::OLD_COPIES, text, false, vec![("Review", AttentionAction::ReviewOldCopies)]);
         }
-        items
+        items.sort_by_key(|(rank, _)| *rank);
+        items.into_iter().map(|(_, item)| item).collect()
     }
 
     /// Runs the button of an [`AttentionItem`].

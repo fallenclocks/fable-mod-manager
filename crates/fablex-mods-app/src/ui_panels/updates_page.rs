@@ -37,9 +37,7 @@ impl ModsApp {
         let checking_file = self.is_checking_file();
         let mut do_apply = false;
 
-        ScrollArea::vertical()
-            .id_salt("updates_page_scroll")
-            .show(ui, |ui| {
+        theme::page_scroll(ui, "updates_page_scroll", 0.0, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     let busy = self.updater.checking || self.updater.installing;
                     // Once an update is found, installing it is the main action.

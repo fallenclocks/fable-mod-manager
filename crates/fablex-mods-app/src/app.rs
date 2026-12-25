@@ -62,7 +62,7 @@ use crate::updater::{
 };
 use crate::vanilla_restore;
 use crate::win_shell;
-use crate::wording;
+use crate::wording::{self, ModNames};
 
 #[cfg(test)]
 mod action_benchmark;
@@ -123,7 +123,7 @@ pub(crate) enum UpdateWorkerEvent {
 }
 
 /// Active full-page workspace selected in the sidebar.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub(crate) enum ActivePage {
     Home,
     #[default]
@@ -1104,6 +1104,12 @@ impl ModsApp {
     }
 
     /// The name of a mod, or its ID when it is not installed.
+    /// The names of all mods, for lists that would otherwise search for each of them.
+    pub(crate) fn mod_names(&self) -> ModNames {
+        let mods = self.report.iter().flat_map(|r| &r.mods);
+        ModNames(mods.map(|m| (m.mod_id.clone(), m.name.clone())).collect())
+    }
+
     pub(crate) fn mod_name(&self, id: &str) -> String {
         let mods = self.report.as_ref().map_or(&[][..], |r| &r.mods[..]);
         mods.iter().find(|m| m.mod_id == id).map_or_else(|| id.to_owned(), |m| m.name.clone())

@@ -1034,6 +1034,15 @@ pub(crate) fn badge_pill(ui: &mut Ui, text: &str, fg: Color32, bg: Color32) {
         });
 }
 
+/// A mod's ID behind its name, small. A click copies it, for a bug report or a guide.
+pub(crate) fn copyable_id(ui: &mut Ui, p: &Palette, id: &str) {
+    let text = egui::RichText::new(id).size(12.0).color(p.text_muted);
+    let button = ui.add(egui::Button::new(text).frame(false));
+    if button.on_hover_text("Copy this ID").clicked() {
+        ui.ctx().copy_text(id.to_owned());
+    }
+}
+
 /// Renders an animated pill toggle switch (`34×18`) with full AccessKit `CheckBox` semantics.
 pub(crate) fn pill_toggle(
     ui: &mut Ui,
@@ -1733,6 +1742,50 @@ pub(crate) fn list_row(
         response
     })
     .inner
+}
+
+/// Content higher than this has no limit: it is in [`whole_page_scroll`].
+const NO_LIMIT: f32 = 100_000.0;
+
+/// Shows a page. With less than `needed` room above the fold everything on it scrolls, the title
+/// too, so a low window or large text does not leave a slit for the list.
+pub(crate) fn whole_page_scroll(
+    ui: &mut Ui,
+    needed: f32,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    content: impl FnOnce(&mut Ui),
+) {
+    if ui.available_height() >= needed {
+        content(ui);
+        return;
+    }
+    egui::ScrollArea::vertical()
+        .id_salt(id)
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.set_max_height(NO_LIMIT);
+            content(ui);
+        });
+}
+
+/// The scrolling part of a page or tab, with `below` left free under it. Inside a page that
+/// scrolls as a whole it is not a scroll area of its own, which would keep things from being
+/// scrolled into view.
+pub(crate) fn page_scroll(
+    ui: &mut Ui,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    below: f32,
+    content: impl FnOnce(&mut Ui),
+) {
+    if ui.available_height() > NO_LIMIT / 2.0 {
+        ui.push_id(id, content);
+        return;
+    }
+    egui::ScrollArea::vertical()
+        .id_salt(id)
+        .auto_shrink([false, true])
+        .max_height((ui.available_height() - below).max(120.0))
+        .show(ui, content);
 }
 
 /// Renders a page title. Pages inside a section pass the section's name as `parent`, which adds

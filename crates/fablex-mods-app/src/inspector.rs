@@ -1,7 +1,7 @@
 //! Right-hand Master-Detail Tabbed Inspector (`Overview`, `Settings`, `Conflicts`, `Files & Logs`)
 //! for the currently selected mod in [`crate::app::ModsApp`].
 
-use egui::{vec2, Color32, CornerRadius, Margin, RichText, ScrollArea, Sense, Stroke, Ui};
+use egui::{vec2, Color32, CornerRadius, Margin, RichText, Sense, Stroke, Ui};
 use fablex_install::{
     enable_with_dependencies, LoadOrderPin, LoadOrderRule,
     ModListEntry,
@@ -95,18 +95,8 @@ impl ModsApp {
 
     pub(crate) fn render_inspector_panel(&mut self, ui: &mut Ui, p: &Palette) {
         // In a low window the name and the tabs scroll away, so there is room for the rest.
-        if ui.available_height() < 440.0 {
-            ScrollArea::vertical()
-                .id_salt(("whole_inspector", &self.selected_mod_id))
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    // One scroll bar, not a second one inside it.
-                    ui.set_max_height(100_000.0);
-                    self.inspector_contents(ui, p);
-                });
-        } else {
-            self.inspector_contents(ui, p);
-        }
+        let id = ("whole_inspector", self.selected_mod_id.clone());
+        theme::whole_page_scroll(ui, 440.0, id, |ui| self.inspector_contents(ui, p));
     }
 
     fn inspector_contents(&mut self, ui: &mut Ui, p: &Palette) {
@@ -377,7 +367,7 @@ impl ModsApp {
             .cloned()
             .unwrap_or_default();
 
-        tab_scroll(ui, ("inspector_overview", entry.mod_id.as_str()), 0.0, |ui| {
+        theme::page_scroll(ui, ("inspector_overview", entry.mod_id.as_str()), 0.0, |ui| {
                 // Status & metadata card
                 theme::card_frame(p, false, 11)
                     .inner_margin(Margin::same(13))
@@ -1001,7 +991,7 @@ impl ModsApp {
             groups.push((field.section.clone(), vec![idx]));
         }
 
-        tab_scroll(ui, ("inspector_settings", entry.mod_id.as_str()), buttons_height, |ui| {
+        theme::page_scroll(ui, ("inspector_settings", entry.mod_id.as_str()), buttons_height, |ui| {
                 if groups.is_empty() && total_fields > 0 {
                     ui.label(
                         RichText::new("No settings match your filter.")
@@ -1239,12 +1229,13 @@ impl ModsApp {
             .unwrap_or_default();
 
         let game_running = self.is_game_running();
+        let names = self.mod_names();
         let mut hide_rel: Option<String> = None;
         let mut restore_rel: Option<String> = None;
         let mut move_after_winner: Option<String> = None;
         let mut compare_req: Option<(String, String, String)> = None;
 
-        tab_scroll(ui, ("inspector_conflicts", entry.mod_id.as_str()), 0.0, |ui| {
+        theme::page_scroll(ui, ("inspector_conflicts", entry.mod_id.as_str()), 0.0, |ui| {
                 if summary.conflicts.is_empty() {
                     theme::card_frame(p, false, 11)
                         .inner_margin(Margin::same(13))
@@ -1301,18 +1292,22 @@ impl ModsApp {
                                 if is_winner {
                                     ui.colored_label(
                                         p.accent_highlight,
-                                        format!("In use: {} (this mod)", c.winner),
+                                        "In use: this mod",
                                     );
                                 } else {
                                     ui.colored_label(
                                         p.gold,
-                                        format!("Replaced by {}", c.winner),
+                                        format!("In use: {}", names.of(&c.winner)),
                                     );
                                 }
                                 ui.label(
                                     RichText::new(format!(
                                         "Load order: {}",
-                                        c.participants.join(" -> ")
+                                        c.participants
+                                            .iter()
+                                            .map(|id| names.of(id))
+                                            .collect::<Vec<_>>()
+                                            .join(" → ")
                                     ))
                                     .size(12.0)
                                     .color(p.text_muted),
@@ -1336,7 +1331,7 @@ impl ModsApp {
                                             .add(
                                                 egui::Button::new(format!(
                                                     "Use this mod instead of {}",
-                                                    c.winner
+                                                    names.of(&c.winner)
                                                 )),
                                             )
                                             .on_hover_text(
@@ -1401,7 +1396,7 @@ impl ModsApp {
                 Ok(_) => {
                     self.push_toast(
                         false,
-                        format!("The file '{rel}' in {} is now ignored.", entry.mod_id),
+                        format!("The file '{rel}' in {} is now ignored.", entry.name),
                         None,
                     );
                     self.refresh_mod_files(&entry.mod_id);
@@ -1416,7 +1411,7 @@ impl ModsApp {
                 Ok(_) => {
                     self.push_toast(
                         false,
-                        format!("Restored '{rel}' in {}.", entry.mod_id),
+                        format!("Restored '{rel}' in {}.", entry.name),
                         None,
                     );
                     self.refresh_mod_files(&entry.mod_id);
@@ -1451,7 +1446,7 @@ impl ModsApp {
 
         let mut do_refresh_logs = false;
         let mut preview_rel: Option<String> = None;
-        tab_scroll(ui, ("inspector_files_logs", entry.mod_id.as_str()), 0.0, |ui| {
+        theme::page_scroll(ui, ("inspector_files_logs", entry.mod_id.as_str()), 0.0, |ui| {
                 theme::card_frame(p, false, 11)
                     .inner_margin(Margin::same(12))
                     .show(ui, |ui| {
@@ -1470,7 +1465,7 @@ impl ModsApp {
                         } else {
                             for f in files.iter().take(60) {
                                 ui.horizontal_wrapped(|ui| {
-                                    let tag = if f.hidden { " [hidden]" } else { "" };
+                                    let tag = if f.hidden { " (ignored)" } else { "" };
                                     ui.label(
                                         RichText::new(format!("{}{tag}", f.rel_path))
                                             .size(12.0)
@@ -1544,9 +1539,7 @@ impl ModsApp {
                                 ui.horizontal_wrapped(|ui| {
                                     ui.colored_label(
                                         color,
-                                        RichText::new(format!("[{}]", log.level.label()))
-                                            .size(12.0)
-                                            .monospace(),
+                                        RichText::new(log.level.label()).size(12.0).strong(),
                                     );
                                     ui.label(RichText::new(&log.message).size(12.5));
                                 });
@@ -1627,18 +1620,4 @@ fn number_box<N: egui::emath::Numeric>(
         }
     });
     value.to_f64() != before
-}
-
-/// Shows a tab in a scroll area that leaves `below` free under it. In a low window the whole
-/// panel scrolls instead (see `render_inspector_panel`), and an area inside another one would
-/// keep things from being scrolled into view.
-fn tab_scroll(ui: &mut Ui, id: (&str, &str), below: f32, content: impl FnOnce(&mut Ui)) {
-    if ui.available_height() > 50_000.0 {
-        ui.push_id(id, content);
-        return;
-    }
-    ScrollArea::vertical()
-        .id_salt(id)
-        .max_height((ui.available_height() - below).max(120.0))
-        .show(ui, content);
 }

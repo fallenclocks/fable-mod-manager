@@ -501,9 +501,11 @@ fn in_app_log_viewer_parses_filters_and_opens_raw_log() {
     harness.get_by_label("Missing init.lua");
 
     // Click mod badge to filter by mod_id and open raw log file.
-    harness.get_by_label("mod: mod_alpha").click();
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "mod_alpha")
+        .click();
     harness.run();
-    harness.get_by_label("Mod: mod_alpha");
+    harness.get_by_label("Only mod_alpha");
     harness.get_by_label("Open log file").click();
     harness.run();
     assert_eq!(opened.lock().unwrap().as_slice(), &[jsonl_path]);
@@ -691,12 +693,12 @@ fn per_file_conflict_viewer_hides_restores_and_wins_via_load_order() {
     // mod_b loads after mod_a alphabetically so mod_a is overridden by 1.
     harness.get_by_label("Overridden by 1").click();
     harness.run();
-    harness.get_by_label("Replaced by mod_b");
+    harness.get_by_label("In use: Mod B");
 
     // Promote mod_a after mod_b in load order so mod_a wins.
-    harness.get_by_label("Use this mod instead of mod_b").click();
+    harness.get_by_label("Use this mod instead of Mod B").click();
     harness.run();
-    harness.get_by_label("In use: mod_a (this mod)");
+    harness.get_by_label("In use: this mod");
     assert_eq!(
         fablex_install::read_load_order_ids(&mods_dir).unwrap(),
         vec!["mod_b".to_owned(), "mod_a".to_owned()]
@@ -710,7 +712,7 @@ fn per_file_conflict_viewer_hides_restores_and_wins_via_load_order() {
     // Restore hidden file -> conflict returns.
     harness.get_by_label("Restore assets/hero.dds").click();
     harness.run();
-    harness.get_by_label("In use: mod_a (this mod)");
+    harness.get_by_label("In use: this mod");
 }
 
 #[test]
@@ -1247,12 +1249,12 @@ fn mo2_data_and_conflicts_explorer_promotes_winner_and_shows_virtual_tree() {
 
     open_fix(&mut harness, "File conflicts");
     harness.get_by_label("Conflicts (1)");
-    harness.get_by_label("In use: mod_b");
+    harness.get_by_label("In use: Mod B");
 
     // Promote mod_a directly from Global Conflicts Matrix!
-    harness.get_by_label("Use the file from mod_a").click();
+    harness.get_by_label("Use the file from Mod A").click();
     harness.run();
-    harness.get_by_label("In use: mod_a");
+    harness.get_by_label("In use: Mod A");
     assert_eq!(
         fablex_install::read_load_order_ids(&mods_dir).unwrap(),
         vec!["mod_b".to_owned(), "mod_a".to_owned()]
@@ -1364,7 +1366,7 @@ fn prism_crash_triage_in_logs_and_launch_readiness_popover() {
 
     // Prism-style Crash Triage offers one-click Switch off mod_beta!
     harness.get_by_label_contains("1 mod reported problems");
-    harness.get_by_label("Switch off mod_beta").click();
+    harness.get_by_label("Switch off Beta Mod").click();
     harness.run();
     assert!(load_mods_state(&mods_dir).0.off.contains("mod_beta"));
 }
@@ -2871,6 +2873,8 @@ fn copy_stranded_by_a_crash_is_explained_and_can_be_put_back_or_left() {
         fs::rename(mods_dir.join(id), kept.join(id)).unwrap();
     }
 
+    fs::write(game_dir.join("Fable.exe"), b"MZ").unwrap();
+    put_fableext(&game_dir);
     let mut harness = make_harness(game_dir.clone(), MockPlatform::default());
     harness.run();
     // Home has it in the attention line, which leads to the whole notice.

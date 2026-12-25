@@ -55,14 +55,19 @@ fn to_local(utc: i64) -> i64 {
         + i64::from(to.wSecond)
 }
 
-/// `Today at 4:25 AM`, `Yesterday at 4:25 AM` or `December 25, 2026 at 4:25 AM`. Both are local.
-fn describe(at: i64, now: i64) -> String {
+/// `Today`, `Yesterday` or `December 25, 2026`. Both are local.
+fn describe_day(at: i64, now: i64) -> String {
     let (year, month, day) = civil(at.div_euclid(DAY));
-    let date = match now.div_euclid(DAY) - at.div_euclid(DAY) {
+    match now.div_euclid(DAY) - at.div_euclid(DAY) {
         0 => "Today".to_owned(),
         1 => "Yesterday".to_owned(),
         _ => format!("{} {day}, {year}", MONTHS[month - 1]),
-    };
+    }
+}
+
+/// `Today at 4:25 AM`, `Yesterday at 4:25 AM` or `December 25, 2026 at 4:25 AM`. Both are local.
+fn describe(at: i64, now: i64) -> String {
+    let date = describe_day(at, now);
     let minutes = at.rem_euclid(DAY) / 60;
     let (hour, minute) = (minutes / 60, minutes % 60);
     let half = if hour < 12 { "AM" } else { "PM" };
@@ -70,12 +75,28 @@ fn describe(at: i64, now: i64) -> String {
     format!("{date} at {hour}:{minute:02} {half}")
 }
 
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+/// Day and time to the second, apart, for a log. One that can't be read is a time as it is.
+pub(crate) fn day_and_time(text: &str) -> (Option<String>, String) {
+    let Some(at) = parse_utc(text).map(to_local) else {
+        return (None, text.to_owned());
+    };
+    let hour = at.rem_euclid(DAY) / 3600;
+    let half = if hour < 12 { "AM" } else { "PM" };
+    let hour = if hour % 12 == 0 { 12 } else { hour % 12 };
+    let (minute, second) = (at.rem_euclid(3600) / 60, at.rem_euclid(60));
+    let time = format!("{hour}:{minute:02}:{second:02} {half}");
+    (Some(describe_day(at, to_local(now()))), time)
+}
+
 /// A moment given in seconds since 1970 (UTC), for the player.
 pub(crate) fn friendly(utc: i64) -> String {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64);
-    describe(to_local(utc), to_local(now))
+    describe(to_local(utc), to_local(now()))
 }
 
 /// Like [`friendly`] for a written date. One that can't be read is shown as it is.
@@ -100,6 +121,10 @@ mod tests {
         assert_eq!(describe(at, at + DAY), "Yesterday at 4:25 AM");
         assert_eq!(describe(at + 12 * 3600, at + 9 * DAY), "December 25, 2026 at 4:25 PM");
         assert_eq!(describe(at - 4 * 3600, at + 9 * DAY), "December 25, 2026 at 12:25 AM");
+        let (day, time) = day_and_time("2020-06-15T10:04:12Z");
+        assert!(day.is_some_and(|d| d.starts_with("June 1") && d.ends_with(", 2020")));
+        assert!(time.contains(":04:12 ") || time.contains(":34:12 ") || time.contains(":49:12 "), "{time}");
+        assert_eq!(day_and_time("10:00:01"), (None, "10:00:01".to_owned()));
         // Any zone is a whole number of quarter hours away and at most 14 hours.
         let shift = to_local(at) - at;
         assert!(shift % 900 == 0 && shift.abs() <= 14 * 3600, "{shift}");

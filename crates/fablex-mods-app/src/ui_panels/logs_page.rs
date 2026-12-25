@@ -24,7 +24,8 @@ impl ModsApp {
         let mut disable_suspect: Option<String> = None;
         let mut open_bisector = false;
 
-        // Prism-style Crash & Error Triage summary strip when errors/warnings reference a mod
+        let names = self.mod_names();
+        // Which mods reported problems, the worst first
         let triage = mod_insights::triage_log_entries(&self.log_entries);
         if !triage.is_empty() {
             let installed_enabled: std::collections::BTreeSet<String> = self
@@ -63,15 +64,17 @@ impl ModsApp {
                     for item in triage.iter().take(4) {
                         ui.horizontal_wrapped(|ui| {
                             ui.label(
-                                RichText::new(&item.mod_id)
-                                    .monospace()
+                                RichText::new(names.of(&item.mod_id))
                                     .strong()
                                     .color(p.text_primary),
                             );
+                            if names.of(&item.mod_id) != item.mod_id {
+                                theme::copyable_id(ui, p, &item.mod_id);
+                            }
                             if item.errors > 0 {
                                 theme::badge_pill(
                                     ui,
-                                    &format!("{} err", item.errors),
+                                    &count(item.errors, "error", "errors"),
                                     p.coral,
                                     p.bg_deep,
                                 );
@@ -79,19 +82,22 @@ impl ModsApp {
                             if item.warnings > 0 {
                                 theme::badge_pill(
                                     ui,
-                                    &format!("{} warn", item.warnings),
+                                    &count(item.warnings, "warning", "warnings"),
                                     p.gold,
                                     p.bg_deep,
                                 );
                             }
-                            if ui.button(format!("Only {}", item.mod_id)).clicked() {
+                            if ui
+                                .button("Show only these")
+                                .on_hover_text(format!("Only entries of {}", names.of(&item.mod_id)))
+                                .clicked() {
                                 clicked_mod_id = Some(item.mod_id.clone());
                             }
                             if installed_enabled.contains(&item.mod_id)
                                 && ui
                                     .add(
                                         egui::Button::new(
-                                            RichText::new(format!("Switch off {}", item.mod_id))
+                                            RichText::new(format!("Switch off {}", names.of(&item.mod_id)))
                                                 .size(12.0)
                                                 .color(theme::ON_DANGER),
                                         )
@@ -137,13 +143,13 @@ impl ModsApp {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.log_filter.query)
                             .desired_width(250.0)
-                            .hint_text("Search message, mod ID, or FX code…"),
+                            .hint_text("Search text, mod or code…"),
                     )
                     .labelled_by(lbl.id);
 
                     if let Some(ref mod_id) = self.log_filter.mod_id.clone() {
-                        ui.colored_label(p.accent_highlight, format!("Mod: {mod_id}"));
-                        if ui.button("Clear mod filter").clicked() {
+                        ui.colored_label(p.accent_highlight, format!("Only {}", names.of(mod_id)));
+                        if ui.button("Show all mods").clicked() {
                             self.log_filter.mod_id = None;
                         }
                     }
@@ -157,10 +163,25 @@ impl ModsApp {
                 });
             });
 
+        // A search for a mod's name finds its entries too, although the log only has IDs.
+        let needle = self.log_filter.query.trim().to_ascii_lowercase();
+        let by_name = (!needle.is_empty()).then(|| {
+            let rest = LogFilter {
+                query: String::new(),
+                ..self.log_filter.clone()
+            };
+            (needle, rest)
+        });
         let matching: Vec<_> = self
             .log_entries
             .iter()
-            .filter(|e| self.log_filter.matches(e))
+            .filter(|e| {
+                self.log_filter.matches(e)
+                    || by_name.as_ref().is_some_and(|(needle, rest)| {
+                        rest.matches(e)
+                            && e.mod_id.as_deref().is_some_and(|id| names.matches(id, needle))
+                    })
+            })
             .collect();
 
         ui.add_space(6.0);
@@ -197,8 +218,17 @@ impl ModsApp {
                 .inner_margin(Margin::same(10))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ScrollArea::both().id_salt("logs_page_scroll").show(ui, |ui| {
+                    theme::page_scroll(ui, "logs_page_scroll", 0.0, |ui| {
+                        let mut last_day = None;
                         for entry in matching {
+                            let when = entry.timestamp.as_deref().map(dates::day_and_time);
+                            let (day, time) = when.map_or((None, None), |(d, t)| (d, Some(t)));
+                            if day.is_some() && day != last_day {
+                                if let Some(day) = &day {
+                                    ui.label(RichText::new(day).strong().color(p.text_secondary));
+                                }
+                                last_day = day;
+                            }
                             ui.horizontal_wrapped(|ui| {
                                 let badge_color = match entry.level {
                                     LogLevel::Error => p.coral,
@@ -208,22 +238,20 @@ impl ModsApp {
                                 };
                                 ui.colored_label(
                                     badge_color,
-                                    RichText::new(format!("[{}]", entry.level.label()))
-                                        .monospace()
-                                        .strong(),
+                                    RichText::new(entry.level.label()).strong(),
                                 );
-                                if let Some(ref ts) = entry.timestamp {
-                                    ui.label(RichText::new(ts).monospace().color(p.text_muted));
+                                if let Some(time) = time {
+                                    ui.label(RichText::new(time).color(p.text_muted));
                                 }
                                 if let Some(ref code) = entry.code {
                                     ui.colored_label(p.gold, RichText::new(code).monospace());
                                 }
                                 if let Some(ref mod_id) = entry.mod_id {
                                     if ui
-                                        .button(format!("mod: {mod_id}"))
-                                        .on_hover_text(
-                                            "Filter logs to this mod and search it in your library",
-                                        )
+                                        .button(names.of(mod_id))
+                                        .on_hover_text(format!(
+                                            "Show only entries of this mod ({mod_id})"
+                                        ))
                                         .clicked()
                                     {
                                         clicked_mod_id = Some(mod_id.clone());
@@ -244,8 +272,7 @@ impl ModsApp {
             return;
         }
         if let Some(mod_id) = clicked_mod_id {
-            self.log_filter.mod_id = Some(mod_id.clone());
-            self.search_query = mod_id;
+            self.log_filter.mod_id = Some(mod_id);
         }
         if do_refresh {
             self.refresh_logs();

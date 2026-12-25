@@ -26,7 +26,15 @@ impl ModsApp {
             });
         egui::CentralPanel::default()
             .frame(central_frame)
-            .show(ui, |ui| match self.active_page {
+            .show(ui, |ui| {
+                // The list on Mods draws only the rows in view, so it scrolls by itself.
+                let needed = match self.active_page {
+                    ActivePage::DataConflicts | ActivePage::Logs | ActivePage::Bisector
+                    | ActivePage::Doctor | ActivePage::Tools | ActivePage::Updates => 360.0,
+                    _ => 0.0,
+                };
+                let id = ("whole_page", self.active_page);
+                theme::whole_page_scroll(ui, needed, id, |ui| match self.active_page {
                 ActivePage::Doctor => self.render_doctor_page(ui, &p),
                 ActivePage::Updates => self.render_updates_page(ui, &p),
                 ActivePage::Preferences => self.render_preferences_page(ui, &p),
@@ -39,6 +47,7 @@ impl ModsApp {
                 ActivePage::Bisector => self.render_bisector_page(ui, &p),
                 ActivePage::Tools => self.render_tools_page(ui, &p),
                 ActivePage::Mods => self.render_mods_page(ui, &p, frame, wide_layout),
+                });
             });
     }
 

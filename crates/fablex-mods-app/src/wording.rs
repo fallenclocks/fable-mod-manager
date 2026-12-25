@@ -2,6 +2,21 @@
 
 use fablex_cli::codes;
 
+/// Mod IDs and the names of those mods.
+pub(crate) struct ModNames(pub(crate) std::collections::BTreeMap<String, String>);
+
+impl ModNames {
+    /// The name of a mod, or its ID when it is not installed.
+    pub(crate) fn of<'a>(&'a self, id: &'a str) -> &'a str {
+        self.0.get(id).map_or(id, String::as_str)
+    }
+
+    /// Whether the name or the ID contains `needle`, which is in lower case.
+    pub(crate) fn matches(&self, id: &str, needle: &str) -> bool {
+        id.to_ascii_lowercase().contains(needle) || self.of(id).to_ascii_lowercase().contains(needle)
+    }
+}
+
 /// "1 mod", "3 mods".
 pub(crate) fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
