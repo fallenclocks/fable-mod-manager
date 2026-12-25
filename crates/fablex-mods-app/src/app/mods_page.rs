@@ -936,7 +936,8 @@ impl ModsApp {
         let is_selected = self.selected_mod_id.as_deref() == Some(entry.mod_id.as_str());
         self.last_visible_mod_ids.push(entry.mod_id.clone());
         let tab_stop = self.list_keys.stop.as_deref() == Some(entry.mod_id.as_str());
-        theme::set_tab_stops(ui, tab_stop);
+        // While several mods are being chosen, a row has one stop, and Space ticks it.
+        theme::set_tab_stops(ui, tab_stop && !self.bulk_select_mode);
         let is_fav = self.mod_layout.favorites.contains(&entry.mod_id);
         let compact = self.view_density == ViewDensity::Compact;
         let tags_owned = self
@@ -1008,13 +1009,7 @@ impl ModsApp {
 
                 if self.bulk_select_mode {
                     let mut checked = self.bulk_selected.contains(&entry.mod_id);
-                    // Only the box is drawn, so that all names start at the same place.
-                    let label = format!("Select {}", entry.mod_id);
-                    let tick = theme::checkbox(ui, p, &mut checked, "");
-                    tick.widget_info(|| {
-                        egui::WidgetInfo::selected(egui::Role::CheckBox, true, checked, &label)
-                    });
-                    if tick.on_hover_text(&label).changed() {
+                    if theme::tick_box(ui, p, &mut checked, &format!("Select {}", entry.mod_id)).changed() {
                         if checked {
                             self.bulk_selected.insert(entry.mod_id.clone());
                         } else {
@@ -1053,7 +1048,7 @@ impl ModsApp {
                         .color(title_col),
                 )
                 .truncate()
-                .sense(theme::click_sense(ui));
+                .sense(if tab_stop { Sense::click() } else { Sense::CLICK });
                 if compact {
                     // The right side is placed first, so a long name is shortened instead of
                     // pushing the buttons out of view.

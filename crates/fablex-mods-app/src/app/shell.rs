@@ -420,6 +420,14 @@ impl ModsApp {
         // On a button in the row, Space presses that button.
         let on_row = focused.is_none() || focused == self.list_keys.title;
         if on_row && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Space)) {
+            if self.bulk_select_mode {
+                if let Some(id) = selected {
+                    if !self.bulk_selected.remove(&id) {
+                        self.bulk_selected.insert(id);
+                    }
+                }
+                return;
+            }
             let off = self.report.as_ref().and_then(|r| {
                 r.mods.iter().find(|m| Some(&m.mod_id) == selected.as_ref()).map(|m| m.player_off)
             });

@@ -973,7 +973,7 @@ impl ModsApp {
                         ("?", "Show or hide this list"),
                         ("↑ / ↓", "Previous or next mod"),
                         ("Home / End", "First or last mod"),
-                        ("Space", "Switch the selected mod on or off"),
+                        ("Space", "Switch the selected mod on or off, or tick it in Select several mods"),
                         ("Alt + ↑ / ↓", "Move selected mod up or down in load order"),
                         ("Delete", "Move the selected mod to the Recycle Bin (asks first)"),
                     ] {

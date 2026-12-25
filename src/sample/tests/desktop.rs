@@ -598,6 +598,16 @@ mod gallery {
             g.shot(&format!("keyboard-tab-{n}"));
         }
 
+        g.click("View");
+        g.click("Select several mods");
+        g.h.key_press(egui::Key::Escape);
+        g.h.run();
+        for key in [egui::Key::Home, egui::Key::Space, egui::Key::ArrowDown, egui::Key::Space] {
+            g.h.key_press(key);
+            g.h.run();
+        }
+        g.shot("keyboard-select-several");
+
         // A modpack from a friend, dropped into a library without any of its mods.
         let pack = fablex_install::export_portable_modpack_zip(&mods, "Friends pack", true, true).unwrap();
         let friend = base.0.join("friend/Fable");

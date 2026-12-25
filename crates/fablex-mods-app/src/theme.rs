@@ -742,6 +742,36 @@ pub(crate) fn checkbox(
     .inner
 }
 
+/// The box of a [`checkbox`] alone, named `label`, for a list that has one in every row. Whether
+/// Tab stops at it depends on [`set_tab_stops`].
+pub(crate) fn tick_box(ui: &mut Ui, p: &Palette, checked: &mut bool, label: &str) -> Response {
+    let side = ui.spacing().interact_size.y;
+    let (rect, mut tick) =
+        ui.allocate_exact_size(Vec2::new(ui.spacing().icon_width, side), click_sense(ui));
+    if tick.clicked() {
+        *checked = !*checked;
+        tick.mark_changed();
+    }
+    let on = *checked;
+    tick.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, label));
+    let square = Rect::from_center_size(rect.center(), Vec2::splat(ui.spacing().icon_width));
+    let edge = if tick.hovered() { p.accent_highlight } else { p.text_muted };
+    let fill = ui.visuals().widgets.inactive.bg_fill;
+    ui.painter().rect(
+        square.shrink(1.0),
+        CornerRadius::same(3),
+        fill,
+        Stroke::new(1.0, edge),
+        StrokeKind::Inside,
+    );
+    if on {
+        let at = |x: f32, y: f32| square.min + square.size() * Vec2::new(x, y);
+        let line = vec![at(0.27, 0.52), at(0.44, 0.70), at(0.75, 0.32)];
+        ui.painter().add(egui::Shape::line(line, Stroke::new(1.5, p.text_primary)));
+    }
+    tick.on_hover_text(label)
+}
+
 /// A dialog in the middle of the window. All dialogs look and behave the same.
 pub(crate) fn dialog(title: &str, width: f32) -> egui::Window<'_> {
     egui::Window::new(title)

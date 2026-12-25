@@ -1292,3 +1292,41 @@ fn the_mod_list_is_copied_as_text_from_one_button() {
     assert!(copied.is_none_or(|text| text == expected));
     assert!(w.app().toasts.iter().any(|t| t.message == "Mod list copied."));
 }
+
+#[test]
+fn choosing_several_mods_is_one_stop_with_arrows_and_space() {
+    for density in DENSITIES {
+        let game = TempDir::new().unwrap();
+        many(&game, 20);
+        let mut w = window_on(game, density, [1024.0, 680.0]);
+        w.h.state_mut().select_mod("mod_00".to_owned(), None);
+        w.h.state_mut().bulk_select_mode = true;
+        w.h.run();
+        let list = w.card("mod_00");
+        let mut in_list = 0;
+        for _ in 0..50 {
+            w.press(egui::Key::Tab);
+            let at = w.focused().rect.center();
+            in_list += usize::from(at.y > list.top() - 4.0 && at.x > list.left() && at.x < list.right());
+            if at.x < 160.0 && at.y > 100.0 {
+                break;
+            }
+        }
+        assert_eq!(in_list, 1, "{density:?}");
+
+        w.press(egui::Key::Escape);
+        w.press(egui::Key::Home);
+        w.press(egui::Key::Space);
+        w.press(egui::Key::ArrowDown);
+        w.press(egui::Key::ArrowDown);
+        w.press(egui::Key::Space);
+        let chosen: Vec<_> = w.app().bulk_selected.iter().cloned().collect();
+        assert_eq!(chosen, ["mod_00", "mod_02"], "{density:?}");
+        assert!(w.app().ordered_mod_entries().iter().all(|m| !m.player_off));
+        // The mouse ticks as before.
+        w.click(w.rect("Select mod_02").center(), LEFT);
+        w.click(w.rect("Select mod_01").center(), LEFT);
+        let chosen: Vec<_> = w.app().bulk_selected.iter().cloned().collect();
+        assert_eq!(chosen, ["mod_00", "mod_01"], "{density:?}");
+    }
+}
