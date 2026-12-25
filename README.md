@@ -117,13 +117,15 @@ Install Python 3 and `cargo-about` (`cargo install cargo-about --locked --featur
 .\scripts\package.ps1
 ```
 
-The script builds the release executable, verifies x64, static Visual C++ runtime linkage and matching debug symbols, then generates license notices. It writes `target\dist\fable-mod-manager-v<version>-win64.zip` and a matching `.zip.sha256` file. Use `-SkipBuild` only to package a release binary you just built from this checkout. Keep the matching `target\release\fable_mod_manager.pdb` for debugging.
+The script builds the release executable, verifies x64, static Visual C++ runtime linkage and matching debug symbols, then generates license notices. It writes `target\dist\fable-mod-manager-v<version>-win64.zip` and a matching `.zip.sha256` file. It builds in `target\package`, with the folder names of your PC replaced, and stops if one is left in a file of the package. An ordinary build contains them, and with them your Windows user name, so only share the zip. Use `-SkipBuild` to package the last build of this script again. Keep the matching `target\package\release\fable_mod_manager.pdb` for debugging.
+
+How a release is made is in [CONTRIBUTING.md](CONTRIBUTING.md#make-a-release), and what changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
 Extract the zip into a folder of your choice and launch `fable-mod-manager.exe`. The source repositories are only needed to build the app.
 
 ## Updates and troubleshooting
 
-- **Updating the app** — On the first start the app asks whether it may look for app updates. It does not contact GitHub until you say yes, and you can change the answer in **Settings**. **Settings > Updates** installs a new version. To check a file you downloaded yourself against its checksum, open **Advanced** there. Updating the game runtime and address library is separate. For source builds, update both checkouts and rebuild. Cargo reads the adjacent framework source directly. If its dependencies change, review any resulting changes to this repository's lockfile.
+- **Updating the app** — On the first start the app asks whether it may look for app updates. It does not contact GitHub until you say yes, and you can change the answer in **Settings**. **Settings > Updates** installs a new version. Test builds, such as `0.1.0-alpha.1`, say so in **Settings**. Only people who use a test build are offered newer ones. To check a file you downloaded yourself against its checksum, open **Advanced** there. Updating the game runtime and address library is separate. For source builds, update both checkouts and rebuild. Cargo reads the adjacent framework source directly. If its dependencies change, review any resulting changes to this repository's lockfile.
 - **Wrong installation** — The app opens the first of these it finds: the folder given with `--game-dir`, the game folder the app itself is in, the last folder you picked, and only then a copy found by searching your game stores and drives. The app stores the folder you picked in `%LOCALAPPDATA%\FableModManager\game-folder.txt`. Remove that file to forget the choice. Missing, invalid or inaccessible settings do not prevent startup.
 - **No new window** — Check for an existing manager window. For testing, `--allow-multiple-instances` opens a separate instance.
 - **Missing build tools** — If resource compilation fails, set `RC` to the absolute path of the Windows SDK's x64 `rc.exe`.

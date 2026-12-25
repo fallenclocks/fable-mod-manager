@@ -29,6 +29,22 @@ cargo test --locked --workspace
 cargo clippy --locked --workspace --all-targets --features preview
 ```
 
-Make one commit for each change, with its tests. For changes to the window, look at the pictures described in the README too. If players will notice the change, add it to `crates/fablex-mods-app/src/whats_new.rs`.
+Make one commit for each change, with its tests. For changes to the window, look at the pictures described in the README too. If players will notice the change, add it to `crates/fablex-mods-app/src/whats_new.rs` and `CHANGELOG.md`.
+
+## Make a release
+
+A release is built on GitHub and stays a draft until somebody publishes it. Pushing a tag does nothing.
+
+Versions are `0.2.0` for everybody, or `0.2.0-alpha.1`, `0.2.0-beta.1` and `0.2.0-rc.1` for testers. The app offers test builds only to people who already use one. The part after the `-` sorts by number, so write `alpha.10`, not `alpha10`.
+
+1. Set `version` under `[workspace.package]` in `Cargo.toml`, and run `cargo check --offline` so that `Cargo.lock` follows.
+2. Write what changed under `## <version>` in `CHANGELOG.md`. It becomes the text of the release. Say in a test build that it is one, what was not tested, and that Windows may warn because the app is not signed.
+3. Run the tests, `cargo clippy` and `.\scripts\package.ps1`. Unzip the package into a new folder, start it, and look at the version in **Settings**.
+4. Get the commit onto `main`.
+5. On GitHub, open **Actions > Build a release > Run workflow**, tick the draft box and run it on `main`. Without the tick it only builds, and the zip is kept with the run.
+6. Open the draft under **Releases**. Download the zip from there, start it and try what changed.
+7. Read the text once more and choose **Publish release**. This makes the tag and shows the release to everybody. **Set as a pre-release** must be ticked for a test build and only for a test build. Then update from the version before in **Settings > Updates**.
+
+Running the workflow again for the same version replaces the files of the draft and keeps its text. To get the text from `CHANGELOG.md` again, delete the draft first. A version that is out is never replaced. Fix it with the next version.
 
 The format of share codes is in [docs/LOADOUT_SHARE_FORMAT.md](docs/LOADOUT_SHARE_FORMAT.md).
