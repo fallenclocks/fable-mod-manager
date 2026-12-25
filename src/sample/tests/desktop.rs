@@ -700,6 +700,46 @@ mod gallery {
         g.shot("history-dates");
     }
 
+    /// Screens that need a library made for them.
+    fn capture_extras(look: Look) {
+        let _turn = GRAPHICS.lock().unwrap_or_else(PoisonError::into_inner);
+        let base = Scratch::new();
+        let game = ready_game(&base.0, &[("night_sky", "Night Sky"), ("sword_glow", "Sword Glow")]);
+        let sky = game.join("FableExtMods/night_sky");
+        std::fs::write(sky.join("config.defaults.toml"), SKY_SETTINGS).unwrap();
+        std::fs::write(sky.join("config.ui.toml"), SKY_MENU).unwrap();
+        let mut g = open(&game, look);
+        g.click("More for night_sky");
+        g.click("Show details");
+        g.click("Mod settings");
+        g.click("More Number of stars");
+        g.shot("settings-own-names");
+    }
+
+    const SKY_SETTINGS: &str = "stars = 400\nshooting_stars = true\nmoon_size = 1.25\n\
+        [sky_colors]\nstyle = \"deep\"\n# Shown when the sky changes.\ngreeting_text = \"Good night\"\n";
+    const SKY_MENU: &str = r#"schema_version = 1
+[[pages]]
+id = "sky"
+label = "Sky"
+[[pages.sections]]
+id = "stars"
+label = "Stars"
+[[pages.sections.settings]]
+key = "stars"
+type = "int"
+label = "Number of stars"
+tooltip = "More stars can cost some speed."
+min = 0
+max = 1000
+step = 50
+[[pages.sections.settings]]
+key = "sky_colors.style"
+type = "enum"
+label = "Style"
+options = [{ value = "deep", label = "Deep blue" }, { value = "aurora", label = "Northern lights" }]
+"#;
+
     /// One test per theme for each window size and zoom.
     macro_rules! gallery {
         ($($name:ident: $size:expr, $zoom:expr;)*) => {$(
@@ -734,6 +774,18 @@ mod gallery {
                 #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
                 fn capture_safety_light() {
                     capture_safety(Look { size: $size, zoom: $zoom, mode: ThemeMode::Light });
+                }
+
+                #[test]
+                #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
+                fn capture_extras_dark() {
+                    capture_extras(Look { size: $size, zoom: $zoom, mode: ThemeMode::Dark });
+                }
+
+                #[test]
+                #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
+                fn capture_extras_light() {
+                    capture_extras(Look { size: $size, zoom: $zoom, mode: ThemeMode::Light });
                 }
             }
         )*};

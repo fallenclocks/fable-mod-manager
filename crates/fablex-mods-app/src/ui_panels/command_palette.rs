@@ -243,7 +243,7 @@ impl ModsApp {
                 items.push((
                     format!(
                         "Setting: {} › {} ({})",
-                        hit.mod_name, hit.qualified_key, hit.current_display
+                        hit.mod_name, hit.label, hit.current_display
                     ),
                     "Setting",
                     Icon::Gear,
@@ -288,8 +288,10 @@ impl ModsApp {
         let filtered: Vec<(usize, String, &'static str, Icon)> = items
             .iter()
             .enumerate()
-            .filter(|(_, (title, kind, _, _))| {
+            .filter(|(_, (title, kind, _, command))| {
                 needle.is_empty()
+                    // Found by its name in the settings file or by what it does.
+                    || matches!(command, PaletteCommand::OpenConfigSetting(..))
                     || title.to_ascii_lowercase().contains(&needle)
                     || kind.to_ascii_lowercase().contains(&needle)
             })

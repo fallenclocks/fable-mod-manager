@@ -19,6 +19,8 @@ pub struct GlobalConfigHit {
     pub mod_name: String,
     /// Section-qualified key (e.g. `combat.damage_multiplier` or `god_mode`).
     pub qualified_key: String,
+    /// What the setting is called on screen.
+    pub label: String,
     /// Optional description comment from `config.defaults.toml`.
     pub description: Option<String>,
     /// Compact formatted current value for display in Spotlight results.
@@ -51,10 +53,12 @@ pub fn build_global_config_index(mods_dir: &Path, entries: &[ModListEntry]) -> V
             };
             let is_overridden = field.is_overridden();
             let qualified_key = field.qualified_key();
+            let label = field.display_label();
             hits.push(GlobalConfigHit {
                 mod_id: entry.mod_id.clone(),
                 mod_name: entry.name.clone(),
                 qualified_key,
+                label,
                 description: field.description,
                 current_display,
                 is_overridden,
@@ -79,6 +83,7 @@ pub fn search_global_configs<'a>(
         .iter()
         .filter(|h| {
             h.qualified_key.to_ascii_lowercase().contains(&needle)
+                || h.label.to_ascii_lowercase().contains(&needle)
                 || h.mod_name.to_ascii_lowercase().contains(&needle)
                 || h.mod_id.to_ascii_lowercase().contains(&needle)
                 || h.description

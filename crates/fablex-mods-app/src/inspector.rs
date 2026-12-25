@@ -16,6 +16,7 @@ use crate::log_viewer::LogLevel;
 use crate::mod_insights::format_bytes;
 use crate::theme::{self, Icon, Palette};
 use crate::wording::{self, count};
+use fablex_sdk::SettingKind;
 
 /// Active tab inside the right-hand Master-Detail Mod Inspector.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,6 +94,22 @@ impl ModsApp {
     }
 
     pub(crate) fn render_inspector_panel(&mut self, ui: &mut Ui, p: &Palette) {
+        // In a low window the name and the tabs scroll away, so there is room for the rest.
+        if ui.available_height() < 440.0 {
+            ScrollArea::vertical()
+                .id_salt(("whole_inspector", &self.selected_mod_id))
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    // One scroll bar, not a second one inside it.
+                    ui.set_max_height(100_000.0);
+                    self.inspector_contents(ui, p);
+                });
+        } else {
+            self.inspector_contents(ui, p);
+        }
+    }
+
+    fn inspector_contents(&mut self, ui: &mut Ui, p: &Palette) {
         let Some(selected_id) = self.selected_mod_id.clone() else {
             ui.centered_and_justified(|ui| {
                 ui.label(
@@ -360,9 +377,7 @@ impl ModsApp {
             .cloned()
             .unwrap_or_default();
 
-        ScrollArea::vertical()
-            .id_salt(("inspector_overview", &entry.mod_id))
-            .show(ui, |ui| {
+        tab_scroll(ui, ("inspector_overview", entry.mod_id.as_str()), 0.0, |ui| {
                 // Status & metadata card
                 theme::card_frame(p, false, 11)
                     .inner_margin(Margin::same(13))
@@ -932,12 +947,12 @@ impl ModsApp {
 
         ui.horizontal_wrapped(|ui| {
             ui.label(
-                RichText::new(format!("_config/{}.toml", doc.mod_id))
+                RichText::new("Changes apply the next time you start the game.")
                     .size(12.0)
-                    .monospace()
                     .color(p.text_muted),
             );
             if self.config_dirty {
+                theme::next_row_unless_room(ui, "Unsaved changes");
                 theme::badge_pill(ui, "Unsaved changes", p.gold, p.gold_soft);
             }
         });
@@ -960,12 +975,15 @@ impl ModsApp {
 
         let needle = self.config_search_query.trim().to_ascii_lowercase();
         let total_fields = doc.fields.len();
+        // The buttons below take two rows in the narrow panel.
+        let buttons_height = if ui.available_width() < 460.0 { 90.0 } else { 48.0 };
 
         // Partition indices into contiguous section groups for Apple Settings-style grouped lists
         let mut groups: Vec<(Option<String>, Vec<usize>)> = Vec::new();
         for (idx, field) in doc.fields.iter().enumerate() {
             if !needle.is_empty() {
-                let qk = field.qualified_key().to_ascii_lowercase();
+                let qk = format!("{} {}", field.qualified_key(), field.display_label())
+                    .to_ascii_lowercase();
                 let desc_match = field
                     .description
                     .as_deref()
@@ -983,10 +1001,7 @@ impl ModsApp {
             groups.push((field.section.clone(), vec![idx]));
         }
 
-        ScrollArea::vertical()
-            .id_salt(("inspector_settings", &entry.mod_id))
-            .max_height((ui.available_height() - 48.0).max(120.0))
-            .show(ui, |ui| {
+        tab_scroll(ui, ("inspector_settings", entry.mod_id.as_str()), buttons_height, |ui| {
                 if groups.is_empty() && total_fields > 0 {
                     ui.label(
                         RichText::new("No settings match your filter.")
@@ -998,10 +1013,9 @@ impl ModsApp {
                     if let Some(ref sec) = sec_opt {
                         ui.add_space(2.0);
                         ui.label(
-                            RichText::new(sec.to_ascii_uppercase())
-                                .size(12.0)
+                            RichText::new(config_editor::readable_key(sec))
                                 .strong()
-                                .color(p.text_muted),
+                                .color(p.text_secondary),
                         );
                         ui.add_space(4.0);
                     }
@@ -1022,7 +1036,10 @@ impl ModsApp {
                                 }
                                 let field = &mut doc.fields[*field_idx];
                                 let overridden = field.is_overridden();
-                                let qkey = field.qualified_key();
+                                let label = field.display_label();
+                                // The name in the settings file, for guides that mention it.
+                                let raw = format!("Called {} in the settings file", field.qualified_key());
+                                let kind = field.kind.clone();
                                 ui.horizontal_wrapped(|ui| {
                                     if overridden {
                                         let (dot, _) =
@@ -1031,34 +1048,61 @@ impl ModsApp {
                                     }
                                     match &mut field.current_value {
                                         ConfigValue::Bool(b) => {
-                                            if theme::labeled_pill_toggle(ui, p, b, &qkey).changed()
+                                            if theme::labeled_pill_toggle(ui, p, b, &label)
+                                                .on_hover_text(&raw)
+                                                .changed()
                                             {
                                                 any_changed = true;
                                             }
                                         }
                                         ConfigValue::Int(n) => {
-                                            let lbl = ui.label(RichText::new(&qkey).strong());
-                                            if ui
-                                                .add(egui::DragValue::new(n))
-                                                .labelled_by(lbl.id)
-                                                .changed()
-                                            {
+                                            let lbl = ui.label(RichText::new(&label).strong()).on_hover_text(&raw);
+                                            let (range, step) = match kind {
+                                                Some(SettingKind::Int { min, max, step }) => {
+                                                    (min..=max, step.max(1))
+                                                }
+                                                _ => (i64::MIN..=i64::MAX, 1),
+                                            };
+                                            if number_box(ui, p, n, range, step, 0.1, &label, lbl.id) {
                                                 any_changed = true;
                                             }
                                         }
                                         ConfigValue::Float(f) => {
-                                            let lbl = ui.label(RichText::new(&qkey).strong());
-                                            if ui
-                                                .add(egui::DragValue::new(f).speed(0.1))
-                                                .labelled_by(lbl.id)
-                                                .changed()
-                                            {
+                                            let lbl = ui.label(RichText::new(&label).strong()).on_hover_text(&raw);
+                                            let (range, step) = match kind {
+                                                Some(SettingKind::Float { min, max, step }) => {
+                                                    (min..=max, step.filter(|s| *s > 0.0))
+                                                }
+                                                _ => (f64::MIN..=f64::MAX, None),
+                                            };
+                                            let step = step.unwrap_or(0.1);
+                                            if number_box(ui, p, f, range, step, step / 5.0, &label, lbl.id) {
                                                 any_changed = true;
                                             }
                                         }
                                         ConfigValue::Text(s) => {
-                                            let lbl = ui.label(RichText::new(&qkey).strong());
-                                            if ui
+                                            let lbl = ui.label(RichText::new(&label).strong()).on_hover_text(&raw);
+                                            if let Some(SettingKind::Enum { options }) = &kind {
+                                                let shown = options
+                                                    .iter()
+                                                    .find(|o| o.value == *s)
+                                                    .map_or(s.as_str(), |o| o.label.as_str())
+                                                    .to_owned();
+                                                let picker = egui::ComboBox::from_id_salt(&raw)
+                                                    .selected_text(shown)
+                                                    .show_ui(ui, |ui| {
+                                                        for o in options {
+                                                            any_changed |= ui
+                                                                .selectable_value(
+                                                                    s,
+                                                                    o.value.clone(),
+                                                                    &o.label,
+                                                                )
+                                                                .changed();
+                                                        }
+                                                    });
+                                                picker.response.labelled_by(lbl.id);
+                                            } else if ui
                                                 .add(
                                                     egui::TextEdit::singleline(s)
                                                         .desired_width(155.0),
@@ -1070,11 +1114,22 @@ impl ModsApp {
                                             }
                                         }
                                     }
-                                    if overridden
-                                        && ui
-                                            .button(format!("Reset {}", field.key))
-                                            .clicked()
-                                    {
+                                    let default = match &field.default_value {
+                                        ConfigValue::Bool(true) => "on".to_owned(),
+                                        ConfigValue::Bool(false) => "off".to_owned(),
+                                        ConfigValue::Int(n) => n.to_string(),
+                                        ConfigValue::Float(f) => f.to_string(),
+                                        ConfigValue::Text(text) => format!("\"{text}\""),
+                                    };
+                                    let reset = overridden.then(|| {
+                                        let button = ui.button("Reset");
+                                        let name = format!("Reset {label}");
+                                        button.widget_info(|| {
+                                            egui::WidgetInfo::labeled(egui::Role::Button, true, &name)
+                                        });
+                                        button.on_hover_text(format!("The mod comes with {default}"))
+                                    });
+                                    if reset.is_some_and(|r| r.clicked()) {
                                         field.current_value = field.default_value.clone();
                                         any_changed = true;
                                     }
@@ -1114,7 +1169,10 @@ impl ModsApp {
             {
                 do_reset_all = true;
             }
-            if doc.override_path.is_file() && ui.button("Open settings file").clicked() {
+            if doc.override_path.is_file() && ui
+                    .button("Open settings file")
+                    .on_hover_text(format!("_config/{}.toml", doc.mod_id))
+                    .clicked() {
                 open_override = true;
             }
         });
@@ -1145,12 +1203,12 @@ impl ModsApp {
                             history::record_event(
                                 mods_dir,
                                 HistoryKind::ConfigSave,
-                                format!("Saved settings for '{}'", doc.mod_id),
+                                format!("Saved settings for {}", entry.name),
                             );
                         }
                         let msg = format!(
                             "Settings for {} saved. They apply the next time you start the game.",
-                            doc.mod_id
+                            entry.name
                         );
                         let saved_id = doc.mod_id.clone();
                         self.push_toast(false, msg, None);
@@ -1186,9 +1244,7 @@ impl ModsApp {
         let mut move_after_winner: Option<String> = None;
         let mut compare_req: Option<(String, String, String)> = None;
 
-        ScrollArea::vertical()
-            .id_salt(("inspector_conflicts", &entry.mod_id))
-            .show(ui, |ui| {
+        tab_scroll(ui, ("inspector_conflicts", entry.mod_id.as_str()), 0.0, |ui| {
                 if summary.conflicts.is_empty() {
                     theme::card_frame(p, false, 11)
                         .inner_margin(Margin::same(13))
@@ -1395,9 +1451,7 @@ impl ModsApp {
 
         let mut do_refresh_logs = false;
         let mut preview_rel: Option<String> = None;
-        ScrollArea::vertical()
-            .id_salt(("inspector_files_logs", &entry.mod_id))
-            .show(ui, |ui| {
+        tab_scroll(ui, ("inspector_files_logs", entry.mod_id.as_str()), 0.0, |ui| {
                 theme::card_frame(p, false, 11)
                     .inner_margin(Margin::same(12))
                     .show(ui, |ui| {
@@ -1511,4 +1565,80 @@ impl ModsApp {
             }
         }
     }
+}
+
+/// A number to type in, with buttons for one step less or more. Returns whether it changed.
+/// A value outside the mod's own limits is kept until the player changes it.
+#[allow(clippy::too_many_arguments)]
+fn number_box<N: egui::emath::Numeric>(
+    ui: &mut Ui,
+    p: &Palette,
+    value: &mut N,
+    range: std::ops::RangeInclusive<N>,
+    step: N,
+    drag_speed: f64,
+    label: &str,
+    label_id: egui::Id,
+) -> bool {
+    let before = value.to_f64();
+    let (min, max) = (range.start().to_f64(), range.end().to_f64());
+    let limited = min > i64::MIN as f64 && max < i64::MAX as f64;
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.x = 3.0;
+        let mut stepped = None;
+        let mut step_button = |ui: &mut Ui, sign: &str, name: &str, by: f64| {
+            let next = (before + by).clamp(min, max);
+            // Whole steps, so 0.1 + 0.2 does not become 0.30000000000000004.
+            let next = (next * 1e6).round() / 1e6;
+            let useful = if by < 0.0 { before > min } else { before < max };
+            let button = ui.add_enabled(useful, egui::Button::new(sign).min_size(vec2(26.0, 0.0)));
+            let name = format!("{name} {label}");
+            button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, useful, &name));
+            if button.clicked() {
+                stepped = Some(if N::INTEGRAL { before + by } else { next });
+            }
+        };
+        step_button(ui, "−", "Less", -step.to_f64());
+        ui.scope(|ui| {
+            // Looks like the other fields to type in, not like a button.
+            let style = ui.visuals_mut();
+            for look in [&mut style.widgets.inactive, &mut style.widgets.hovered] {
+                look.weak_bg_fill = p.bg_input;
+                look.bg_stroke = Stroke::new(1.0, p.border_strong);
+            }
+            ui.spacing_mut().interact_size.x = 58.0;
+            let tip = if limited {
+                format!("Click to type a number from {min} to {max}, or drag")
+            } else {
+                "Click to type a number, or drag".to_owned()
+            };
+            ui.add(
+                egui::DragValue::new(value)
+                    .speed(drag_speed)
+                    .range(range.clone())
+                    .clamp_existing_to_range(false),
+            )
+            .on_hover_text(tip)
+            .labelled_by(label_id);
+        });
+        step_button(ui, "+", "More", step.to_f64());
+        if let Some(next) = stepped {
+            *value = N::from_f64(next.clamp(min, max));
+        }
+    });
+    value.to_f64() != before
+}
+
+/// Shows a tab in a scroll area that leaves `below` free under it. In a low window the whole
+/// panel scrolls instead (see `render_inspector_panel`), and an area inside another one would
+/// keep things from being scrolled into view.
+fn tab_scroll(ui: &mut Ui, id: (&str, &str), below: f32, content: impl FnOnce(&mut Ui)) {
+    if ui.available_height() > 50_000.0 {
+        ui.push_id(id, content);
+        return;
+    }
+    ScrollArea::vertical()
+        .id_salt(id)
+        .max_height((ui.available_height() - below).max(120.0))
+        .show(ui, content);
 }

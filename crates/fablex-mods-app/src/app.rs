@@ -1142,20 +1142,21 @@ impl ModsApp {
         };
         match set_mod_enabled(mods_dir, &mod_id, new_enabled) {
             Ok(_) => {
-                let verb = if new_enabled { "ON" } else { "OFF" };
+                let verb = if new_enabled { "on" } else { "off" };
+                let name = self.mod_name(&mod_id);
                 history::record_event(
                     mods_dir,
                     HistoryKind::ModToggle,
-                    format!("Switched '{mod_id}' {verb}"),
+                    format!("Switched {name} {verb}"),
                 );
                 let undo = UndoEntry::ModSwitch {
                     mod_id: mod_id.clone(),
                     previous_enabled: !new_enabled,
-                    label: format!("switching '{mod_id}' {verb}"),
+                    label: format!("switching {name} {verb}"),
                 };
                 self.push_toast(
                     false,
-                    format!("Switched '{mod_id}' {verb}. Applies the next time you start the game."),
+                    format!("Switched {name} {verb}. Applies the next time you start the game."),
                     Some(undo),
                 );
                 self.refresh_switches();

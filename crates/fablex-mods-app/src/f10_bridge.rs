@@ -104,6 +104,8 @@ pub fn set_runtime_flag(
     let field = config_editor::ConfigField {
         section: Some(section.to_owned()),
         key: key.to_owned(),
+        label: None,
+        kind: None,
         description: None,
         default_value: ConfigValue::Bool(!enabled),
         saved_value: ConfigValue::Bool(!enabled),

@@ -652,7 +652,7 @@ fn master_detail_visual_toml_config_editor_saves_and_resets_overrides() {
     click(&mut harness, "Mod settings");
 
     // Toggle god_mode off and save.
-    harness.get_by_label("god_mode").click();
+    harness.get_by_label("God mode").click();
     harness.run();
     harness.get_by_label("Save settings").click();
     harness.run();
@@ -999,7 +999,7 @@ fn format_badges_config_quick_jump_favorites_and_personal_notes_persist() {
     // Clicking "Config" pill directly on mod card jumps straight into Settings tab.
     harness.get_by_label("Config").click();
     harness.run();
-    harness.get_by_label("fast_travel");
+    harness.get_by_label("Fast travel");
 
     // Star favorite persists and enables the favorites filter.
     harness.get_by_label("Favorite mod_lua").click();
@@ -1484,10 +1484,10 @@ fn power_wave_history_global_config_diff_preview_security_downloads_and_scale() 
         .type_text("stamina_cost");
     harness.run();
     harness
-        .get_by_label_contains("Setting: Mod A › stamina_cost")
+        .get_by_label_contains("Setting: Mod A › Stamina cost")
         .click();
     harness.run();
-    harness.get_by_label("stamina_cost");
+    harness.get_by_label("Stamina cost");
 
     // 2. Read-only File Preview inside Inspector -> Files & Logs
     click(&mut harness, "Files and logs");
@@ -1505,7 +1505,7 @@ fn power_wave_history_global_config_diff_preview_security_downloads_and_scale() 
     click(&mut harness, "Mods");
     click(&mut harness, "Mod A (mod_a)");
     open_fix(&mut harness, "Change history");
-    harness.get_by_label("Switched 'mod_a' OFF");
+    harness.get_by_label("Switched Mod A off");
 
     // 5. Downloads Shelf scans _downloads/ and spots Gamma Mod as New
     add_mod(&mut harness, "Downloads folder");

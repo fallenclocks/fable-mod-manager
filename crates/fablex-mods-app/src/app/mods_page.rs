@@ -489,7 +489,7 @@ impl ModsApp {
                                                     if ui
                                                         .button("All off")
                                                         .on_hover_text(format!(
-                                                            "Switch OFF all mods in '{}'",
+                                                            "Switch off all mods in {}",
                                                             sep.title
                                                         ))
                                                         .clicked()
@@ -503,7 +503,7 @@ impl ModsApp {
                                                     if ui
                                                         .button("All on")
                                                         .on_hover_text(format!(
-                                                            "Switch ON all mods in '{}'",
+                                                            "Switch on all mods in {}",
                                                             sep.title
                                                         ))
                                                         .clicked()

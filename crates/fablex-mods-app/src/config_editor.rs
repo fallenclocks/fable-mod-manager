@@ -7,6 +7,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use fablex_sdk::{ConfigUiDocument, SettingKind};
 use serde::{Deserialize, Serialize};
 
 /// Typed scalar value editable via native UI controls.
@@ -69,6 +70,10 @@ pub struct ConfigField {
     pub section: Option<String>,
     /// Setting key name.
     pub key: String,
+    /// What the mod itself calls the setting, from its `config.ui.toml`.
+    pub label: Option<String>,
+    /// The range or choices from the mod's `config.ui.toml`.
+    pub kind: Option<SettingKind>,
     /// Optional human-readable description extracted from preceding `#` comment lines.
     pub description: Option<String>,
     /// Default value from `config.defaults.toml`.
@@ -86,6 +91,15 @@ impl ConfigField {
         self.current_value != self.default_value
     }
 
+    /// What to call the setting: the mod's own words, or else its key made readable.
+    #[must_use]
+    pub fn display_label(&self) -> String {
+        match self.label.as_deref().map(str::trim) {
+            Some(label) if !label.is_empty() => label.to_owned(),
+            _ => readable_key(&self.key),
+        }
+    }
+
     /// Full qualified display key (`section.key` or `key`).
     #[must_use]
     pub fn qualified_key(&self) -> String {
@@ -93,6 +107,52 @@ impl ConfigField {
             Some(sec) => format!("{sec}.{key}", key = self.key),
             None => self.key.clone(),
         }
+    }
+}
+
+/// `damage_multiplier` as `Damage multiplier`.
+#[must_use]
+pub fn readable_key(key: &str) -> String {
+    const SHORT: [&str; 12] =
+        ["ai", "dlc", "fov", "fps", "hp", "hud", "id", "npc", "ui", "vr", "xp", "f10"];
+    let words = key.split(['_', '-', '.', ' ']).filter(|w| !w.is_empty());
+    let mut out = String::new();
+    for word in words {
+        let lower = word.to_ascii_lowercase();
+        if out.is_empty() {
+            let mut letters = word.chars();
+            out = match letters.next() {
+                _ if SHORT.contains(&lower.as_str()) => word.to_ascii_uppercase(),
+                Some(first) => first.to_uppercase().chain(letters).collect(),
+                None => String::new(),
+            };
+        } else {
+            out.push(' ');
+            let short = SHORT.contains(&lower.as_str());
+            out.push_str(&if short { word.to_ascii_uppercase() } else { word.to_owned() });
+        }
+    }
+    if out.is_empty() { key.to_owned() } else { out }
+}
+
+/// Takes names, explanations and limits from the mod's own settings menu, if it has one.
+/// A broken one is ignored, like FableExt does.
+fn apply_settings_menu(fields: &mut [ConfigField], mod_dir: &Path) {
+    let Ok(Some(menu)) = ConfigUiDocument::load(mod_dir) else {
+        return;
+    };
+    if !menu.validate_structure().is_empty() {
+        return;
+    }
+    for field in fields {
+        let Some(setting) = menu.setting(&field.qualified_key()) else {
+            continue;
+        };
+        field.label = Some(setting.label.clone());
+        if let Some(tooltip) = &setting.tooltip {
+            field.description = Some(tooltip.clone());
+        }
+        field.kind = Some(setting.kind.clone());
     }
 }
 
@@ -146,6 +206,7 @@ pub fn load_mod_config(
     }
     let defaults_raw = fs::read_to_string(&defaults_path)?;
     let mut fields = parse_defaults_toml(&defaults_raw);
+    apply_settings_menu(&mut fields, mod_dir);
 
     let override_path = mods_dir.join("_config").join(format!("{mod_id}.toml"));
     if let Ok(override_raw) = fs::read_to_string(&override_path) {
@@ -203,6 +264,8 @@ pub fn parse_defaults_toml(content: &str) -> Vec<ConfigField> {
             fields.push(ConfigField {
                 section: section.clone(),
                 key,
+                label: None,
+                kind: None,
                 description,
                 default_value: value.clone(),
                 saved_value: value.clone(),
@@ -558,5 +621,34 @@ custom_user_key = "preserve me"
         assert!(merged.contains("god_mode = false # keep this comment"));
         assert!(merged.contains("custom_user_key = \"preserve me\""));
         assert!(merged.contains("[ui]\nlabel = \"Oakvale\""));
+    }
+
+    #[test]
+    fn settings_use_the_mods_own_names_or_a_readable_key() {
+        for (key, label) in [
+            ("damage_multiplier", "Damage multiplier"),
+            ("god_mode", "God mode"),
+            ("hud_scale", "HUD scale"),
+            ("maxNPC", "MaxNPC"),
+            ("show_npc-names", "Show NPC names"),
+            ("___", "___"),
+        ] {
+            assert_eq!(readable_key(key), label);
+        }
+        let dir = std::env::temp_dir().join(format!("fmm-menu-{}", std::process::id()));
+        fs::create_dir_all(dir.join("mod")).unwrap();
+        fs::write(dir.join("mod/config.defaults.toml"), "[hud]\nscale = 1.5\nshow_all = true\n").unwrap();
+        let menu = |text: &str| fs::write(dir.join("mod/config.ui.toml"), text).unwrap();
+        menu("schema_version = 1\n[[pages]]\nid = \"a\"\nlabel = \"A\"\n[[pages.sections]]\nid = \"b\"\nlabel = \"B\"\n[[pages.sections.settings]]\nkey = \"hud.scale\"\ntype = \"float\"\nlabel = \"Size of the HUD\"\ntooltip = \"How large it is.\"\nmin = 0.5\nmax = 3.0\n");
+        let doc = load_mod_config(&dir, "mod", &dir.join("mod")).unwrap().unwrap();
+        assert_eq!(doc.fields[0].display_label(), "Size of the HUD");
+        assert_eq!(doc.fields[0].description.as_deref(), Some("How large it is."));
+        assert!(matches!(doc.fields[0].kind, Some(SettingKind::Float { min, .. }) if min == 0.5));
+        assert_eq!(doc.fields[1].display_label(), "Show all");
+        // A menu that can't be read leaves the settings usable.
+        menu("not a menu");
+        let doc = load_mod_config(&dir, "mod", &dir.join("mod")).unwrap().unwrap();
+        assert_eq!(doc.fields[0].display_label(), "Scale");
+        let _ = fs::remove_dir_all(&dir);
     }
 }

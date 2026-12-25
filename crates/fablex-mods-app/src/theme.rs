@@ -1029,7 +1029,8 @@ pub(crate) fn badge_pill(ui: &mut Ui, text: &str, fg: Color32, bg: Color32) {
         .corner_radius(CornerRadius::same(11))
         .inner_margin(Margin::symmetric(8, 2))
         .show(ui, |ui| {
-            ui.label(egui::RichText::new(text).size(12.0).strong().color(fg));
+            let text = egui::RichText::new(text).size(12.0).strong().color(fg);
+            ui.add(egui::Label::new(text).extend());
         });
 }
 

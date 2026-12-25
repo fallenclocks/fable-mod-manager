@@ -905,3 +905,20 @@ fn text_can_be_half_as_large_again() {
     assert_eq!(UiScale::parse(UiScale::Huge150.as_str()), Some(UiScale::Huge150));
     assert!((w.h.ctx.zoom_factor() - 1.5).abs() < 0.01);
 }
+
+#[test]
+fn a_number_setting_has_step_buttons_and_a_readable_name() {
+    let mut w = window(&["alpha"], ViewDensity::Compact, [1280.0, 800.0]);
+    w.click(w.card("alpha").center(), LEFT);
+    w.click(w.rect("Mod settings").center(), LEFT);
+    assert_eq!(setting(&w), 1);
+    assert!(w.h.query_by_label("Speed").is_some());
+    w.click(w.rect("More Speed").center(), LEFT);
+    w.click(w.rect("More Speed").center(), LEFT);
+    assert_eq!(setting(&w), 3);
+    w.click(w.rect("Less Speed").center(), LEFT);
+    assert_eq!(setting(&w), 2);
+    w.click(w.rect("Reset Speed").center(), LEFT);
+    assert_eq!(setting(&w), 1);
+    assert!(w.h.query_by_label("Reset Speed").is_none());
+}
