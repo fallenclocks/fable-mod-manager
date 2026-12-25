@@ -23,12 +23,12 @@ const NOTES: &[Notes] = &[Notes {
             "If restoring a save backup is cut off, the app puts your saves back the next time it starts.",
         ),
         (
-            "Changed settings are not lost",
-            "Mod settings you did not save are still there after you close the app.",
+            "Download from a link",
+            "Paste the link of a mod's GitHub release under Add mod > Downloads. You still confirm the install.",
         ),
         (
             "Easier mod settings",
-            "Settings have readable names, and numbers have minus and plus buttons.",
+            "Settings have readable names, and changes you did not save are kept when you close the app.",
         ),
         (
             "Larger text",

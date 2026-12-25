@@ -31,6 +31,23 @@ To open a specific installation and preview an archive from PowerShell, run
 .\fable-mod-manager.exe --game-dir "D:\Games\Fable" "D:\Downloads\My Mod.zip"
 ```
 
+## Download mods from a link
+
+**Add mod > Downloads** takes the link of a GitHub release and downloads the mod. No account is needed. The app checks the size of the file, and its fingerprint when GitHub has one. A finished download is only announced. It is installed after the same preview and question as any other file. The app remembers the release, and **Settings > Updates** can look for a newer one when you click **Check mods for updates**.
+
+Downloads go over https and only to GitHub's own servers. Nothing is downloaded or looked up unless you ask for it.
+
+### Nexus Mods
+
+The code for Nexus Mods is there, but switched off in released builds. The app first has to be registered with Nexus Mods, and Fable's address there has to be known. Both are set in one place, `crates/fablex-mods-app/src/online/mod.rs`. Nexus Mods allows personal API keys for testing only, so a test build has to be made on purpose:
+
+```powershell
+$env:FMM_NEXUS_GAME = "the game's name in nexusmods.com addresses"
+cargo run --locked --features nexus-testing
+```
+
+The key or sign-in is kept in Windows Credential Manager and nowhere else. **Sign out** removes it. **Open Mod Manager Download links here** is off until you turn it on. The app names the program that opens these links now, passes on links for other games, and gives all of them back when you turn it off.
+
 ## Install or update FableExt
 
 **Install FableExt…** is offered while setup is incomplete. Later, use the button under **Settings > Updates** or search with **Ctrl+K**. The window can
