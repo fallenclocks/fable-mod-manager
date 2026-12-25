@@ -1,6 +1,7 @@
 //! The Loadouts page.
 
 use crate::mod_insights::UndoEntry;
+use crate::wording::count;
 use super::*;
 
 impl ModsApp {
@@ -139,11 +140,17 @@ impl ModsApp {
                                     let cfg_note = if lo.configs.is_empty() {
                                         String::new()
                                     } else {
-                                        format!(" · {} cfg", lo.configs.len())
+                                        format!(
+                                            ", settings for {}",
+                                            count(lo.configs.len(), "mod", "mods")
+                                        )
                                     };
                                     theme::badge_pill(
                                         ui,
-                                        &format!("{} off{cfg_note}", lo.off.len()),
+                                        &format!(
+                                            "{} off{cfg_note}",
+                                            count(lo.off.len(), "mod", "mods")
+                                        ),
                                         p.text_secondary,
                                         p.bg_deep,
                                     );
@@ -364,6 +371,22 @@ impl ModsApp {
                                 &self.loadouts[self.loadout_compare_right],
                                 &installed_ids,
                             );
+                            // The person's own names, or what the loadout calls a mod that is not here.
+                            let (left, right) = (
+                                &self.loadouts[self.loadout_compare_left].mod_names,
+                                &self.loadouts[self.loadout_compare_right].mod_names,
+                            );
+                            let known = self.mod_names();
+                            let all = |ids: &[String]| {
+                                let name = |id: &String| {
+                                    let own = known.of(id);
+                                    if own != *id {
+                                        return own.to_string();
+                                    }
+                                    left.get(id).or_else(|| right.get(id)).unwrap_or(id).clone()
+                                };
+                                ids.iter().map(name).collect::<Vec<_>>().join(", ")
+                            };
                             ui.add_space(6.0);
                             if d.is_identical() {
                                 ui.colored_label(
@@ -376,7 +399,7 @@ impl ModsApp {
                                         RichText::new(format!(
                                             "On only in {}: {}",
                                             d.left_name,
-                                            d.only_enabled_in_left.join(", ")
+                                            all(&d.only_enabled_in_left)
                                         ))
                                         .size(12.0)
                                         .color(p.accent_highlight),
@@ -387,7 +410,7 @@ impl ModsApp {
                                         RichText::new(format!(
                                             "On only in {}: {}",
                                             d.right_name,
-                                            d.only_enabled_in_right.join(", ")
+                                            all(&d.only_enabled_in_right)
                                         ))
                                         .size(12.0)
                                         .color(p.gold),
@@ -404,7 +427,7 @@ impl ModsApp {
                                     ui.label(
                                         RichText::new(format!(
                                             "Different settings: {}",
-                                            d.config_diffs.join(", ")
+                                            all(&d.config_diffs)
                                         ))
                                         .size(12.0)
                                         .color(p.blue),

@@ -327,7 +327,7 @@ mod gallery {
         g.shot("unfinished-install-home");
         g.click("Loadouts");
         g.click("Preview Evening walk");
-        g.h.get_by_label("Open link for night_sky…").scroll_to_me();
+        g.h.get_by_label_contains("Open link for ").scroll_to_me();
         g.h.run();
         g.shot("missing-mods");
     }
@@ -499,6 +499,10 @@ mod gallery {
         g.click("Fix a problem");
         g.click("Saves");
         g.shot("saves-backups");
+        while g.h.query_all_by_label("Dismiss").count() > 0 {
+            g.h.get_all_by_label("Dismiss").next().unwrap().click();
+            g.h.run();
+        }
         g.click_starting("Restore Before combat, ");
         g.shot("saves-restore");
         g.escape();

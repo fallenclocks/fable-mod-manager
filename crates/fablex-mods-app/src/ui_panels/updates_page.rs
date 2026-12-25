@@ -239,7 +239,7 @@ impl ModsApp {
                     .show(ui, |ui| {
                         ui.label(
                             RichText::new(
-                                "Check a file you downloaded yourself against its SHA-256 checksum, then put it in place.",
+                                "Check a file you downloaded yourself against its SHA-256 checksum before you use it.",
                             )
                             .color(p.text_secondary),
                         );
