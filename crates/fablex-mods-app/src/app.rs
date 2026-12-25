@@ -628,7 +628,7 @@ impl ModsApp {
         self.ui_scale
     }
 
-    /// Sets the active [`UiScale`] zoom preset (`90%`, `100%`, `110%`, `125%`).
+    /// Sets the active [`UiScale`] zoom preset (`90%` to `150%`).
     pub fn set_ui_scale(&mut self, scale: UiScale) {
         self.ui_scale = scale;
     }

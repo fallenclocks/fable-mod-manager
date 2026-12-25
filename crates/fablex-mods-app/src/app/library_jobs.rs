@@ -469,13 +469,9 @@ impl ModsApp {
                 .find(|r| r.read.writes_a_file())
                 .map_or("Finishing…", |r| r.read.label()),
         };
-        egui::Window::new("One moment")
-            .collapsible(false)
-            .resizable(false)
-            .default_width(360.0)
-            .order(egui::Order::Foreground)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        theme::dialog("One moment", 360.0)
             .show(ctx, |ui| {
+                theme::keep_input_here(ui);
                 theme::working(ui, p, label);
                 let waiting = write.is_some_and(|w| matches!(w.state, Some(WriteState::Waiting(_))));
                 let note = if closing {

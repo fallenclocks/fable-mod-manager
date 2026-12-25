@@ -102,18 +102,21 @@ pub enum UiScale {
     Comfort110,
     /// 125% large zoom for HiDPI / handhelds.
     Large125,
+    /// 150% for people who need large text.
+    Huge150,
 }
 
 impl UiScale {
     /// All scale presets in ascending order.
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::Compact90,
         Self::Default100,
         Self::Comfort110,
         Self::Large125,
+        Self::Huge150,
     ];
 
-    /// Human-friendly label (`"90%"`, `"100%"`, `"110%"`, `"125%"`).
+    /// Human-friendly label (`"90%"` to `"150%"`).
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
@@ -121,6 +124,7 @@ impl UiScale {
             Self::Default100 => "100%",
             Self::Comfort110 => "110%",
             Self::Large125 => "125%",
+            Self::Huge150 => "150%",
         }
     }
 
@@ -132,6 +136,7 @@ impl UiScale {
             Self::Default100 => "100",
             Self::Comfort110 => "110",
             Self::Large125 => "125",
+            Self::Huge150 => "150",
         }
     }
 
@@ -143,6 +148,7 @@ impl UiScale {
             "100" => Some(Self::Default100),
             "110" => Some(Self::Comfort110),
             "125" => Some(Self::Large125),
+            "150" => Some(Self::Huge150),
             _ => None,
         }
     }
@@ -155,6 +161,7 @@ impl UiScale {
             Self::Default100 => 1.0,
             Self::Comfort110 => 1.1,
             Self::Large125 => 1.25,
+            Self::Huge150 => 1.5,
         }
     }
 }
@@ -717,6 +724,12 @@ pub(crate) fn dialog(title: &str, width: f32) -> egui::Window<'_> {
         .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
 }
 
+/// Keeps the keyboard and the pointer in this dialog: Tab never reaches what is behind it.
+pub(crate) fn keep_input_here(ui: &Ui) {
+    let layer = ui.layer_id();
+    ui.ctx().memory_mut(|m| m.set_modal_layer(layer));
+}
+
 /// A button for something that takes away files.
 pub(crate) fn danger_button(ui: &mut Ui, label: &str) -> Response {
     let text = egui::RichText::new(label).strong().color(ON_DANGER);
@@ -729,6 +742,7 @@ pub(crate) fn dialog_body(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
     let height = (ui.ctx().content_rect().height() - 120.0).max(120.0);
     // The window may be as tall as this, not only as tall as its default size.
     ui.set_max_height(height);
+    keep_input_here(ui);
     let footer = ui
         .data(|d| d.get_temp::<f32>(footer_height_id(ui)))
         .unwrap_or_default();

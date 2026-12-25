@@ -332,7 +332,8 @@ impl ModsApp {
             .default_size([520.0, 360.0])
             .anchor(egui::Align2::CENTER_TOP, [0.0, 62.0])
             .show(ctx, |ui| {
-                ui.set_min_width(480.0);
+                theme::keep_input_here(ui);
+                ui.set_min_width((ctx.content_rect().width() - 60.0).clamp(240.0, 480.0));
                 // Spotlight Header Caption + ESC pill
                 let mut search_lbl_id = egui::Id::NULL;
                 ui.horizontal(|ui| {

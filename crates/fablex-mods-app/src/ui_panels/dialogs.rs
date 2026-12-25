@@ -19,12 +19,7 @@ impl ModsApp {
             && game_dir.is_some()
             && (self.launch_use_steam || self.game_files.has_exe);
 
-        egui::Window::new("Launch options")
-            .collapsible(false)
-            .resizable(false)
-            .order(egui::Order::Foreground)
-            .default_size([440.0, 220.0])
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        theme::dialog("Launch options", 440.0)
             .show(ctx, |ui| {
                 theme::dialog_body(ui, |ui| {
                     theme::checkbox(
@@ -115,12 +110,7 @@ impl ModsApp {
         let mut do_confirm = false;
         let mut do_cancel = false;
 
-        egui::Window::new("Turn all mods off?")
-            .collapsible(false)
-            .resizable(false)
-            .order(egui::Order::Foreground)
-            .default_size([450.0, 210.0])
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        theme::dialog("Turn all mods off?", 450.0)
             .show(ctx, |ui| {
                 theme::dialog_body(ui, |ui| {
                     ui.label(
@@ -174,12 +164,7 @@ impl ModsApp {
         let mut disable_only = false;
         let mut cancel = false;
 
-        egui::Window::new("Other mods need this one")
-            .collapsible(false)
-            .resizable(false)
-            .order(egui::Order::Foreground)
-            .default_size([450.0, 190.0])
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        theme::dialog("Other mods need this one", 450.0)
             .show(ctx, |ui| {
                 theme::dialog_body(ui, |ui| {
                     ui.label(

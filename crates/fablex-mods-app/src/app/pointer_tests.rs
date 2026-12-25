@@ -867,3 +867,41 @@ fn a_small_window_plays_without_mods_from_launch_options() {
     assert_eq!(starts.load(std::sync::atomic::Ordering::Relaxed), 1);
     assert!(!w.app().launch_options_open);
 }
+
+#[test]
+fn tab_stays_inside_every_open_dialog() {
+    let mut w = window(&["alpha", "bravo"], ViewDensity::Compact, [1024.0, 680.0]);
+    let dialogs: [fn(&mut ModsApp); 5] = [
+        |app| app.launch_options_open = true,
+        |app| app.shortcuts_overlay_open = true,
+        |app| app.command_palette_open = true,
+        ModsApp::open_fableext_setup,
+        ModsApp::open_old_copies,
+    ];
+    for (n, open) in dialogs.into_iter().enumerate() {
+        open(w.h.state_mut());
+        w.h.run();
+        for step in 0..14 {
+            w.h.key_press(egui::Key::Tab);
+            w.h.run();
+            let Some(id) = w.h.ctx.memory(|m| m.focused()) else {
+                continue;
+            };
+            let focused = w.h.ctx.read_response(id).unwrap();
+            assert_eq!(focused.layer_id.order, egui::Order::Foreground, "dialog {n}, Tab {step}");
+        }
+        w.h.key_press(egui::Key::Escape);
+        w.h.run();
+        assert!(!w.app().any_modal_open(), "dialog {n} closes with Escape");
+    }
+}
+
+#[test]
+fn text_can_be_half_as_large_again() {
+    let mut w = window(&["alpha"], ViewDensity::Compact, [1024.0, 680.0]);
+    w.click(w.rect("Settings").center(), LEFT);
+    w.click(w.rect("150%").center(), LEFT);
+    assert_eq!(w.app().ui_scale(), UiScale::Huge150);
+    assert_eq!(UiScale::parse(UiScale::Huge150.as_str()), Some(UiScale::Huge150));
+    assert!((w.h.ctx.zoom_factor() - 1.5).abs() < 0.01);
+}

@@ -286,44 +286,25 @@ impl ModsApp {
             return;
         }
         let mut action = None;
-        let size = ctx.content_rect().size();
-        // A real modal, so nothing behind it can be clicked while files are being replaced.
-        egui::Modal::new(egui::Id::unique("fableext_setup"))
-            .backdrop_color(Color32::TRANSPARENT)
-            .show(ctx, |ui| {
-                ui.set_width((size.x - 60.0).clamp(280.0, 560.0));
-                ui.label(
-                    RichText::new("FableExt setup")
-                        .size(18.0)
-                        .strong()
-                        .color(p.text_primary),
-                );
-                ui.add_space(6.0);
-                let body_height = (size.y - 170.0).max(120.0);
-                let screen_id = match self.fableext.screen {
-                    Screen::Overview => "overview",
-                    Screen::Review(..) => "review",
-                    Screen::ReviewGoBack => "go_back",
-                    Screen::Done(_) => "done",
-                };
-                ScrollArea::vertical()
-                    // Each screen starts at its top.
-                    .id_salt(("fableext_setup_scroll", screen_id))
-                    .max_height(body_height)
-                    // Without this the window grows a little every frame until it fits.
-                    .min_scrolled_height(body_height)
-                    .show(ui, |ui| {
-                        // Room for the scroll bar.
-                        ui.set_width(ui.available_width() - 14.0);
-                        self.fableext_body(ui, p, &mut action);
-                    });
+        let screen_id = match self.fableext.screen {
+            Screen::Overview => "overview",
+            Screen::Review(..) => "review",
+            Screen::ReviewGoBack => "go_back",
+            Screen::Done(_) => "done",
+        };
+        theme::dialog("FableExt setup", 560.0).show(ctx, |ui| {
+            // Each screen starts at its top.
+            ui.push_id(screen_id, |ui| {
+                theme::dialog_body(ui, |ui| self.fableext_body(ui, p, &mut action));
+            });
+            theme::dialog_footer(ui, |ui| {
                 if let Some(err) = &self.fableext.error {
-                    ui.add_space(6.0);
                     ui.colored_label(p.coral, err);
+                    ui.add_space(6.0);
                 }
-                ui.add_space(10.0);
                 self.fableext_buttons(ui, p, &mut action);
             });
+        });
         if self.fableext.job.is_none() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             action = Some(Action::Close);
         }

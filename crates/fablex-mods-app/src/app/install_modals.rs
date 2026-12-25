@@ -36,12 +36,8 @@ impl ModsApp {
         }
         let name = |id: &str| known.get(id).cloned().unwrap_or_else(|| id.to_owned());
 
-        egui::Window::new("Install this mod?")
-            .collapsible(false)
+        theme::dialog("Install this mod?", 480.0)
             .resizable(true)
-            .default_width(480.0)
-            .order(egui::Order::Foreground)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
                 let mut blocked_unmanaged = false;
                 let mut links_ok = true;
@@ -258,11 +254,7 @@ impl ModsApp {
         let mut do_confirm = false;
         let mut do_cancel = false;
 
-        egui::Window::new("Remove this mod?")
-            .collapsible(false)
-            .resizable(false)
-            .order(egui::Order::Foreground)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        theme::dialog("Remove this mod?", 420.0)
             .show(ctx, |ui| {
                 theme::dialog_body(ui, |ui| {
                     ui.label(format!(

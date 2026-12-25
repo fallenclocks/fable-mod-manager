@@ -555,12 +555,7 @@ impl ModsApp {
         let mut cancel = false;
         let mut choose = false;
 
-        egui::Window::new("Restore these saves?")
-            .collapsible(false)
-            .resizable(false)
-            .order(egui::Order::Foreground)
-            .default_width(500.0)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        theme::dialog("Restore these saves?", 500.0)
             .show(ctx, |ui| {
                 theme::dialog_body(ui, |ui| {
                     let snap = &dialog.snapshot;

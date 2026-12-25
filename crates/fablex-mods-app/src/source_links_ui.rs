@@ -466,12 +466,7 @@ impl ModsApp {
         };
         let mut do_copy = false;
         let mut do_cancel = false;
-        egui::Window::new("Share this loadout?")
-            .collapsible(false)
-            .resizable(false)
-            .order(egui::Order::Foreground)
-            .default_width(480.0)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        theme::dialog("Share this loadout?", 480.0)
             .show(ctx, |ui| {
                 theme::dialog_body(ui, |ui| {
                     let links = &dialog.loadout.source_links;
@@ -528,12 +523,7 @@ impl ModsApp {
         };
         let mut do_open = false;
         let mut do_cancel = false;
-        egui::Window::new("Open this address in your browser?")
-            .collapsible(false)
-            .resizable(false)
-            .order(egui::Order::Foreground)
-            .default_width(480.0)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        theme::dialog("Open this address in your browser?", 480.0)
             .show(ctx, |ui| {
                 theme::dialog_body(ui, |ui| {
                     ui.label(

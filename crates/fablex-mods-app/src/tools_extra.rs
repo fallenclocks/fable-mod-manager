@@ -385,12 +385,7 @@ impl ModsApp {
             return;
         }
         let mut answer = None;
-        egui::Window::new("Clear the change history?")
-            .collapsible(false)
-            .resizable(false)
-            .default_width(380.0)
-            .order(egui::Order::Foreground)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        theme::dialog("Clear the change history?", 380.0)
             .show(ctx, |ui| {
                 theme::dialog_body(ui, |ui| {
                     ui.label(
@@ -792,13 +787,11 @@ impl ModsApp {
         };
         let mut close = ctx.input(|i| i.key_pressed(egui::Key::Escape));
 
-        egui::Window::new("Compare files")
-            .collapsible(false)
+        theme::dialog("Compare files", 660.0)
             .resizable(true)
-            .order(egui::Order::Foreground)
             .default_size([660.0, 440.0])
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
+                theme::keep_input_here(ui);
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
                         RichText::new(&diff.rel_path)
@@ -898,13 +891,11 @@ impl ModsApp {
         };
         let mut close = ctx.input(|i| i.key_pressed(egui::Key::Escape));
 
-        egui::Window::new("File preview")
-            .collapsible(false)
+        theme::dialog("File preview", 640.0)
             .resizable(true)
-            .order(egui::Order::Foreground)
             .default_size([640.0, 420.0])
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
+                theme::keep_input_here(ui);
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
                         RichText::new(format!("{}/{}", preview.mod_id, preview.rel_path))
@@ -965,12 +956,7 @@ impl ModsApp {
         }
         let mut close = ctx.input(|i| i.key_pressed(egui::Key::Escape));
 
-        egui::Window::new("Keyboard shortcuts")
-            .collapsible(false)
-            .resizable(false)
-            .order(egui::Order::Foreground)
-            .default_size([460.0, 290.0])
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        theme::dialog("Keyboard shortcuts", 460.0)
             .show(ctx, |ui| {
                 theme::dialog_body(ui, |ui| {
                     ui.label(
@@ -995,7 +981,8 @@ impl ModsApp {
                         });
                         ui.add_space(3.0);
                     }
-                    ui.add_space(10.0);
+                    });
+                theme::dialog_footer(ui, |ui| {
                     if ui.button("Close").clicked() {
                         close = true;
                     }
