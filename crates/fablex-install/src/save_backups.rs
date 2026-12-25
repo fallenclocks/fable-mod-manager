@@ -315,7 +315,7 @@ pub fn create_save_snapshot(
     if manifest.files.is_empty() {
         let _ = fs::remove_file(&path);
         return Err(format!(
-            "No snapshot was made because no file could be read: {}.",
+            "No backup was made because no file could be read: {}.",
             name_problems(&manifest.problems)
         ));
     }
@@ -484,7 +484,7 @@ fn write_snapshot(
     found: Found,
 ) -> Result<(PathBuf, SnapshotManifest), String> {
     let dir = mods_dir.join(SAVE_BACKUPS_REL_DIR);
-    let fail = |e: &dyn std::fmt::Display| format!("Could not write the snapshot: {e}");
+    let fail = |e: &dyn std::fmt::Display| format!("Could not write the backup: {e}");
     fs::create_dir_all(&dir).map_err(|e| fail(&e))?;
     remove_stale_partials(&dir);
 
@@ -572,7 +572,7 @@ fn store_file(
     writer: &mut ZipWriter<File>,
     item: &FoundFile,
 ) -> Result<Result<SnapshotFile, String>, String> {
-    let fail = |e: &dyn std::fmt::Display| format!("Could not write the snapshot: {e}");
+    let fail = |e: &dyn std::fmt::Display| format!("Could not write the backup: {e}");
     // A file written to during the copy could be stored half old, half new, so try once more.
     for _ in 0..2 {
         let opened = File::open(&item.source).and_then(|f| Ok((f.metadata()?, f)));
@@ -692,7 +692,7 @@ pub fn restore_save_snapshot(request: &RestoreRequest) -> Result<RestoreOutcome,
         }
     }
     let mut archive = open_archive(&request.snapshot)
-        .map_err(|e| format!("This snapshot can't be opened: {e}."))?;
+        .map_err(|e| format!("This backup can't be opened: {e}."))?;
     let id = unique_suffix();
     let plans = plan_restore(request, &id, &mut archive)?;
     let places: Vec<Place> = plans.iter().map(|p| p.place.clone()).collect();
@@ -788,13 +788,13 @@ fn plan_restore(
     archive: &mut ZipArchive<File>,
 ) -> Result<Vec<AreaPlan>, String> {
     let manifest = read_manifest(archive)
-        .map_err(|e| format!("This snapshot can't be used: {e}."))?;
+        .map_err(|e| format!("This backup can't be used: {e}."))?;
     let mut listed: BTreeMap<(SaveArea, String), &SnapshotFile> = manifest
         .iter()
         .flat_map(|m| &m.files)
         .map(|f| ((f.area, f.path.clone()), f))
         .collect();
-    let refuse = |why: String| format!("This snapshot was refused as unsafe or damaged: {why}. Nothing was changed.");
+    let refuse = |why: String| format!("This backup was refused as unsafe or damaged: {why}. Nothing was changed.");
 
     let mut by_area: BTreeMap<SaveArea, Vec<PlannedFile>> = BTreeMap::new();
     let mut seen = HashMap::new();
@@ -903,7 +903,7 @@ pub(crate) fn check_target(root: &Path, rel: &str) -> Result<Option<Metadata>, S
 /// Unpacks one area into its working folder. The zip reader checks each file's CRC at the end.
 fn unpack_area(archive: &mut ZipArchive<File>, plan: &AreaPlan) -> Result<(), String> {
     let fail = |path: &str, e: &dyn std::fmt::Display| {
-        format!("Could not unpack '{path}' from the snapshot: {e}. Nothing was changed.")
+        format!("Could not unpack '{path}' from the backup: {e}. Nothing was changed.")
     };
     let place = &plan.place;
     fs::create_dir(&place.work).map_err(|e| {
@@ -971,7 +971,7 @@ fn take_safety_snapshot(
         game_saves,
         found,
     )
-    .map_err(|e| format!("The safety snapshot failed, so nothing was restored. {e}"))?;
+    .map_err(|e| format!("The replaced files could not be backed up first, so nothing was restored. {e}"))?;
     if !manifest.problems.is_empty() {
         let _ = fs::remove_file(&path);
         return Err(format!(
@@ -1007,7 +1007,7 @@ fn swap_in(
             };
             if !same {
                 return Err(format!(
-                    "The restore stopped because '{}' changed after the safety snapshot was taken.",
+                    "The restore stopped because '{}' changed while its backup was made.",
                     target.display()
                 ));
             }

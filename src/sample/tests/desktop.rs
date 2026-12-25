@@ -219,6 +219,14 @@ mod gallery {
             self.h.run();
         }
 
+        /// Clicks a button whose name also has a date in it.
+        fn click_starting(&mut self, start: &str) {
+            self.h.get_by_label_contains(start).scroll_to_me();
+            self.h.run();
+            self.h.get_by_label_contains(start).click();
+            self.h.run();
+        }
+
         fn escape(&mut self) {
             self.h.key_press(egui::Key::Escape);
             self.h.run();
@@ -473,14 +481,12 @@ mod gallery {
         // Save backups and the restore dialog.
         std::fs::create_dir_all(mods.join("_cosave_vault")).unwrap();
         std::fs::write(mods.join("_cosave_vault/slot.bin"), b"mod data").unwrap();
-        let snapshot = fablex_install::save_backups::create_save_snapshot(&mods, "Before combat", None)
-            .unwrap()
-            .file_name;
+        fablex_install::save_backups::create_save_snapshot(&mods, "Before combat", None).unwrap();
         g.click("Refresh");
         g.click("Fix a problem");
         g.click("Saves");
         g.shot("saves-backups");
-        g.click(&format!("Restore {snapshot}"));
+        g.click_starting("Restore Before combat, ");
         g.shot("saves-restore");
         g.escape();
 

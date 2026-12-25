@@ -21,6 +21,7 @@ use crate::history::{self, HistoryKind};
 use crate::mod_insights::format_bytes;
 use crate::theme::{self, Palette};
 use crate::ui_panels::ToolsTab;
+use crate::wording::count as plural;
 
 const SAVE_FOLDER_PICKER_TITLE: &str = "Choose the folder that holds your Fable saves";
 const PROBLEMS_SHOWN: usize = 5;
@@ -98,9 +99,7 @@ impl SaveBackupsState {
     }
 }
 
-fn plural(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
-}
+
 
 /// What a backup is called: the label the player gave it, from its file name.
 pub(crate) fn backup_title(file_name: &str) -> String {
@@ -109,11 +108,31 @@ pub(crate) fn backup_title(file_name: &str) -> String {
         Some(rest) if crate::dates::parse_utc(stem).is_some() => rest.trim_start_matches('-'),
         _ => stem,
     };
+    // The names the app gives, also with a number when two were made in the same second.
+    for (given, shown) in [("snapshot", "Save backup"), ("before-restore", "Before a restore")] {
+        match label.strip_prefix(given).map(|rest| rest.strip_prefix('-').unwrap_or(rest)) {
+            Some("") => return shown.to_owned(),
+            Some(n) if n.bytes().all(|b| b.is_ascii_digit()) => return format!("{shown} {n}"),
+            _ => {}
+        }
+    }
     match label {
         "" => "Save backup".to_owned(),
-        "before-restore" => "Before a restore".to_owned(),
         _ => label.replace('-', " "),
     }
+}
+
+/// "Before combat, December 25, 2026 at 4:25 PM": tells two backups with the same label apart.
+fn backup_name(file_name: &str) -> String {
+    match backup_date(file_name) {
+        Some(date) => format!("{}, {date}", backup_title(file_name)),
+        None => backup_title(file_name),
+    }
+}
+
+/// When a backup was made, from its file name.
+fn backup_date(file_name: &str) -> Option<String> {
+    crate::dates::parse_utc(file_name).map(crate::dates::friendly)
 }
 
 /// Lists missing files by name, with long lists folded.
@@ -152,7 +171,7 @@ fn describe_state(snap: &SaveSnapshotInfo, p: &Palette) -> (String, Color32) {
             if snap.game_saves_folder.is_none() && snap.kind == SnapshotKind::Manual =>
         {
             (
-                "Mod save data is complete. The game's own saves are not in this snapshot.".to_owned(),
+                "Mod save data is complete. The game's own saves are not in this backup.".to_owned(),
                 p.gold,
             )
         }
@@ -246,7 +265,7 @@ impl ModsApp {
                 });
                 ui.add_space(6.0);
                 ui.horizontal_wrapped(|ui| {
-                    let lbl = ui.label("Snapshot label");
+                    let lbl = ui.label("Name for the backup");
                     ui.add(
                         egui::TextEdit::singleline(&mut self.tools.save_snapshot_name)
                             .desired_width(210.0)
@@ -257,7 +276,7 @@ impl ModsApp {
                         ui,
                         p,
                         None,
-                        "Create save snapshot",
+                        "Back up saves now",
                         idle,
                         "Wait until the current copy is finished.",
                     )
@@ -267,7 +286,7 @@ impl ModsApp {
                     let text = if restoring {
                         "Restoring saves… Keep the app open and don't start Fable."
                     } else {
-                        "Creating snapshot… Keep the app open until it finishes."
+                        "Backing up… Keep the app open until it finishes."
                     };
                     ui.label(small(text.to_owned(), p.gold));
                 } else if let Some((is_error, text)) = &self.tools.save_backups.message {
@@ -284,14 +303,21 @@ impl ModsApp {
                     ui.add_space(6.0);
                     ui.horizontal_wrapped(|ui| {
                         ui.label(
-                            RichText::new(&snap.file_name)
-                                .monospace()
+                            RichText::new(backup_title(&snap.file_name))
                                 .strong()
                                 .color(p.text_primary),
-                        );
+                        )
+                        .on_hover_text(&snap.file_name);
+                        if let Some(date) = backup_date(&snap.file_name) {
+                            ui.label(small(date, p.text_secondary));
+                        }
                         let usable = !matches!(snap.state, SnapshotState::Damaged(_));
-                        let button = egui::Button::new(format!("Restore {}", snap.file_name));
-                        if ui.add_enabled(idle && usable, button).clicked() {
+                        let restore = ui.add_enabled(idle && usable, egui::Button::new("Restore…"));
+                        let name = format!("Restore {}", backup_name(&snap.file_name));
+                        restore.widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::Role::Button, idle && usable, &name)
+                        });
+                        if restore.clicked() {
                             open_restore = Some(snap.clone());
                         }
                     });
@@ -466,15 +492,15 @@ impl ModsApp {
 
         let (is_error, message) = match received {
             Some(SaveJobResult::Created(Ok(snap))) => {
-                let name = &snap.file_name;
+                let name = backup_title(&snap.file_name);
                 let incomplete = snap.state != SnapshotState::Complete;
                 let mut text = if incomplete {
                     format!(
-                        "Snapshot {name} is incomplete: {} could not be backed up. See the list below.",
+                        "The backup \"{name}\" is incomplete: {} could not be backed up. See the list below.",
                         plural(snap.problems.len(), "item", "items")
                     )
                 } else {
-                    format!("Created snapshot {name}.")
+                    format!("Made the backup \"{name}\".")
                 };
                 if snap.game_saves_folder.is_none() {
                     text.push_str(" Game saves are not included.");
@@ -488,10 +514,7 @@ impl ModsApp {
                     plural(done.game_save_files, "game save file", "game save files")
                 );
                 match done.safety_snapshot.as_deref().and_then(Path::file_name) {
-                    Some(name) => text.push_str(&format!(
-                        " The replaced files are in {}.",
-                        name.to_string_lossy()
-                    )),
+                    Some(_) => text.push_str(" The replaced files are in a new backup, \"Before a restore\"."),
                     None => text.push_str(" No existing files were replaced."),
                 }
                 (false, text)
@@ -532,7 +555,7 @@ impl ModsApp {
         let mut cancel = false;
         let mut choose = false;
 
-        egui::Window::new("Restore save snapshot?")
+        egui::Window::new("Restore these saves?")
             .collapsible(false)
             .resizable(false)
             .order(egui::Order::Foreground)
@@ -542,11 +565,11 @@ impl ModsApp {
                 theme::dialog_body(ui, |ui| {
                     let snap = &dialog.snapshot;
                     ui.label(
-                        RichText::new(&snap.file_name)
-                            .monospace()
+                        RichText::new(backup_name(&snap.file_name))
                             .strong()
                             .color(p.text_primary),
-                    );
+                    )
+                    .on_hover_text(&snap.file_name);
                     if snap.state != SnapshotState::Complete {
                         let (text, color) = describe_state(snap, p);
                         ui.colored_label(color, text);
@@ -589,11 +612,11 @@ impl ModsApp {
                             }
                         }
                     } else {
-                        ui.label("This snapshot has no game saves. Your game saves will not change.");
+                        ui.label("This backup has no game saves. Your game saves will not change.");
                     }
                     ui.add_space(8.0);
-                    ui.label("Files being replaced are first copied to a new safety snapshot. If that fails, nothing is changed.");
-                    ui.label("Files that exist now but are not in this snapshot are kept, not deleted.");
+                    ui.label("Files being replaced are first copied to a new backup. If that fails, nothing is changed.");
+                    ui.label("Files that exist now but are not in this backup are kept, not deleted.");
                 });
                 theme::dialog_footer(ui, |ui| {
                     let snap = &dialog.snapshot;
@@ -774,5 +797,24 @@ mod tests {
             app.tools.save_backups.recovered.iter().any(|(is_error, _)| !is_error)
         });
         assert_eq!(fs::read(&save).unwrap(), b"mine");
+    }
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::*;
+
+    #[test]
+    fn backups_are_shown_by_name_and_date() {
+        let name = backup_name("2020-12-25T12-25-17Z-Before-combat.zip");
+        assert!(name.starts_with("Before combat, December 2"), "{name}");
+        assert!(!name.contains('Z') && !name.contains(".zip"), "{name}");
+        assert_eq!(backup_title("2020-12-25T12-25-17Z.zip"), "Save backup");
+        assert_eq!(backup_title("2020-12-25T12-25-17Z-snapshot.zip"), "Save backup");
+        assert_eq!(backup_title("2020-12-25T12-25-17Z-snapshot-2.zip"), "Save backup 2");
+        assert_eq!(backup_title("2020-12-25T12-25-17Z-snapshots.zip"), "snapshots");
+        assert_eq!(backup_title("2020-12-25T12-25-17Z-before-restore.zip"), "Before a restore");
+        // A file the player renamed keeps the name they gave it.
+        assert_eq!(backup_name("my old saves.zip"), "my old saves");
     }
 }

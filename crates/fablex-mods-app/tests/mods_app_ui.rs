@@ -2171,8 +2171,8 @@ fn save_backups_say_what_is_missing_and_restore_only_to_a_confirmed_folder() {
     };
     let mut harness = save_guard_harness(&game_dir, platform);
     wait_for_text(&mut harness, "Game saves are not included. To include them");
-    harness.get_by_label("Create save snapshot").click();
-    wait_for_text(&mut harness, "The game's own saves are not in this snapshot");
+    harness.get_by_label("Back up saves now").click();
+    wait_for_text(&mut harness, "The game's own saves are not in this backup");
 
     // 2. A chosen folder is included, and an unreadable file is named.
     harness.get_by_label("Choose game saves folder…").click();
@@ -2182,7 +2182,13 @@ fn save_backups_say_what_is_missing_and_restore_only_to_a_confirmed_folder() {
         .share_mode(0)
         .open(saves.join("busy.sav"))
         .unwrap();
-    harness.get_by_label("Create save snapshot").click();
+    let field = harness.get_by_role_and_label(egui::Role::TextInput, "Name for the backup");
+    field.focus();
+    harness.run();
+    let field = harness.get_by_role_and_label(egui::Role::TextInput, "Name for the backup");
+    field.type_text("With game saves");
+    harness.run();
+    harness.get_by_label("Back up saves now").click();
     wait_for_text(&mut harness, "Missing from game saves: busy.sav");
     drop(busy);
     drop(harness);
@@ -2198,19 +2204,21 @@ fn save_backups_say_what_is_missing_and_restore_only_to_a_confirmed_folder() {
         .into_iter()
         .find(|s| s.game_save_files == 1)
         .unwrap();
+    // The name and date are shown instead of the file name.
+    assert!(harness.query_by_label_contains(&snapshot.file_name).is_none());
+
     fs::write(vault.join("slot.bin"), b"mod-new").unwrap();
     fs::write(saves.join("hero.sav"), b"game-new").unwrap();
-    harness
-        .get_by_label(&format!("Restore {}", snapshot.file_name))
-        .click();
+    let restore = |h: &Harness<'static, ModsApp>| {
+        h.get_by_label_contains("Restore With game saves, ").click();
+    };
+    restore(&harness);
     wait_for_text(&mut harness, "They will be restored to:");
     harness.get_by_label("Cancel restore").click();
     harness.run();
     assert_eq!(fs::read(saves.join("hero.sav")).unwrap(), b"game-new");
 
-    harness
-        .get_by_label(&format!("Restore {}", snapshot.file_name))
-        .click();
+    restore(&harness);
     wait_for_text(&mut harness, "They will be restored to:");
     harness.get_by_label("Restore these files").click();
     wait_for_text(&mut harness, "The replaced files are in");

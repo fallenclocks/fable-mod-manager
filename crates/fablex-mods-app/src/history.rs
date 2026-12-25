@@ -172,7 +172,7 @@ pub fn rollback_to_entry(
     record_event(
         mods_dir,
         HistoryKind::Rollback,
-        format!("Rolled back to snapshot from {}", entry.timestamp),
+        format!("Went back to the setup from {}", crate::dates::friendly_text(&entry.timestamp)),
     );
     Ok(())
 }
