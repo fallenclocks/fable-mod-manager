@@ -192,7 +192,7 @@ impl GithubError {
     pub(crate) fn words(&self) -> String {
         match self {
             Self::Web(err) => web_problem(err, Site::GitHubApi),
-            Self::NoRelease => "GitHub has no such release. It may be private, removed or only a pre-release.".to_owned(),
+            Self::NoRelease => "GitHub has no such release. If the mod has only pre-releases, use the link of one of them.".to_owned(),
             Self::Limited(_) => "GitHub accepts no more requests for now.".to_owned(),
             Self::Server(status) => format!("GitHub has a problem (error {status}). Try again later."),
             Self::BadAnswer => "GitHub sent an answer this app does not understand.".to_owned(),

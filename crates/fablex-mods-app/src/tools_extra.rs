@@ -67,6 +67,8 @@ impl ModsApp {
         let mut batch_install_all = false;
         let mut open_shelf = false;
 
+        self.render_web_downloads(ui, p);
+
         theme::card_frame(p, false, 12)
             .inner_margin(Margin::same(14))
             .show(ui, |ui| {
@@ -79,7 +81,7 @@ impl ModsApp {
                 );
                 ui.label(
                     RichText::new(
-                        "Find mods (.zip, .7z or .rar) in a folder on this PC. Nothing is downloaded.",
+                        "Find mods (.zip, .7z or .rar) in a folder on this PC.",
                     )
                     .size(12.0)
                     .color(p.text_secondary),

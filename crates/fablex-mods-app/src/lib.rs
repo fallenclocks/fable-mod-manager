@@ -10,6 +10,7 @@ pub mod bootstrap;
 pub mod config_editor;
 pub mod conflicts;
 pub mod discovery;
+#[cfg(windows)]
 pub mod ipc;
 pub mod launcher;
 pub mod log_viewer;
@@ -92,7 +93,7 @@ pub mod win_shell;
 pub const CRATE_NAME: &str = "fablex-mods-app";
 
 #[cfg(windows)]
-pub use app::{AppPlatform, GameFinder, KnownFolder, ModsApp, WinShellPlatform};
+pub use app::{AppPlatform, GameFinder, KnownFolder, ModsApp, OnlineSetup, WinShellPlatform};
 #[cfg(windows)]
 pub use theme::{app_window_icon, AccentColor, ThemeMode, UiScale, ViewDensity};
 #[cfg(windows)]

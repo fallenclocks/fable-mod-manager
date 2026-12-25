@@ -314,6 +314,7 @@ impl ModsApp {
                     });
 
                 ui.add_space(8.0);
+                self.render_nexus_settings(ui, p);
 
                 // 2 & 3. Bento Row: Storage & Maintenance + Game Launching
                 let ordered = self.ordered_mod_entries();

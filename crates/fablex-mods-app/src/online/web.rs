@@ -190,7 +190,7 @@ pub trait Receiver {
 
 /// Carries out requests. Implementations send exactly what is asked, over HTTPS only, never follow
 /// a redirect, and stop soon after `cancel` is set.
-pub trait Web: Send + Sync {
+pub trait Web: std::fmt::Debug + Send + Sync {
     /// Sends `request` and hands the answer to `to`.
     fn send(
         &self,
@@ -494,9 +494,12 @@ mod tests {
         assert!(!shown.contains("hunter2") && !shown.contains("abc") && !shown.contains("se%20"));
     }
 
+    type Prepared = (u16, Vec<(&'static str, String)>, Vec<u8>, Option<WebError>);
+
     /// Gives prepared answers in turn, and remembers what was asked.
+    #[derive(Debug)]
     struct Script {
-        answers: Mutex<VecDeque<(u16, Vec<(&'static str, String)>, Vec<u8>, Option<WebError>)>>,
+        answers: Mutex<VecDeque<Prepared>>,
         asked: Mutex<Vec<(String, u64)>>,
     }
 

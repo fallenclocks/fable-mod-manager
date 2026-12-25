@@ -64,11 +64,14 @@ use crate::vanilla_restore;
 use crate::win_shell;
 use crate::wording::{self, ModNames};
 
+pub use downloads::OnlineSetup;
+
 #[cfg(test)]
 mod action_benchmark;
 mod attention;
 mod background;
 mod fableext_dialog;
+mod downloads;
 mod file_check;
 mod game_search;
 #[cfg(test)]
@@ -184,9 +187,13 @@ pub trait AppPlatform: std::fmt::Debug {
     /// Opens a local folder or log file in Explorer / default viewer.
     fn open_local_path(&mut self, path: &Path) -> Result<(), String>;
     /// Opens a checked web address in the player's browser. Called only after the player confirmed
-    /// the full address; never pass one to [`Self::open_local_path`].
+    /// the full address, or clicked to sign in on it; never pass one to [`Self::open_local_path`].
     fn open_web_address(&mut self, _url: &SourceUrl) -> Result<(), String> {
         Err("Opening web addresses is not available here. Copy the address instead.".to_owned())
+    }
+    /// Starts another program with `args`. Used only for the one that opened `nxm://` links before.
+    fn start_program(&mut self, _program: &Path, _args: &[String]) -> Result<(), String> {
+        Err("Starting other programs is not available here.".to_owned())
     }
     /// Opens a folder picker for a *Fable* installation or `FableExtMods` folder.
     fn pick_game_folder(&mut self) -> Option<PathBuf> {
@@ -237,6 +244,10 @@ impl AppPlatform for WinShellPlatform {
 
     fn open_web_address(&mut self, url: &SourceUrl) -> Result<(), String> {
         win_shell::open_web_address(url)
+    }
+
+    fn start_program(&mut self, program: &Path, args: &[String]) -> Result<(), String> {
+        std::process::Command::new(program).args(args).spawn().map(drop).map_err(|e| e.to_string())
     }
 
     fn pick_game_folder(&mut self) -> Option<PathBuf> {
@@ -403,6 +414,7 @@ pub struct ModsApp {
     /// `None` until the player has answered the update question.
     pub(crate) auto_check_updates: Option<bool>,
     fableext: fableext_dialog::FableExtUi,
+    online: downloads::OnlineState,
     startup_update_check_started: bool,
     update_events_rx: Option<mpsc::Receiver<UpdateWorkerEvent>>,
     update_target_exe_override: Option<PathBuf>,
@@ -568,6 +580,7 @@ impl ModsApp {
             update_backend: None,
             auto_check_updates: None,
             fableext: fableext_dialog::FableExtUi::default(),
+            online: downloads::OnlineState::default(),
             startup_update_check_started: false,
             update_events_rx: None,
             update_target_exe_override: None,
@@ -1402,35 +1415,23 @@ impl ModsApp {
         self.request_game_search(SearchGoal::Offer);
     }
 
-    /// Polls the attached [`IpcServer`] (if any) and queues forwarded archive/folder paths.
+    /// Polls the attached [`IpcServer`] (if any) and queues forwarded files, folders and links.
     pub fn poll_ipc(&mut self) -> usize {
         let incoming = match self.ipc_server.as_ref() {
-            Some(server) => server.poll_paths(),
+            Some(server) => server.poll(),
             None => return 0,
         };
-        let count = incoming.len();
-        if count == 0 {
-            return 0;
+        let count = incoming.paths.len() + incoming.links.len();
+        for link in incoming.links {
+            self.open_outside_link(Ok(link));
         }
+        let incoming = incoming.paths;
         if self.is_starting() {
             // The library opens in a moment and takes these then.
             self.pending_sources.extend(incoming);
             return count;
         }
-        if self.is_game_running() {
-            self.push_toast(
-                true,
-                "Close the game before adding mods.".to_owned(),
-                None,
-            );
-            return count;
-        }
-        if !self.has_ready_mods_dir() {
-            self.push_toast(
-                true,
-                "Finish the setup steps on Home before adding mods.".to_owned(),
-                None,
-            );
+        if incoming.is_empty() || !self.may_add_mods() {
             return count;
         }
         for path in incoming {
@@ -1583,9 +1584,17 @@ impl ModsApp {
             });
             return;
         }
+        let arrived = self.arrived_file(&next);
         self.unpack_in_library(format!("Reading {name}…"), move |progress| {
             let limits = ArchiveLimits::default();
-            let prepared = prepare_install_with(&mods_dir, &next, &limits, progress).map(|plan| {
+            // Another file may have taken its place since it was downloaded.
+            let origin = arrived
+                .filter(|a| updater::sha256_file_hex(&next).is_ok_and(|hash| hash == a.sha256))
+                .map(|a| a.origin);
+            let prepared = prepare_install_with(&mods_dir, &next, &limits, progress).map(|mut plan| {
+                if let Some(origin) = &origin {
+                    downloads::note_origin(&mut plan.payload, origin);
+                }
                 let diffs = match &plan.payload {
                     PlannedPayload::Mods { mods, .. } => {
                         mods.iter().map(install_diff::compute_update_diff).collect()
@@ -1635,6 +1644,7 @@ impl ModsApp {
             || self.tools.save_backups.dialog_open()
             || self.old_copies.dialog_open()
             || self.fableext.open
+            || self.online.confirm_take.is_some()
             || self.source_links.dialog_open()
             || self.kept_copies.open
             || self.tools.save_backups.recovered_open

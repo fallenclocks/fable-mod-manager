@@ -1492,7 +1492,7 @@ fn power_wave_history_global_config_diff_preview_security_downloads_and_scale() 
     harness.get_by_label("Switched Mod A off");
 
     // 5. Downloads Shelf scans _downloads/ and spots Gamma Mod as New
-    add_mod(&mut harness, "Downloads folder");
+    add_mod(&mut harness, "Downloads");
     harness.get_by_label("Gamma Mod");
     harness.get_by_label("Install mod_gamma");
 
@@ -1822,7 +1822,7 @@ fn every_feature_is_reachable_from_five_destinations_in_both_window_sizes() {
             (&["Fix a problem", "Load times"], "Measured on this PC"),
             (&["Fix a problem", "In-game menu (F10)"], "Show the FableExt menu in the game when you press F10"),
             (&["Fix a problem", "Support report"], "Create report"),
-            (&["Add mod", "Downloads folder"], "Downloaded mods"),
+            (&["Add mod", "Downloads"], "Downloaded mods"),
             (&["Add mod", "Create a mod"], "Your new mod"),
         ];
         for mode in [ThemeMode::Dark, ThemeMode::Light] {

@@ -97,6 +97,56 @@ fn practice_library_switches_survive_real_loadout_apply_undo_and_reopen() {
     h.get_by_label("Preview Exploration");
 }
 
+/// The way of a real download: GitHub's answer, its redirect to the file server, and the check of
+/// the fingerprint. The file is a small one of FableExt. It is only downloaded and not installed.
+#[test]
+#[ignore = "contacts GitHub"]
+fn downloads_a_published_release_from_github() {
+    use fablex_mods_app::online::{nxm::NxmLink, secrets::MemorySecret, NexusConfig};
+
+    let base = Scratch::new();
+    let game = base.0.join("Fable");
+    std::fs::create_dir_all(game.join("FableExtMods")).unwrap();
+    std::fs::write(game.join("Fable.exe"), b"stand-in").unwrap();
+    let mut app = ModsApp::new(Some(game.clone()), vec![], Box::new(NoShell));
+    app.set_auto_refresh(false);
+    app.set_online(fablex_mods_app::OnlineSetup {
+        web: std::sync::Arc::new(crate::web_backend::CurlWeb::default()),
+        nexus: NexusConfig::released(),
+        secrets: std::sync::Arc::new(MemorySecret::default()),
+        links: None,
+    });
+    let mut h = Harness::builder()
+        .with_size([1280.0, 1200.0])
+        .with_context_setup(install_windows_fonts)
+        .build_ui_state(|ui, app: &mut ModsApp| app.render(ui), app);
+    h.run_steps(5);
+    // Without a game on Nexus Mods this does nothing but say so.
+    h.state_mut().open_outside_link(NxmLink::parse("nxm://fable/mods/1/files/2"));
+    h.run_steps(3);
+    click(&mut h, "Dismiss");
+    click(&mut h, "Add mod");
+    click(&mut h, "Downloads");
+    let field = h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Link");
+    field.focus();
+    field.type_text("https://github.com/fallenclocks/fable-ext/releases/download/v0.1.0-alpha.2/fable-ext-v0.1.0-alpha.2-mo2-plugin.zip");
+    h.run();
+    h.get_by_label("Download").click();
+    let start = std::time::Instant::now();
+    let done = "Downloaded. It is the file that was published on GitHub.";
+    while h.query_by_label(done).is_none() {
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let seen: Vec<String> = h.query_all_by_label_contains("GitHub").filter_map(|n| {
+            use egui_kittest::kittest::NodeT;
+            n.accesskit_node().value().or(n.accesskit_node().label())
+        }).collect();
+        assert!(start.elapsed().as_secs() < 120, "{seen:?}");
+    }
+    let files = std::fs::read_dir(game.join("FableExtMods/_downloads")).unwrap();
+    assert_eq!(files.filter(|f| f.as_ref().unwrap().path().is_file()).count(), 1);
+}
+
 /// Renders every page into `target/preview`:
 /// `cargo test --features preview capture_ -- --ignored`.
 /// Each window size and theme is a test of its own. Graphics drivers can crash when several
@@ -433,7 +483,7 @@ mod gallery {
             g.shot(name);
         }
         for (title, name) in [
-            ("Downloads folder", "downloads"),
+            ("Downloads", "downloads"),
             ("Import from MO2 or Vortex", "import"),
             ("Create a mod", "create"),
         ] {
@@ -1024,6 +1074,116 @@ label = "Style"
 options = [{ value = "deep", label = "Deep blue" }, { value = "aurora", label = "Northern lights" }]
 "#;
 
+    /// Downloads and the Nexus Mods account, against the stand-in for the sites.
+    fn capture_online(look: Look) {
+        use fablex_mods_app::online::link_handler::{LinkHandler, LinkRegistry, MemoryRegistry, RegistryText};
+        use fablex_mods_app::online::mock::{MockSites, Trouble, GOOD_KEY};
+        use fablex_mods_app::online::{nxm::NxmLink, secrets::MemorySecret, NexusConfig};
+        use fablex_mods_app::OnlineSetup;
+
+        let _turn = GRAPHICS.lock().unwrap_or_else(PoisonError::into_inner);
+        let base = Scratch::new();
+        let game = ready_game(&base.0, &[("night_sky", "Night Sky"), ("better_camera", "Better Camera")]);
+        let zip = |id: &str, version: &str| {
+            let path = base.0.join("a.zip");
+            let text = format!(r#"{{"schema_version":1,"mod_id":"{id}","name":"Better Boots","version":"{version}"}}"#);
+            fablex_install::write_zip_entries(&path, &[(format!("{id}/manifest.json"), text.into_bytes())]).unwrap();
+            std::fs::read(path).unwrap()
+        };
+        let sites = MockSites::new();
+        sites.state().premium = true;
+        sites.add_file(12, 345, "1.0", &zip("boots", "1.0.0"));
+        sites.state().release = vec![
+            ("roads.zip".to_owned(), zip("roads", "1.0.0")),
+            ("roads-high-resolution.zip".to_owned(), zip("roads", "1.0.0")),
+        ];
+        let mut registry = MemoryRegistry::default();
+        let command = RegistryText { text: r#""C:\Vortex\Vortex.exe" "-d" "%1""#.to_owned(), expand: false };
+        registry.write(r"Software\Classes\nxm\shell\open\command", "", &command).unwrap();
+        let online = |nexus: NexusConfig| OnlineSetup {
+            web: Arc::new(sites.clone()),
+            nexus,
+            secrets: Arc::new(MemorySecret::default()),
+            links: Some(LinkHandler::new(Box::new(registry.clone()), base.0.join("fable-mod-manager.exe"), &base.0)),
+        };
+
+        // As it is released: GitHub only.
+        let mut g = open(&game, look);
+        g.h.state_mut().set_online(online(NexusConfig::released()));
+        g.click("Add mod");
+        g.click("Downloads");
+        g.shot("online-downloads-released");
+        g.click("Settings");
+        g.shot("online-settings-released");
+
+        g.h.state_mut().set_online(online(NexusConfig::for_testers(Some("fable".to_owned()))));
+        g.h.run();
+        g.h.get_by_label("Personal API key").scroll_to_me();
+        g.h.run();
+        g.shot("online-signed-out");
+        let field = g.h.get_by_role_and_label(egui::accesskit::Role::PasswordInput, "Personal API key");
+        field.focus();
+        field.type_text(GOOD_KEY);
+        g.h.run();
+        g.h.get_by_label("Sign in with key").click();
+        g.wait_for("Signed in as Tester (Premium).");
+        g.shot("online-signed-in");
+        g.click("Dismiss");
+        g.click("Open Mod Manager Download links here");
+        g.shot("online-take-links");
+        g.click("Keep Vortex");
+
+        // The queue, with one download in each state that can last.
+        let paste = |g: &mut Gallery, link: &str| {
+            g.click("Add mod");
+            g.click("Downloads");
+            let field = g.h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Link");
+            field.focus();
+            field.type_text(link);
+            g.h.run();
+            g.h.get_by_label("Download").click();
+            g.h.run_steps(3);
+        };
+        paste(&mut g, "nxm://fable/mods/12/files/345");
+        g.wait_for("Install…");
+        g.shot("online-ready");
+        g.click("Home");
+        g.shot("online-ready-notice");
+        paste(&mut g, "https://github.com/me/roads");
+        g.wait_for("This release has several files. Which one do you want?");
+        sites.state().trouble = Trouble::BreaksOff;
+        sites.add_file(13, 1, "2.0", &zip("lamps", "2.0.0"));
+        paste(&mut g, "nxm://fable/mods/13/files/1");
+        g.wait_for("Try again");
+        g.h.state_mut().open_outside_link(NxmLink::parse("nxm://fable/mods/14/files/1"));
+        g.h.run();
+        g.shot("online-queue");
+        sites.state().trouble = Trouble::None;
+
+        // The usual install window, with the link filled in.
+        g.click("Later");
+        g.click("Add mod");
+        g.click("Downloads");
+        g.click("Install…");
+        g.wait_for("Install");
+        g.shot("online-install");
+        g.click("Install");
+        g.wait_for("Dismiss");
+        g.click("Dismiss");
+
+        // Nexus Mods wants no more requests for a while.
+        sites.state().trouble = Trouble::Limited;
+        paste(&mut g, "nxm://fable/mods/15/files/1");
+        for _ in 0..50 {
+            g.h.step();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        g.h.run();
+        g.h.get_all_by_label("Cancel download").last().unwrap().scroll_to_me();
+        g.h.run();
+        g.shot("online-queue-end");
+    }
+
     /// One test per theme for each window size and zoom.
     macro_rules! gallery {
         ($($name:ident: $size:expr, $zoom:expr;)*) => {$(
@@ -1076,6 +1236,18 @@ options = [{ value = "deep", label = "Deep blue" }, { value = "aurora", label = 
                 #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
                 fn capture_extras_light() {
                     capture_extras(Look { size: $size, zoom: $zoom, mode: ThemeMode::Light });
+                }
+
+                #[test]
+                #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
+                fn capture_online_dark() {
+                    capture_online(Look { size: $size, zoom: $zoom, mode: ThemeMode::Dark });
+                }
+
+                #[test]
+                #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
+                fn capture_online_light() {
+                    capture_online(Look { size: $size, zoom: $zoom, mode: ThemeMode::Light });
                 }
 
                 #[test]

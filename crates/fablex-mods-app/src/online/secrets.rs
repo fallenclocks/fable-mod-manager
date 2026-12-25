@@ -3,7 +3,7 @@
 use super::web::Secret;
 
 /// Keeps one secret.
-pub trait SecretStore: Send + Sync {
+pub trait SecretStore: std::fmt::Debug + Send + Sync {
     /// The secret, or `None` when there is none.
     fn load(&self) -> Result<Option<Secret>, String>;
     /// Replaces the secret.

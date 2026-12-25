@@ -184,9 +184,15 @@ impl LinkHandler {
     }
 
     fn previous_command(&self) -> Option<String> {
-        let own = self.before().and_then(|b| b.command);
-        let command = own.or_else(|| self.registry.machine(COMMAND, ""))?.text;
-        (!is_this_app(&command)).then_some(command)
+        let others = |c: &RegistryText| !is_this_app(&c.text);
+        // Whoever has them now, then whoever had them, then the one for all users of the PC.
+        let command = self
+            .registry
+            .user(COMMAND, "")
+            .filter(others)
+            .or_else(|| self.before().and_then(|b| b.command).filter(others))
+            .or_else(|| self.registry.machine(COMMAND, "").filter(others))?;
+        Some(command.text)
     }
 
     /// Makes this program the one that opens the links.
@@ -288,9 +294,11 @@ impl LinkRegistry for WindowsLinkRegistry {
 /// A registry in memory. For tests.
 #[cfg(any(test, feature = "test-support"))]
 #[derive(Debug, Clone, Default)]
-pub struct MemoryRegistry(
-    pub std::sync::Arc<std::sync::Mutex<std::collections::BTreeMap<(bool, String, String), RegistryText>>>,
-);
+pub struct MemoryRegistry(pub std::sync::Arc<std::sync::Mutex<MemoryTexts>>);
+
+/// By whether it is for the current user only, key and value name.
+#[cfg(any(test, feature = "test-support"))]
+pub type MemoryTexts = std::collections::BTreeMap<(bool, String, String), RegistryText>;
 
 #[cfg(any(test, feature = "test-support"))]
 #[allow(clippy::unwrap_used)]

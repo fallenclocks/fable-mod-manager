@@ -18,7 +18,7 @@ fn main() -> eframe::Result {
 
     use fablex_cli::commands::doctor::resolve_game_dir;
     use fablex_mods_app::{
-        discovery, focus_existing_window, install_windows_fonts, ipc, ModsApp,
+        discovery, focus_existing_window, install_windows_fonts, ipc, online, ModsApp, OnlineSetup,
         SingleInstanceGuard, WinShellPlatform,
     };
 
@@ -27,7 +27,13 @@ fn main() -> eframe::Result {
     let mut allow_multiple_instances = false;
     let mut after_update = false;
 
-    let mut args = std::env::args_os().skip(1);
+    let texts: Vec<String> =
+        std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    // A browser starts the app like this. With such a link nothing else on the line counts, so a
+    // link can never change how the app starts.
+    let outside_link = online::link_handler::link_argument(&texts);
+    let others = if outside_link.is_some() { 0 } else { usize::MAX };
+    let mut args = std::env::args_os().skip(1).take(others);
     while let Some(arg) = args.next() {
         let s = arg.to_string_lossy();
         if s == "--game-dir" {
@@ -66,6 +72,28 @@ fn main() -> eframe::Result {
         }
     }
 
+    if let (Some(link), Some(dir)) = (&outside_link, &state_dir) {
+        let hand_over = || link.as_ref().is_ok_and(|l| ipc::try_send_link(dir, l).unwrap_or(false));
+        for _ in 0..50 {
+            if hand_over() {
+                focus_existing_window();
+                return Ok(());
+            }
+            // Nobody took it. Either the app is not running, or it is just starting.
+            match SingleInstanceGuard::try_acquire() {
+                Some(guard) => {
+                    drop(guard);
+                    break;
+                }
+                None if link.is_err() => {
+                    focus_existing_window();
+                    return Ok(());
+                }
+                None => std::thread::sleep(std::time::Duration::from_millis(100)),
+            }
+        }
+    }
+
     let _single_instance = if allow_multiple_instances {
         None
     } else if after_update {
@@ -91,6 +119,10 @@ fn main() -> eframe::Result {
     if let Ok(exe_path) = std::env::current_exe() {
         fablex_mods_app::updater::cleanup_old_exe_backup(&exe_path);
     }
+    let link_handler = std::env::current_exe().ok().zip(state_dir.as_ref()).map(|(exe, dir)| {
+        let registry = Box::new(online::link_handler::WindowsLinkRegistry::default());
+        online::link_handler::LinkHandler::new(registry, exe, dir)
+    });
     let ipc_server = if allow_multiple_instances {
         None
     } else {
@@ -141,6 +173,15 @@ fn main() -> eframe::Result {
                 auto_update::GitHubUpdateBackend::from_env_or_default(),
             ));
             app.set_fableext_backend(std::sync::Arc::new(fableext_backend::GitHubFableExtBackend));
+            app.set_online(OnlineSetup {
+                web: std::sync::Arc::new(web_backend::CurlWeb::default()),
+                nexus: nexus_config(),
+                secrets: std::sync::Arc::new(online::secrets::WindowsCredential::nexus()),
+                links: link_handler,
+            });
+            if let Some(link) = outside_link {
+                app.open_outside_link(link);
+            }
             if let Some(server) = ipc_server {
                 app.set_ipc_server(server);
             }
@@ -186,6 +227,18 @@ fn main() -> eframe::Result {
             Ok(Box::new(app))
         }),
     )
+}
+
+/// Test builds take a personal key, and Fable's name on Nexus Mods from the environment.
+#[cfg(windows)]
+fn nexus_config() -> fablex_mods_app::online::NexusConfig {
+    use fablex_mods_app::online::NexusConfig;
+
+    if cfg!(feature = "nexus-testing") {
+        NexusConfig::for_testers(std::env::var("FMM_NEXUS_GAME").ok())
+    } else {
+        NexusConfig::released()
+    }
 }
 
 #[cfg(not(windows))]

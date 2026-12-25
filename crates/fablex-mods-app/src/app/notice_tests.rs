@@ -56,7 +56,7 @@ impl UpdateBackend for NoUpdates {
 /// Shows a notice.
 type Notice = (&'static str, fn(&mut ModsApp, &egui::Context));
 
-const NOTICES: [Notice; 13] = [
+const NOTICES: [Notice; 16] = [
     ("crash finder", |app, _| start_finder(app)),
     ("crash finder, game running", |app, _| {
         start_finder(app);
@@ -94,6 +94,9 @@ const NOTICES: [Notice; 13] = [
             published_at: None,
         });
     }),
+    ("downloaded", |app, _| app.show_download_for_test("ready")),
+    ("download running", |app, _| app.show_download_for_test("running")),
+    ("download asks", |app, _| app.show_download_for_test("asks")),
     ("game updated", |app, _| {
         app.game_update_status = GameUpdateStatus::GameUpdated {
             exe_name: "Fable.exe".to_owned(),
@@ -121,6 +124,7 @@ fn start_finder(app: &mut ModsApp) {
 
 fn clear(app: &mut ModsApp) {
     app.bisect_session = None;
+    app.clear_downloads_for_test();
     app.report.as_mut().unwrap().game_running = false;
     app.toasts.clear();
     app.undo_stack.clear();

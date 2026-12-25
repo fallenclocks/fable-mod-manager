@@ -143,7 +143,6 @@ impl MockSites {
         sites
     }
 
-    #[must_use]
     pub fn state(&self) -> MutexGuard<'_, State> {
         self.0.lock().unwrap()
     }

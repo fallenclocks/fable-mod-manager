@@ -11,9 +11,20 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::online::nxm::NxmLink;
+
 const MAX_PAYLOAD_BYTES: usize = 64 * 1024;
 const PORT_FILE: &str = "ipc-port.txt";
 const TOKEN_FILE: &str = "ipc-token.txt";
+
+/// What another start of the app was opened with.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Handed {
+    /// Absolute paths of files and folders.
+    pub paths: Vec<PathBuf>,
+    /// Links of Mod Manager Download.
+    pub links: Vec<NxmLink>,
+}
 
 /// Active loopback IPC server owned by the primary manager window.
 pub struct IpcServer {
@@ -49,10 +60,10 @@ impl IpcServer {
         })
     }
 
-    /// Non-blocking poll for any forwarded absolute paths.
+    /// Non-blocking poll for whatever other starts of the app have handed over.
     #[must_use]
-    pub fn poll_paths(&self) -> Vec<PathBuf> {
-        let mut received = Vec::new();
+    pub fn poll(&self) -> Handed {
+        let mut received = Handed::default();
         while let Ok((stream, _)) = self.listener.accept() {
             let _ = stream.set_read_timeout(Some(Duration::from_millis(150)));
             let mut buf = String::new();
@@ -63,8 +74,9 @@ impl IpcServer {
             {
                 continue;
             }
-            if let Some(paths) = parse_message(&buf, &self.token) {
-                received.extend(paths);
+            if let Some(handed) = parse_message(&buf, &self.token) {
+                received.paths.extend(handed.paths);
+                received.links.extend(handed.links);
             }
         }
         received
@@ -82,9 +94,20 @@ impl Drop for IpcServer {
 ///
 /// Returns `Ok(true)` if the running instance accepted the handoff.
 pub fn try_send_paths(state_dir: &Path, paths: &[PathBuf]) -> io::Result<bool> {
+    let usable = |path: &&PathBuf| path.is_absolute();
+    let lines: Vec<&str> = paths.iter().filter(usable).filter_map(|p| p.to_str()).collect();
     if paths.is_empty() {
         return Ok(false);
     }
+    send(state_dir, &lines)
+}
+
+/// Attempt to forward `link` to an already-running instance. Works like [`try_send_paths`].
+pub fn try_send_link(state_dir: &Path, link: &NxmLink) -> io::Result<bool> {
+    send(state_dir, &[link.to_link().reveal()])
+}
+
+fn send(state_dir: &Path, lines: &[&str]) -> io::Result<bool> {
     let port: u16 = match fs::read_to_string(state_dir.join(PORT_FILE))
         .ok()
         .and_then(|s| s.trim().parse().ok())
@@ -103,13 +126,9 @@ pub fn try_send_paths(state_dir: &Path, paths: &[PathBuf]) -> io::Result<bool> {
 
     let mut payload = String::from(&token);
     payload.push('\n');
-    for path in paths {
-        if let Some(s) = path.to_str() {
-            if !s.chars().any(char::is_control) && path.is_absolute() {
-                payload.push_str(s);
-                payload.push('\n');
-            }
-        }
+    for line in lines.iter().filter(|l| !l.chars().any(char::is_control)) {
+        payload.push_str(line);
+        payload.push('\n');
     }
     if payload.len() > MAX_PAYLOAD_BYTES {
         return Err(io::Error::new(
@@ -122,23 +141,27 @@ pub fn try_send_paths(state_dir: &Path, paths: &[PathBuf]) -> io::Result<bool> {
     Ok(true)
 }
 
-fn parse_message(buf: &str, expected_token: &str) -> Option<Vec<PathBuf>> {
+fn parse_message(buf: &str, expected_token: &str) -> Option<Handed> {
     let mut lines = buf.lines();
     let token = lines.next()?;
     if token != expected_token {
         return None;
     }
-    let mut paths = Vec::new();
+    let mut handed = Handed::default();
     for line in lines {
         if line.is_empty() || line.chars().any(char::is_control) {
             continue;
         }
+        if NxmLink::looks_like_one(line) {
+            handed.links.extend(NxmLink::parse(line));
+            continue;
+        }
         let path = PathBuf::from(line);
         if path.is_absolute() {
-            paths.push(path);
+            handed.paths.push(path);
         }
     }
-    Some(paths)
+    Some(handed)
 }
 
 fn generate_token() -> String {
@@ -183,8 +206,12 @@ mod tests {
         assert!(
             try_send_paths(&scratch.0, &[mod_zip.clone(), PathBuf::from("relative.zip")]).unwrap()
         );
-        let received = server.poll_paths();
-        assert_eq!(received, vec![mod_zip]);
+        let link = NxmLink::parse("nxm://fable/mods/1/files/2?key=a&expires=3").unwrap();
+        assert!(try_send_link(&scratch.0, &link).unwrap());
+        let received = server.poll();
+        assert_eq!(received, Handed { paths: vec![mod_zip], links: vec![link] });
         assert!(parse_message("wrong-token\nC:\\foo.zip\n", &server.token).is_none());
+        let bad = format!("{}\nnxm://fable/mods/1/files/2\"x\nnxm:\n", server.token);
+        assert_eq!(parse_message(&bad, &server.token), Some(Handed::default()));
     }
 }

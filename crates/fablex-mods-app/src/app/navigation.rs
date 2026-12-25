@@ -99,7 +99,7 @@ impl ToolsTab {
         match self {
             Self::SaveGuard => "Saves",
             Self::Benchmark => "Load times",
-            Self::Downloads => "Downloads folder",
+            Self::Downloads => "Downloads",
             Self::History => "Change history",
             Self::Security => "Mod safety",
             Self::ModCreator => "Create a mod",
@@ -115,7 +115,7 @@ impl ToolsTab {
         match self {
             Self::SaveGuard => "Check which mods a save needs, and keep copies of your saves.",
             Self::Benchmark => "Measure how long your mod files take to read on this PC.",
-            Self::Downloads => "Install mods you have already downloaded.",
+            Self::Downloads => "Get mods from a link, and install mods you have already downloaded.",
             Self::History => "See what changed, and go back to an earlier setup.",
             Self::Security => "See what each mod can access and whether its files changed.",
             Self::ModCreator => "Make a starter folder for your own mod.",
@@ -156,6 +156,8 @@ impl ModsApp {
             // Work on files cannot be stopped half way.
         } else if self.full_message.is_some() {
             self.full_message = None;
+        } else if self.online.confirm_take.is_some() {
+            self.online.confirm_take = None;
         } else if self.kept_copies.open {
             self.kept_copies.open = false;
         } else if self.tools.save_backups.recovered_open {

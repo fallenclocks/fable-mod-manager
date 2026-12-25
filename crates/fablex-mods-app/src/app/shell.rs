@@ -115,6 +115,7 @@ impl ModsApp {
         self.poll_update_jobs(&ctx);
         self.poll_save_jobs(&ctx);
         self.poll_fableext_job(&ctx);
+        self.poll_downloads(&ctx);
 
         self.collect_folder_opening();
         self.collect_game_search();
@@ -182,26 +183,10 @@ impl ModsApp {
                 .map(|f| f.path().to_path_buf())
                 .collect()
         });
-        if !dropped.is_empty() {
-            if self.is_game_running() {
-                self.push_toast(
-                    true,
-                    "Close the game before adding mods.".to_owned(),
-                    None,
-                );
-            } else if !self.has_ready_mods_dir() {
-                self.push_toast(
-                    true,
-                    "Finish the setup steps on Home before adding mods.".to_owned(),
-                    None,
-                );
-            } else {
-                for path in dropped {
-                    self.pending_sources.push_back(path);
-                }
-                if self.active_install_plan.is_none() {
-                    self.advance_install_queue();
-                }
+        if !dropped.is_empty() && self.may_add_mods() {
+            self.pending_sources.extend(dropped);
+            if self.active_install_plan.is_none() {
+                self.advance_install_queue();
             }
         }
 
@@ -349,6 +334,7 @@ impl ModsApp {
         self.render_recovered_saves(&ctx, &p);
         self.render_kept_copies_dialog(&ctx, &p);
         self.render_full_message(&ctx);
+        self.render_take_links_dialog(&ctx);
         self.render_old_copies_dialog(&ctx, &p);
         self.render_fableext_dialog(&ctx, &p);
         self.render_share_links_modal(&ctx, &p);

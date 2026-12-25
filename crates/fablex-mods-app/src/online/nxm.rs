@@ -5,7 +5,7 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use fablex_install::is_nexus_game;
+use fablex_install::{is_nexus_game, SourceUrl};
 
 use super::web::{encode, Secret};
 
@@ -177,6 +177,27 @@ impl NxmLink {
     }
 }
 
+/// The mod page of Nexus Mods that `url` shows, with the file it names. `Some(None)` is a page
+/// without a file.
+#[allow(clippy::option_option)]
+pub(crate) fn nexus_page(url: &SourceUrl) -> Option<Option<NxmFile>> {
+    let (_, host, tail) = url.parts();
+    if !matches!(host, "nexusmods.com" | "www.nexusmods.com" | "next.nexusmods.com") {
+        return None;
+    }
+    let tail = tail.split('#').next()?;
+    let (path, query) = tail.split_once('?').unwrap_or((tail, ""));
+    let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+    let (["games", game, "mods", mod_id] | [game, "mods", mod_id]) = parts[..] else {
+        return Some(None);
+    };
+    let file_id = query.split('&').find_map(|p| p.strip_prefix("file_id=")).and_then(number);
+    let game = game.to_ascii_lowercase();
+    Some(file_id.zip(number(mod_id)).filter(|_| is_nexus_game(&game)).map(|(file_id, mod_id)| {
+        NxmFile { game, mod_id, file_id, pass: None }
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -234,6 +255,18 @@ mod tests {
         }
         let long = format!("nxm://fable/mods/1/files/2?x={}", "a".repeat(MAX_LINK_BYTES));
         assert_eq!(NxmLink::parse(&long), Err(BadLink));
+    }
+
+    #[test]
+    fn the_file_in_an_address_of_the_site_is_found() {
+        let page = |url: &str| nexus_page(&SourceUrl::parse(url).unwrap());
+        let file = |t: &str| page(&format!("https://www.nexusmods.com/{t}")).unwrap().map(|f| (f.mod_id, f.file_id));
+        assert_eq!(file("fable/mods/12?tab=files&file_id=345"), Some((12, 345)));
+        assert_eq!(file("games/fable/mods/12?file_id=345#x"), Some((12, 345)));
+        for none in ["fable/mods/12", "fable/mods/12?file_id=x", "users/1", "fable/mods/x?file_id=1"] {
+            assert_eq!(file(none), None);
+        }
+        assert_eq!(page("https://nexusmods.com.example.com/fable/mods/12?file_id=1"), None);
     }
 
     #[test]

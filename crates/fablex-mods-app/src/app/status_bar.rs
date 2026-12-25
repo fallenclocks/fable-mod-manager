@@ -1,6 +1,7 @@
 //! The bar along the bottom of the window. It is always there and always equally high, so whatever
 //! it says can come and go without moving anything else.
 
+use super::downloads::DownloadNotice;
 use super::*;
 use crate::theme::ToastAction;
 
@@ -14,6 +15,8 @@ enum BarAction {
     Toast(ToastAction),
     AllowUpdateChecks(bool),
     ShowSaves,
+    InstallDownload(u64),
+    DismissDownload(u64),
     ReadAll,
 }
 
@@ -94,6 +97,34 @@ impl ModsApp {
             .filter(|i| !(on_home && i.setup) && !self.fix_page_lists(i))
             .collect();
         let finder_first = items.first().is_some_and(|i| i.is_crash_finder());
+        let downloads = BarAction::Attention(AttentionAction::OpenTool(ToolsTab::Downloads));
+        let download = self.download_notice().filter(|_| !finder_first);
+        if let Some(DownloadNotice::Ready { id, title, others }) = &download {
+            let more = if *others == 0 { String::new() } else { format!(" {others} more are too.") };
+            return Some(BarNotice {
+                id: egui::Id::unique(("downloaded", id)),
+                mark: Mark::Word("Downloaded", p.accent_highlight),
+                text: format!("{title} is ready to install.{more}"),
+                short: Some(title.clone()),
+                color: p.text_primary,
+                fill: p.bg_modal,
+                buttons: vec![
+                    ("Install…".to_owned(), BarAction::InstallDownload(*id)),
+                    ("Later".to_owned(), BarAction::DismissDownload(*id)),
+                ],
+            });
+        }
+        if let Some(DownloadNotice::Asks { title }) = &download {
+            return Some(BarNotice {
+                id: egui::Id::unique("download_asks"),
+                mark: Mark::Word("?", p.accent_highlight),
+                text: format!("A link asks to download {title}."),
+                short: Some("A link asks for a download".to_owned()),
+                color: p.text_primary,
+                fill: p.bg_modal,
+                buttons: vec![("Show".to_owned(), downloads)],
+            });
+        }
         if !finder_first && self.auto_check_updates.is_none() && self.update_backend.is_some() {
             return Some(BarNotice {
                 id: egui::Id::unique("update_question"),
@@ -106,6 +137,18 @@ impl ModsApp {
                     ("Yes, check".to_owned(), BarAction::AllowUpdateChecks(true)),
                     ("No thanks".to_owned(), BarAction::AllowUpdateChecks(false)),
                 ],
+            });
+        }
+        // The least important, so it never hides a problem.
+        if let (true, Some(DownloadNotice::Running { text })) = (items.is_empty(), download) {
+            return Some(BarNotice {
+                id: egui::Id::unique("downloading"),
+                mark: Mark::Working,
+                text,
+                short: None,
+                color: p.text_primary,
+                fill: p.bg_modal,
+                buttons: vec![("Show".to_owned(), downloads)],
             });
         }
         let first = items.first()?;
@@ -179,6 +222,8 @@ impl ModsApp {
             }
             Some(BarAction::AllowUpdateChecks(allowed)) => self.choose_auto_update_check(allowed),
             Some(BarAction::ShowSaves) => self.tools.save_backups.recovered_open = true,
+            Some(BarAction::InstallDownload(id)) => self.install_download(id),
+            Some(BarAction::DismissDownload(id)) => self.dismiss_download(id),
             Some(BarAction::ReadAll) => self.full_message = notice.map(|n| n.text),
         }
     }

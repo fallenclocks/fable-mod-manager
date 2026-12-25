@@ -27,6 +27,8 @@ enum LinkOrigin {
     Player,
     /// Part of a loadout, which may be somebody else's.
     Loadout,
+    /// Made by this app from what a site said about a mod.
+    Site,
 }
 
 impl LinkOrigin {
@@ -34,6 +36,7 @@ impl LinkOrigin {
         match self {
             Self::Player => "This is the address saved with your installed mod. This app hasn't checked the site.",
             Self::Loadout => "This address came from the person who shared the loadout or modpack. It hasn't been checked. Only open it if you trust the site.",
+            Self::Site => "This is where the mod comes from.",
         }
     }
 }
@@ -156,6 +159,11 @@ impl SourceLinksState {
         if self.prompt.take().is_none() {
             self.share = None;
         }
+    }
+
+    /// Asks before `url` is opened. It is a page of a site that a mod came from.
+    pub(crate) fn ask_to_open(&mut self, url: SourceUrl) {
+        self.prompt = Some(OpenPrompt { url, origin: LinkOrigin::Site, copied: false, error: None });
     }
 
     /// Fills the install dialog's fields with the links the plan would keep.
