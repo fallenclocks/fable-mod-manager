@@ -72,6 +72,8 @@ pub(crate) struct UpdaterModalState {
     pub(crate) installing: bool,
     pub(crate) up_to_date_checked: bool,
     pub(crate) available_release: Option<RemoteRelease>,
+    /// A test build newer than `available_release`, for somebody who uses a test build.
+    pub(crate) available_test_build: Option<RemoteRelease>,
     pub(crate) installed_update: Option<InstalledUpdate>,
     pub(crate) remote_error: Option<String>,
     // Offline manual SHA-256 verifier fields

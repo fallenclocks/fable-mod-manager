@@ -34,7 +34,7 @@ use fablex_install::{is_game_running, list_zip_files, unpack_zip, ArchiveLimits}
 use serde::{Deserialize, Serialize};
 
 use crate::bootstrap;
-use crate::updater::{is_trusted_github_url, sha256_file_hex};
+use crate::updater::{is_trusted_github_url, sha256_file_hex, PreId};
 use crate::vanilla_restore;
 
 mod swap;
@@ -76,13 +76,6 @@ const RUNTIME_LIMITS: ArchiveLimits = ArchiveLimits {
 
 // ---------------------------------------------------------------------------------------
 // Versions and releases.
-
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-enum PreId {
-    // Numbers sort before text, as semver asks.
-    Number(u64),
-    Text(String),
-}
 
 /// A FableExt release version: `v1.2.3` or a pre-release such as `v0.1.0-alpha.1`.
 #[derive(Debug, Clone, PartialEq, Eq)]

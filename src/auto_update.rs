@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use fablex_mods_app::updater::{
-    is_trusted_github_url, parse_github_release_json, parse_sha256_manifest, RemoteRelease,
+    is_trusted_github_url, parse_sha256_manifest, pick_update, RemoteRelease,
     UpdateBackend, UpdateCheckOutcome, Version, DEFAULT_GITHUB_REPO,
 };
 
@@ -164,24 +164,11 @@ impl UpdateBackend for GitHubUpdateBackend {
     }
 
     fn check_latest(&self, current: Version) -> Result<UpdateCheckOutcome, String> {
-        let api_url = format!("https://api.github.com/repos/{}/releases/latest", self.repo);
+        let api_url = format!("https://api.github.com/repos/{}/releases?per_page=100", self.repo);
         let (status, body) = self.https_get_text(&api_url, 20)?;
         match status {
-            200 => {
-                let release = parse_github_release_json(&body)?;
-                if release.version.is_newer_than(current) {
-                    Ok(UpdateCheckOutcome::UpdateAvailable(release))
-                } else {
-                    Ok(UpdateCheckOutcome::UpToDate {
-                        current,
-                        latest: release.version,
-                    })
-                }
-            }
-            404 => Err(format!(
-                "No published releases found yet on github.com/{}. Publish your first GitHub release tag (e.g. v0.2.0) to activate automatic updates.",
-                self.repo
-            )),
+            200 => pick_update(&body, current),
+            404 => Err(format!("There is nothing at github.com/{} to look for updates.", self.repo)),
             403 | 429 => Err(
                 "GitHub API rate limit reached — please try checking again in a few minutes."
                     .to_owned(),

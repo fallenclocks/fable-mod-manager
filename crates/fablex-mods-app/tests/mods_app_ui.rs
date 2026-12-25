@@ -1628,10 +1628,11 @@ fn github_auto_updater_checks_downloads_verifies_swaps_and_relaunches() {
 
         fn check_latest(&self, current: Version) -> Result<UpdateCheckOutcome, String> {
             let next = Version::parse("0.2.0").unwrap();
-            assert!(next.is_newer_than(current));
-            Ok(UpdateCheckOutcome::UpdateAvailable(RemoteRelease {
+            assert!(next.is_newer_than(&current));
+            let release = RemoteRelease {
                 tag_name: "v0.2.0".to_owned(),
                 version: next,
+                test_build: false,
                 title: "Fable Mod Manager 0.2.0".to_owned(),
                 body: "Adds FM icon and Performance Benchmark.".to_owned(),
                 html_url: "https://github.com/fallenclocks/fable-mod-manager/releases/tag/v0.2.0"
@@ -1646,7 +1647,17 @@ fn github_auto_updater_checks_downloads_verifies_swaps_and_relaunches() {
                         .to_owned(),
                 ),
                 published_at: Some("2026-12-20T20:00:00Z".to_owned()),
-            }))
+            };
+            let test_build = RemoteRelease {
+                version: Version::parse("0.3.0-alpha.1").unwrap(),
+                title: "Fable Mod Manager 0.3.0-alpha.1".to_owned(),
+                test_build: true,
+                ..release.clone()
+            };
+            Ok(UpdateCheckOutcome::UpdateAvailable {
+                release: Box::new(release),
+                test_build: Some(Box::new(test_build)),
+            })
         }
 
         fn download_release(
@@ -1700,6 +1711,9 @@ fn github_auto_updater_checks_downloads_verifies_swaps_and_relaunches() {
     // Verify GitHub repo badge + release title + install button
     harness.get_by_label("Checking contacts GitHub (fallenclocks/fable-mod-manager).");
     harness.get_by_label("Fable Mod Manager 0.2.0");
+    // The newer test build is a choice of its own, and says what it is.
+    harness.get_by_label("Install v0.3.0-alpha.1");
+    harness.get_by_label("Test build");
     harness
         .get_by_label("Install v0.2.0")
         .click();

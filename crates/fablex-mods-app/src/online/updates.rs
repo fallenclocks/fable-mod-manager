@@ -90,7 +90,7 @@ pub(crate) fn on_nexus(
 /// Whether the release `new` comes after what is installed.
 fn is_newer(new: &str, installed: &str, was_a_tag: bool) -> bool {
     match (Version::parse(new), Version::parse(installed)) {
-        (Some(new), Some(old)) => new.is_newer_than(old),
+        (Some(new), Some(old)) => new.is_newer_than(&old),
         // The latest release is another one than the one that was installed.
         _ => was_a_tag && new != installed,
     }

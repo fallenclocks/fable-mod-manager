@@ -83,7 +83,8 @@ const NOTICES: [Notice; 16] = [
     ("update found", |app, _| {
         app.updater.available_release = Some(RemoteRelease {
             tag_name: "v9.0.0".to_owned(),
-            version: Version { major: 9, minor: 0, patch: 0 },
+            version: Version::parse("9.0.0").unwrap(),
+            test_build: false,
             title: "v9.0.0".to_owned(),
             body: String::new(),
             html_url: String::new(),

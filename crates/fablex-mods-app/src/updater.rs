@@ -5,6 +5,7 @@
 //! network-free; desktop shells inject a concrete [`UpdateBackend`] (e.g. GitHub Releases over
 //! Windows HTTPS) while tests inject deterministic mock backends.
 
+use std::cmp::Ordering;
 use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read};
@@ -20,6 +21,8 @@ pub struct RemoteRelease {
     pub tag_name: String,
     /// Parsed semantic version.
     pub version: Version,
+    /// A build for testers: marked as a pre-release on GitHub, or by its version (`-alpha.1`).
+    pub test_build: bool,
     /// Release title from GitHub (falls back to `tag_name`).
     pub title: String,
     /// Markdown release notes body.
@@ -45,11 +48,15 @@ pub enum UpdateCheckOutcome {
     UpToDate {
         /// Currently running version.
         current: Version,
-        /// Latest version published upstream.
-        latest: Version,
     },
     /// A strictly newer release is available for download and verification.
-    UpdateAvailable(RemoteRelease),
+    UpdateAvailable {
+        /// The newest finished version. The newest test build only when there is no newer finished
+        /// version and the player already uses a test build.
+        release: Box<RemoteRelease>,
+        /// A test build that is newer still, for a player who already uses one.
+        test_build: Option<Box<RemoteRelease>>,
+    },
 }
 
 /// Result of verifying, extracting, and atomically installing a self-update.
@@ -103,27 +110,41 @@ pub fn is_trusted_github_url(url: &str) -> bool {
     )
 }
 
-/// Parses a GitHub Releases `/releases/latest` JSON payload into a validated [`RemoteRelease`].
+/// Picks what to offer from GitHub's list of releases (`/repos/<repo>/releases`).
 ///
-/// Rejects draft/prerelease entries, missing Windows `.zip` assets, or non-HTTPS / untrusted
-/// download URLs.
+/// Test builds are only offered to somebody who already uses one. Entries that cannot be installed
+/// (drafts, no Windows zip, an address that is not GitHub's) are left out.
 #[cfg(windows)]
-pub fn parse_github_release_json(raw: &str) -> Result<RemoteRelease, String> {
-    let val: serde_json::Value =
-        serde_json::from_str(raw).map_err(|e| format!("Invalid GitHub release JSON: {e}"))?;
-    if val
-        .get("draft")
-        .and_then(serde_json::Value::as_bool)
-        .unwrap_or(false)
-    {
-        return Err("Latest GitHub release is still a draft.".to_owned());
-    }
-    if val
-        .get("prerelease")
-        .and_then(serde_json::Value::as_bool)
-        .unwrap_or(false)
-    {
-        return Err("Latest GitHub release is marked as a prerelease.".to_owned());
+pub fn pick_update(releases_json: &str, current: Version) -> Result<UpdateCheckOutcome, String> {
+    let raw: serde_json::Value = serde_json::from_str(releases_json)
+        .map_err(|e| format!("Invalid GitHub release JSON: {e}"))?;
+    let list = raw.as_array().ok_or_else(|| "GitHub sent an unexpected answer.".to_owned())?;
+    let (tests, finished): (Vec<_>, Vec<_>) = list
+        .iter()
+        .filter_map(|r| parse_github_release(r).ok())
+        .filter(|r| r.version.is_newer_than(&current))
+        .partition(|r| r.test_build);
+    let newest = |of: Vec<RemoteRelease>| {
+        of.into_iter().max_by(|a, b| a.version.cmp(&b.version)).map(Box::new)
+    };
+    let finished = newest(finished);
+    let test = if current.is_prerelease() { newest(tests) } else { None };
+    Ok(match (finished, test) {
+        (Some(release), test) => {
+            let test_build = test.filter(|t| t.version.is_newer_than(&release.version));
+            UpdateCheckOutcome::UpdateAvailable { release, test_build }
+        }
+        (None, Some(release)) => UpdateCheckOutcome::UpdateAvailable { release, test_build: None },
+        (None, None) => UpdateCheckOutcome::UpToDate { current },
+    })
+}
+
+/// Reads one entry of GitHub's release list.
+#[cfg(windows)]
+fn parse_github_release(val: &serde_json::Value) -> Result<RemoteRelease, String> {
+    let flag = |name: &str| val.get(name).and_then(serde_json::Value::as_bool).unwrap_or(false);
+    if flag("draft") {
+        return Err("This release is still a draft.".to_owned());
     }
 
     let tag_name = val
@@ -230,6 +251,7 @@ pub fn parse_github_release_json(raw: &str) -> Result<RemoteRelease, String> {
 
     Ok(RemoteRelease {
         tag_name,
+        test_build: flag("prerelease") || version.is_prerelease(),
         version,
         title,
         body,
@@ -373,8 +395,17 @@ fn find_staged_executable(stage_dir: &Path, exe_name: &str) -> Option<PathBuf> {
     None
 }
 
-/// Parsed `major.minor.patch` version.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+/// One part of a pre-release suffix, such as `alpha` or `1`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum PreId {
+    // Numbers sort before text, as semver asks.
+    Number(u64),
+    Text(String),
+}
+
+/// Parsed `major.minor.patch` version with an optional pre-release suffix such as `-alpha.1`.
+/// Sorts as semver asks: `0.1.0-alpha.2` < `0.1.0-alpha.10` < `0.1.0`.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Version {
     /// Major version component.
     pub major: u32,
@@ -382,39 +413,79 @@ pub struct Version {
     pub minor: u32,
     /// Patch version component.
     pub patch: u32,
+    pre: Vec<PreId>,
+}
+
+impl Ord for Version {
+    fn cmp(&self, other: &Self) -> Ordering {
+        (self.major, self.minor, self.patch)
+            .cmp(&(other.major, other.minor, other.patch))
+            // A finished version is newer than its own pre-releases.
+            .then_with(|| self.pre.is_empty().cmp(&other.pre.is_empty()))
+            .then_with(|| self.pre.cmp(&other.pre))
+    }
+}
+
+impl PartialOrd for Version {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
 }
 
 impl fmt::Display for Version {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)
+        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)?;
+        for (i, id) in self.pre.iter().enumerate() {
+            f.write_str(if i == 0 { "-" } else { "." })?;
+            match id {
+                PreId::Number(n) => write!(f, "{n}")?,
+                PreId::Text(t) => f.write_str(t)?,
+            }
+        }
+        Ok(())
     }
 }
 
 impl Version {
-    /// Parse `"0.1.0"` or `"v0.1.0"`.
+    /// The version of this app.
+    #[must_use]
+    pub fn running() -> Self {
+        Self::parse(env!("CARGO_PKG_VERSION")).expect("Cargo only accepts semver versions")
+    }
+
+    /// Parse `"0.1.0"`, `"v0.1.0"` or `"0.1.0-alpha.1"`. Build details after a `+` are ignored.
+    /// Mods use this too, so an unusual suffix is taken as it is.
     #[must_use]
     pub fn parse(raw: &str) -> Option<Self> {
         let clean = raw.trim().strip_prefix('v').unwrap_or(raw.trim());
-        let mut parts = clean.split('.');
+        let clean = clean.split('+').next().unwrap_or(clean);
+        let (core, pre) = clean.split_once('-').unwrap_or((clean, ""));
+        let mut parts = core.split('.');
         let major = parts.next()?.parse().ok()?;
         let minor = parts.next()?.parse().ok()?;
-        let patch_raw = parts.next()?;
-        let patch = patch_raw
-            .split(['-', '+'])
-            .next()
-            .unwrap_or(patch_raw)
-            .parse()
-            .ok()?;
-        Some(Self {
-            major,
-            minor,
-            patch,
-        })
+        let patch = parts.next()?.parse().ok()?;
+        let pre = pre.split('.').filter(|id| !id.is_empty()).map(|id| match id.parse() {
+            Ok(n) if id.bytes().all(|b| b.is_ascii_digit()) => PreId::Number(n),
+            _ => PreId::Text(id.to_owned()),
+        });
+        Some(Self { major, minor, patch, pre: pre.collect() })
+    }
+
+    /// Whether this is a pre-release (`-alpha.1`, `-rc.2`, ...).
+    #[must_use]
+    pub fn is_prerelease(&self) -> bool {
+        !self.pre.is_empty()
+    }
+
+    /// The version for players and support reports. Says so when it is a test build.
+    #[must_use]
+    pub fn label(&self) -> String {
+        if self.is_prerelease() { format!("{self} (Test build)") } else { self.to_string() }
     }
 
     /// Returns true if `self` is strictly newer than `current`.
     #[must_use]
-    pub fn is_newer_than(self, current: Self) -> bool {
+    pub fn is_newer_than(&self, current: &Self) -> bool {
         self > current
     }
 }
@@ -637,8 +708,100 @@ mod tests {
     fn compares_semver_versions() {
         let cur = Version::parse("v0.1.0").unwrap();
         let next = Version::parse("0.2.0").unwrap();
-        assert!(next.is_newer_than(cur));
-        assert!(!cur.is_newer_than(next));
+        assert!(next.is_newer_than(&cur));
+        assert!(!cur.is_newer_than(&next));
+    }
+
+    #[test]
+    fn versions_with_a_suffix_sort_before_the_finished_one() {
+        let sorted = [
+            "0.0.9", "0.1.0-1", "0.1.0-alpha", "0.1.0-alpha.1", "0.1.0-alpha.2", "0.1.0-alpha.10",
+            "0.1.0-alpha.beta", "0.1.0-beta.1", "0.1.0-rc.1", "0.1.0", "0.1.1-alpha.1", "0.1.1",
+            "0.10.0", "1.0.0",
+        ];
+        for (i, a) in sorted.iter().enumerate() {
+            for (j, b) in sorted.iter().enumerate() {
+                let (a, b) = (Version::parse(a).unwrap(), Version::parse(b).unwrap());
+                assert_eq!(a.cmp(&b), i.cmp(&j), "{a} {b}");
+            }
+            assert_eq!(Version::parse(a).unwrap().to_string(), *a);
+        }
+        let of = |v: &str| Version::parse(v).unwrap();
+        assert_eq!(of("v1.2.3+build-7"), of("1.2.3"), "build details do not count");
+        assert_eq!(of("1.2.3-"), of("1.2.3"));
+        assert_eq!(of("1.2.3.4"), of("1.2.3"));
+        assert_eq!(of("1.2.3-hot_fix").to_string(), "1.2.3-hot_fix");
+        assert!(["", "1.2", "1.2-rc.1", "x.1.2", "1.2.3x"].iter().all(|v| Version::parse(v).is_none()));
+    }
+
+    #[test]
+    fn only_a_test_build_is_called_one() {
+        assert_eq!(Version::parse("0.1.0-alpha.1").unwrap().label(), "0.1.0-alpha.1 (Test build)");
+        assert_eq!(Version::parse("0.1.0").unwrap().label(), "0.1.0");
+        assert_eq!(Version::running().to_string(), env!("CARGO_PKG_VERSION"));
+    }
+
+    /// GitHub's entry for a version with its zip and checksum.
+    #[cfg(windows)]
+    fn entry(version: &str, draft: bool, prerelease: bool) -> serde_json::Value {
+        let zip = format!("fable-mod-manager-v{version}-win64.zip");
+        let base = format!("https://github.com/{DEFAULT_GITHUB_REPO}/releases/download/v{version}");
+        serde_json::json!({
+            "tag_name": format!("v{version}"), "draft": draft, "prerelease": prerelease,
+            "assets": [
+                { "name": zip, "size": 9, "browser_download_url": format!("{base}/{zip}") },
+                { "name": format!("{zip}.sha256"), "size": 9,
+                  "browser_download_url": format!("{base}/{zip}.sha256") },
+            ],
+        })
+    }
+
+    /// The versions offered to somebody who uses `current`: the main one and the test build.
+    #[cfg(windows)]
+    fn offered(list: &[serde_json::Value], current: &str) -> (Option<String>, Option<String>) {
+        let list = serde_json::Value::from(list.to_vec()).to_string();
+        match pick_update(&list, Version::parse(current).unwrap()).unwrap() {
+            UpdateCheckOutcome::UpToDate { .. } => (None, None),
+            UpdateCheckOutcome::UpdateAvailable { release, test_build } => {
+                (Some(release.version.to_string()), test_build.map(|t| t.version.to_string()))
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn test_builds_and_drafts_are_never_offered_with_a_finished_version() {
+        let list = [
+            entry("0.4.0", true, false),
+            entry("0.3.0-alpha.1", false, true),
+            // Somebody forgot to mark these two on GitHub, or marked a plain number.
+            entry("0.3.0-alpha.2", false, false),
+            entry("0.2.5", false, true),
+        ];
+        assert_eq!(offered(&list, "0.1.0"), (None, None));
+        assert_eq!(offered(&[], "0.1.0"), (None, None));
+        let mut list = list.to_vec();
+        list.extend([entry("0.1.1", false, false), entry("0.2.0", false, false)]);
+        assert_eq!(offered(&list, "0.1.0"), (Some("0.2.0".into()), None));
+        assert_eq!(offered(&list, "0.2.0"), (None, None));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_test_build_is_offered_the_finished_version_and_newer_test_builds() {
+        let some = |v: &str| Some(v.to_owned());
+        let mut list = vec![
+            entry("0.1.0-alpha.10", false, true),
+            entry("0.1.0-alpha.2", false, true),
+            entry("0.1.0-alpha.11", true, true),
+        ];
+        assert_eq!(offered(&list, "0.1.0-alpha.1"), (some("0.1.0-alpha.10"), None));
+        assert_eq!(offered(&list, "0.1.0-alpha.10"), (None, None));
+        list.push(entry("0.1.0", false, false));
+        assert_eq!(offered(&list, "0.1.0-alpha.1"), (some("0.1.0"), None));
+        list.push(entry("0.2.0-alpha.1", false, true));
+        assert_eq!(offered(&list, "0.1.0-alpha.1"), (some("0.1.0"), some("0.2.0-alpha.1")));
+        assert_eq!(offered(&list, "0.2.0-alpha.1"), (None, None));
     }
 
     #[test]
@@ -692,18 +855,19 @@ mod tests {
                 }
             ]
         }"###;
-        let rel = parse_github_release_json(payload).unwrap();
+        let parse = |raw: &str| parse_github_release(&serde_json::from_str(raw).unwrap());
+        let rel = parse(payload).unwrap();
+        assert!(!rel.test_build);
         assert_eq!(rel.version, Version::parse("0.2.0").unwrap());
         assert_eq!(rel.asset_name, "fable-mod-manager-v0.2.0-win64.zip");
         assert!(rel.sha256_download_url.is_some());
 
         // Reject untrusted / HTTP URLs
         let evil = payload.replace("https://github.com/", "http://evil.example/");
-        assert!(parse_github_release_json(&evil).is_err());
+        assert!(parse(&evil).is_err());
 
-        // Reject prereleases
         let pre = payload.replace("\"prerelease\": false", "\"prerelease\": true");
-        assert!(parse_github_release_json(&pre).is_err());
+        assert!(parse(&pre).unwrap().test_build);
     }
 
     #[cfg(windows)]

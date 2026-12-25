@@ -101,7 +101,7 @@ pub fn scan_downloads_dir(
         let status = match installed_versions.get(&mod_id) {
             None => DownloadStatus::New,
             Some(inst_ver) => match (Version::parse(&version), Version::parse(inst_ver)) {
-                (Some(cand), Some(cur)) if cand.is_newer_than(cur) => {
+                (Some(cand), Some(cur)) if cand.is_newer_than(&cur) => {
                     DownloadStatus::UpdateAvailable {
                         installed_version: inst_ver.clone(),
                     }

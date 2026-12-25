@@ -772,11 +772,7 @@ impl ModsApp {
             }
             return;
         };
-        let current = Version::parse(env!("CARGO_PKG_VERSION")).unwrap_or(Version {
-            major: 0,
-            minor: 1,
-            patch: 0,
-        });
+        let current = Version::running();
         let (tx, rx) = mpsc::channel();
         self.update_events_rx = Some(rx);
         self.updater.checking = true;
@@ -838,7 +834,7 @@ impl ModsApp {
                         &zip_path,
                         &expected_sha,
                         &target_exe,
-                        release.version,
+                        release.version.clone(),
                     ),
                     Err(err) => Err(err),
                 };
@@ -885,19 +881,21 @@ impl ModsApp {
                 UpdateWorkerEvent::CheckFinished { silent, result } => {
                     self.updater.checking = false;
                     match result {
-                        Ok(UpdateCheckOutcome::UpdateAvailable(rel)) => {
-                            self.updater.available_release = Some(rel);
+                        Ok(UpdateCheckOutcome::UpdateAvailable { release, test_build }) => {
+                            self.updater.available_release = Some(*release);
+                            self.updater.available_test_build = test_build.map(|t| *t);
                             self.updater.up_to_date_checked = false;
                             self.updater.remote_error = None;
                         }
-                        Ok(UpdateCheckOutcome::UpToDate { latest, .. }) => {
+                        Ok(UpdateCheckOutcome::UpToDate { current }) => {
                             self.updater.available_release = None;
+                            self.updater.available_test_build = None;
                             self.updater.up_to_date_checked = true;
                             self.updater.remote_error = None;
                             if !silent {
                                 self.push_toast(
                                     false,
-                                    format!("You have the latest version (v{latest})."),
+                                    format!("You have the latest version (v{current})."),
                                     None,
                                 );
                             }
@@ -913,9 +911,10 @@ impl ModsApp {
                     self.updater.installing = false;
                     match result {
                         Ok(installed) => {
-                            let ver = installed.version;
+                            let ver = installed.version.clone();
                             self.updater.installed_update = Some(installed);
                             self.updater.available_release = None;
+                            self.updater.available_test_build = None;
                             self.updater.remote_error = None;
                             self.push_toast(
                                 false,

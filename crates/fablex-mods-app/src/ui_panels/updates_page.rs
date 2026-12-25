@@ -4,18 +4,14 @@ use super::*;
 
 impl ModsApp {
     pub(crate) fn render_updates_page(&mut self, ui: &mut Ui, p: &Palette) {
-        let current_ver = Version::parse(env!("CARGO_PKG_VERSION")).unwrap_or(Version {
-            major: 0,
-            minor: 1,
-            patch: 0,
-        });
+        let current_ver = Version::running();
         let game_running = self.is_game_running();
 
         let close = theme::page_header(
             ui,
             p,
             "Updates",
-            &format!("You have Fable Mod Manager v{current_ver}."),
+            &format!("You have Fable Mod Manager v{}.", current_ver.label()),
             Some(Section::Settings.label()),
         );
 
@@ -91,6 +87,15 @@ impl ModsApp {
                         .size(12.0)
                         .color(p.text_secondary),
                 );
+                if current_ver.is_prerelease() {
+                    ui.label(
+                        RichText::new(
+                            "You use a test build, so newer test builds are offered as well as finished versions.",
+                        )
+                        .size(12.0)
+                        .color(p.text_secondary),
+                    );
+                }
 
                 {
                     {
@@ -143,7 +148,12 @@ impl ModsApp {
                                         do_relaunch_exe = Some(inst.exe_path.clone());
                                     }
                                 });
-                        } else if let Some(ref rel) = self.updater.available_release.clone() {
+                        }
+                        // Installing one of them clears both.
+                        for rel in [&self.updater.available_release, &self.updater.available_test_build]
+                            .into_iter()
+                            .flatten()
+                        {
                             ui.add_space(8.0);
                             egui::Frame::new()
                                 .fill(p.bg_input)
@@ -165,6 +175,9 @@ impl ModsApp {
                                             p.accent_highlight,
                                             p.accent_soft,
                                         );
+                                        if rel.test_build {
+                                            theme::badge_pill(ui, "Test build", p.gold, p.gold_soft);
+                                        }
                                         if rel.asset_size_bytes > 0 {
                                             theme::badge_pill(
                                                 ui,
@@ -257,7 +270,7 @@ impl ModsApp {
                             let trimmed = self.updater.candidate_version.trim();
                             if !trimmed.is_empty() {
                                 match Version::parse(trimmed) {
-                                    Some(cand) if cand.is_newer_than(current_ver) => {
+                                    Some(cand) if cand.is_newer_than(&current_ver) => {
                                         ui.colored_label(
                                             p.accent_highlight,
                                             format!("Update available (v{cand} > v{current_ver})"),
