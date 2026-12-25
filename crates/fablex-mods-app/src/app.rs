@@ -98,6 +98,7 @@ mod workspace;
 pub(crate) use self::attention::{AttentionAction, AttentionItem};
 pub use self::game_search::{GameFinder, KnownFolder};
 use self::game_search::{GameSearch, SearchGoal};
+pub(crate) use self::header::ROOM_FOR_ALL_BUTTONS;
 pub(crate) use self::library_jobs::LibraryRead;
 pub(crate) use self::navigation::Section;
 pub(crate) use self::shell::FrameFacts;

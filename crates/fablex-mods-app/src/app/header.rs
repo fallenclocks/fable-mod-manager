@@ -11,6 +11,9 @@ enum AddModChoice {
     Tool(ToolsTab),
 }
 
+/// Narrower windows, or larger text, have no room for every button of the top bar.
+pub(crate) const ROOM_FOR_ALL_BUTTONS: f32 = 560.0;
+
 impl ModsApp {
     /// Draws the top bar and acts on its buttons.
     pub(super) fn render_header(&mut self, ui: &mut Ui, p: Palette, frame: &FrameFacts) {
@@ -35,8 +38,12 @@ impl ModsApp {
             )
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    let (logo_rect, _) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
-                    theme::draw_brand_logo(ui, logo_rect);
+                    let tight = viewport_w < ROOM_FOR_ALL_BUTTONS;
+                    if !tight || self.updater.available_release.is_none() {
+                        let (logo_rect, _) =
+                            ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
+                        theme::draw_brand_logo(ui, logo_rect);
+                    }
                     if viewport_w >= 860.0 || self.game_dir.is_none() {
                         ui.label(
                             RichText::new("Fable Mod Manager")
@@ -46,8 +53,13 @@ impl ModsApp {
                         );
                     }
                     if let Some(ref rel) = self.updater.available_release.clone() {
+                        let label = if tight {
+                            "Update".to_owned()
+                        } else {
+                            format!("Update v{}", rel.version)
+                        };
                         if ui
-                            .button(format!("Update v{}", rel.version))
+                            .button(label)
                             .on_hover_text("A new version of this app is ready to install")
                             .clicked()
                         {
@@ -68,86 +80,9 @@ impl ModsApp {
                         return;
                     }
 
-                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                        if !self.in_sample_mode {
-                            let cannot = if game_running {
-                                "The game is already running."
-                            } else if !has_ready_mods || self.fableext_missing() {
-                                "Finish the setup steps on Home first."
-                            } else {
-                                "Fable.exe was not found. You can start through Steam in Launch options."
-                            };
-                            // One main action per screen: Play leads on Home and Mods once setup is done.
-                            let leads = can_launch_modded
-                                && match self.active_page {
-                                    ActivePage::Mods => true,
-                                    ActivePage::Home => self.setup_complete(),
-                                    _ => false,
-                                };
-                            let play = if leads {
-                                theme::primary_button(
-                                    ui,
-                                    &p,
-                                    Some(Icon::Play),
-                                    "Play with mods",
-                                    true,
-                                    "",
-                                )
-                            } else {
-                                ui.add_enabled(can_launch_modded, egui::Button::new("Play with mods"))
-                                    .on_disabled_hover_text(cannot)
-                            };
-                            if play.clicked() {
-                                launch_request = Some(LaunchMode::Modded);
-                            }
-                            if ui
-                                .add_enabled(
-                                    can_launch_vanilla,
-                                    egui::Button::new("Play without mods"),
-                                )
-                                .on_disabled_hover_text(if game_running {
-                                    "The game is already running."
-                                } else {
-                                    "Fable.exe was not found. You can start through Steam in Launch options."
-                                })
-                                .clicked()
-                            {
-                                launch_request = Some(LaunchMode::Vanilla);
-                            }
-                            if theme::icon_button(
-                                ui,
-                                &p,
-                                Icon::Preferences,
-                                28.0,
-                                "Launch options",
-                                "Launch options",
-                                false,
-                                false,
-                                true,
-                            )
-                            .clicked()
-                            {
-                                self.launch_options_open = true;
-                            }
-                        }
-
-                        self.add_mod_menu(ui, &p, "Add mod", false);
-
-                        if has_ready_mods && !self.loadouts.is_empty() && viewport_w >= 980.0 {
-                            menu(ui, "Loadout ▾", "Quick loadout", false, &p, |ui| {
-                                ui.label(
-                                    RichText::new("Preview before switching")
-                                        .size(12.0)
-                                        .color(p.text_muted),
-                                );
-                                for lo in &self.loadouts {
-                                    if ui.button(&lo.name).clicked() {
-                                        preview_loadout_pick = Some(lo.clone());
-                                        ui.close();
-                                    }
-                                }
-                            });
-                        }
+                    // Too little room for everything: this one moves to Launch options.
+                    let show_vanilla = viewport_w >= ROOM_FOR_ALL_BUTTONS;
+                    theme::push_right(ui, "toolbar_actions", |ui| {
                         if theme::icon_button(
                             ui,
                             &p,
@@ -165,6 +100,82 @@ impl ModsApp {
                             self.command_palette_query.clear();
                             self.command_palette_selected = 0;
                             self.command_palette_focus_pending = true;
+                        }
+
+                        if has_ready_mods && !self.loadouts.is_empty() && viewport_w >= 980.0 {
+                            menu(ui, "Loadout ▾", "Quick loadout", false, &p, |ui| {
+                                ui.label(
+                                    RichText::new("Preview before switching")
+                                        .size(12.0)
+                                        .color(p.text_muted),
+                                );
+                                for lo in &self.loadouts {
+                                    if ui.button(&lo.name).clicked() {
+                                        preview_loadout_pick = Some(lo.clone());
+                                        ui.close();
+                                    }
+                                }
+                            });
+                        }
+
+                        self.add_mod_menu(ui, &p, "Add mod", false);
+
+                        if self.in_sample_mode {
+                            return;
+                        }
+                        if theme::icon_button(
+                            ui,
+                            &p,
+                            Icon::Preferences,
+                            28.0,
+                            "Launch options",
+                            "Launch options",
+                            false,
+                            false,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            self.launch_options_open = true;
+                        }
+                        if show_vanilla
+                            && ui
+                                .add_enabled(
+                                    can_launch_vanilla,
+                                    egui::Button::new("Play without mods"),
+                                )
+                                .on_disabled_hover_text(if game_running {
+                                    "The game is already running."
+                                } else {
+                                    "Fable.exe was not found. You can start through Steam in Launch options."
+                                })
+                                .clicked()
+                        {
+                            launch_request = Some(LaunchMode::Vanilla);
+                        }
+
+                        let cannot = if game_running {
+                            "The game is already running."
+                        } else if !has_ready_mods || self.fableext_missing() {
+                            "Finish the setup steps on Home first."
+                        } else {
+                            "Fable.exe was not found. You can start through Steam in Launch options."
+                        };
+                        // One main action per screen: Play leads on Home and Mods once setup is done.
+                        let leads = can_launch_modded
+                            && match self.active_page {
+                                ActivePage::Mods => true,
+                                ActivePage::Home => self.setup_complete(),
+                                _ => false,
+                            };
+                        let play = if leads {
+                            theme::primary_button(ui, &p, Some(Icon::Play), "Play with mods", true, "")
+                        } else {
+                            ui.add_enabled(can_launch_modded, egui::Button::new("Play with mods"))
+                                .on_disabled_hover_text(cannot)
+                        };
+                        if play.clicked() {
+                            launch_request = Some(LaunchMode::Modded);
                         }
                     });
                 });
@@ -267,6 +278,7 @@ pub(super) fn menu(
     let y = ui.next_widget_position().y;
     // It opens to the side with more room.
     let room = (window.bottom() - y).max(y - window.top()) - 50.0;
+    theme::next_row_unless_room(ui, text);
     // egui remembers an open menu by its button's id. An id of its own keeps the menu open when a
     // background scan adds or removes something above the button.
     let scope = egui::UiBuilder::new().scope_id(egui::Id::unique(("menu", name)));

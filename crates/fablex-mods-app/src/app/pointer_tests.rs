@@ -825,3 +825,45 @@ fn a_category_folds_wherever_its_bar_is_clicked() {
     assert_ne!(color(&w), before);
     assert!(!folded(&w));
 }
+
+#[test]
+fn the_top_bar_and_list_toolbar_fit_every_window() {
+    // 640x400 and 1024x680, at 100% and 150% text.
+    for size in [[640.0, 400.0], [426.0, 266.0], [1024.0, 680.0], [683.0, 453.0]] {
+        let mut w = window(&["alpha", "bravo"], ViewDensity::Compact, size);
+        std::fs::write(w._game.path().join("Fable.exe"), b"MZ").unwrap();
+        w.h.state_mut().refresh_all();
+        w.h.run();
+        w.h.state_mut().explicit_load_order = Some(vec!["bravo".to_owned(), "alpha".to_owned()]);
+        w.h.run();
+        let mut names = vec!["Command palette", "Add mod", "Launch options"];
+        let roomy = size[0] >= ROOM_FOR_ALL_BUTTONS;
+        assert_eq!(w.h.query_by_label("Play without mods").is_some(), roomy, "{size:?}");
+        if roomy {
+            names.push("Play without mods");
+        }
+        names.push("Play with mods");
+        let rects: Vec<Rect> = names.iter().map(|n| w.rect(n)).collect();
+        assert!(rects[0].left() >= 36.0, "covers the logo at {size:?}: {:?}", rects[0]);
+        for pair in rects.windows(2) {
+            assert!(pair[0].right() <= pair[1].left(), "{size:?}: {pair:?}");
+        }
+        assert!(rects.last().unwrap().right() <= size[0], "{size:?}: {rects:?}");
+        let order = w.rect("Load order");
+        assert!(order.height() < 40.0 && order.right() <= size[0], "{size:?}: {order:?}");
+    }
+}
+
+#[test]
+fn a_small_window_plays_without_mods_from_launch_options() {
+    let mut w = window(&["alpha"], ViewDensity::Compact, [426.0, 400.0]);
+    std::fs::write(w._game.path().join("Fable.exe"), b"MZ").unwrap();
+    let starts = std::sync::Arc::default();
+    w.h.state_mut().platform = Box::new(Starts(std::sync::Arc::clone(&starts)));
+    w.h.state_mut().refresh_all();
+    w.h.run();
+    w.click(w.rect("Launch options").center(), LEFT);
+    w.click(w.rect("Play without mods").center(), LEFT);
+    assert_eq!(starts.load(std::sync::atomic::Ordering::Relaxed), 1);
+    assert!(!w.app().launch_options_open);
+}

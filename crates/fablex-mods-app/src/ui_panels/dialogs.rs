@@ -1,6 +1,7 @@
 //! Launch options and safety confirmation dialogs.
 
 use super::*;
+use crate::app::ROOM_FOR_ALL_BUTTONS;
 
 impl ModsApp {
     pub(crate) fn render_launch_options_modal(&mut self, ctx: &egui::Context, p: &Palette) {
@@ -11,6 +12,11 @@ impl ModsApp {
         let bypassed = self.game_files.bypassed;
         let mut close = false;
         let mut restore_proxy = false;
+        let mut play_vanilla = false;
+        let can_play = !self.in_sample_mode
+            && !self.is_game_running()
+            && game_dir.is_some()
+            && (self.launch_use_steam || self.game_files.has_exe);
 
         egui::Window::new("Launch options")
             .collapsible(false)
@@ -54,9 +60,19 @@ impl ModsApp {
 
                 });
                 theme::dialog_footer(ui, |ui| {
-                    if ui.button("Done").clicked() {
-                        close = true;
-                    }
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button("Done").clicked() {
+                            close = true;
+                        }
+                        // Here when the top bar has no room for it.
+                        if ctx.content_rect().width() < ROOM_FOR_ALL_BUTTONS
+                            && ui
+                                .add_enabled(can_play, egui::Button::new("Play without mods"))
+                                .clicked()
+                        {
+                            play_vanilla = true;
+                        }
+                    });
                 });
             });
 
@@ -79,8 +95,11 @@ impl ModsApp {
             }
         }
 
-        if close {
+        if close || play_vanilla {
             self.launch_options_open = false;
+        }
+        if play_vanilla {
+            self.trigger_launch(LaunchMode::Vanilla);
         }
     }
 

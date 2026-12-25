@@ -1379,6 +1379,33 @@ pub(crate) fn sidebar_nav_button(
     .inner
 }
 
+/// Draws `content` at the right end of a row, from left to right, so the Tab key visits it in the
+/// order it is read. Its width is known from the last time it was drawn.
+pub(crate) fn push_right(ui: &mut Ui, salt: &str, content: impl FnOnce(&mut Ui)) {
+    let id = ui.scope_id().with(salt);
+    let before = ui.data(|d| d.get_temp::<f32>(id));
+    ui.add_space((ui.available_width() - before.unwrap_or_default()).max(0.0));
+    let width = ui.scope(content).response.rect.width();
+    if before.is_none_or(|w| (w - width).abs() > 0.5) {
+        ui.data_mut(|d| d.insert_temp(id, width));
+        ui.ctx().request_discard("content at the right changed its width");
+    }
+}
+
+/// Goes to the next row when a button with this text does not fit in what is left of this one.
+/// egui does that for a plain button, but not for one inside a scope, which it squeezes instead.
+pub(crate) fn next_row_unless_room(ui: &mut Ui, text: &str) {
+    if !ui.layout().main_wrap() {
+        return;
+    }
+    let font = TextStyle::Button.resolve(ui.style());
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), font, Color32::WHITE);
+    let width = galley.size().x + 2.0 * ui.spacing().button_padding.x.max(12.0);
+    if width > ui.available_size_before_wrap().x {
+        ui.end_row();
+    }
+}
+
 /// Says that something is being worked on in the background.
 pub(crate) fn working(ui: &mut Ui, p: &Palette, text: &str) {
     ui.horizontal(|ui| {
@@ -1396,6 +1423,7 @@ pub(crate) fn primary_button(
     enabled: bool,
     disabled_hint: &str,
 ) -> Response {
+    next_row_unless_room(ui, label);
     ui.add_enabled_ui(enabled, |ui| {
         let font_id = TextStyle::Button.resolve(ui.style());
         let text_col = if enabled { p.on_accent } else { p.text_secondary };
