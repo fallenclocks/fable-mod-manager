@@ -145,12 +145,14 @@ impl ModsApp {
                                             count(lo.configs.len(), "mod", "mods")
                                         )
                                     };
+                                    let switches = if lo.off.is_empty() {
+                                        "All mods on".to_owned()
+                                    } else {
+                                        format!("{} off", count(lo.off.len(), "mod", "mods"))
+                                    };
                                     theme::badge_pill(
                                         ui,
-                                        &format!(
-                                            "{} off{cfg_note}",
-                                            count(lo.off.len(), "mod", "mods")
-                                        ),
+                                        &format!("{switches}{cfg_note}"),
                                         p.text_secondary,
                                         p.bg_deep,
                                     );
@@ -259,8 +261,8 @@ impl ModsApp {
                                     ui.colored_label(
                                         p.accent_highlight,
                                         format!(
-                                            "Load order changes ({} mods)",
-                                            preview.target_load_order.len()
+                                            "Load order changes ({})",
+                                            count(preview.target_load_order.len(), "mod", "mods")
                                         ),
                                     );
                                 }
@@ -291,20 +293,12 @@ impl ModsApp {
                             }
                             ui.add_space(8.0);
                             ui.horizontal(|ui| {
-                                if ui
-                                    .add(
-                                        egui::Button::new(
-                                            RichText::new("Apply loadout")
-                                                .strong()
-                                                .color(p.on_accent),
-                                        )
-                                        .fill(p.accent),
-                                    )
-                                    .clicked()
-                                {
-                                    do_apply = true;
+                                let done = preview.is_empty() && preview.missing_mods.is_empty();
+                                if !done {
+                                    let apply = theme::primary_button(ui, p, None, "Apply loadout", true, "");
+                                    do_apply |= apply.clicked();
                                 }
-                                if ui.button("Cancel").clicked() {
+                                if ui.button(if done { "Close" } else { "Cancel" }).clicked() {
                                     clear_preview = true;
                                 }
                             });
