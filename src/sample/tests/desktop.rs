@@ -709,6 +709,10 @@ mod gallery {
         std::fs::write(sky.join("config.defaults.toml"), SKY_SETTINGS).unwrap();
         std::fs::write(sky.join("config.ui.toml"), SKY_MENU).unwrap();
         let mut g = open(&game, look);
+        g.h.state_mut().set_whats_new(Some(0), |_| {});
+        g.h.run();
+        g.shot("whats-new");
+        g.click("Got it");
         g.click("More for night_sky");
         g.click("Show details");
         g.click("Mod settings");

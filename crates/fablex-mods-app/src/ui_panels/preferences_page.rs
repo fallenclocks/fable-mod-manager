@@ -29,6 +29,7 @@ impl ModsApp {
         let mut backup_zip = false;
         let mut open_mods_dir = false;
         let mut open_updates = false;
+        let mut open_whats_new = false;
         let mut change_folder = false;
 
         ScrollArea::vertical()
@@ -259,6 +260,9 @@ impl ModsApp {
                             );
                             if ui.button("Updates").clicked() {
                                 open_updates = true;
+                            }
+                            if ui.button("What's new").clicked() {
+                                open_whats_new = true;
                             }
                         });
                         let mut auto_upd = self.auto_check_updates == Some(true);
@@ -601,6 +605,9 @@ impl ModsApp {
                 self.set_ui_scale(scale);
                 self.notify_scale_changed();
             }
+        }
+        if open_whats_new {
+            self.open_whats_new();
         }
         if open_updates {
             self.navigate_to_page(ActivePage::Updates);

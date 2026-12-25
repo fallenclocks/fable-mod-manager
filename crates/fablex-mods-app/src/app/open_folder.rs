@@ -46,7 +46,7 @@ impl Default for FolderOpening {
 }
 
 impl FolderOpening {
-    fn dir(&self) -> Option<&Path> {
+    pub(super) fn dir(&self) -> Option<&Path> {
         let active = self.active.as_ref().map(|a| &a.choice);
         self.queued.as_ref().or(active).map(|c| c.dir.as_path())
     }

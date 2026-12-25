@@ -30,6 +30,8 @@ mod dates;
 #[cfg(windows)]
 mod wording;
 #[cfg(windows)]
+mod whats_new;
+#[cfg(windows)]
 pub mod diff_view;
 #[cfg(windows)]
 pub mod f10_bridge;

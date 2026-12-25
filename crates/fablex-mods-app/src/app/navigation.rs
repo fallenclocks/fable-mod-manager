@@ -156,6 +156,8 @@ impl ModsApp {
             // Work on files cannot be stopped half way.
         } else if self.shortcuts_overlay_open {
             self.shortcuts_overlay_open = false;
+        } else if self.whats_new.open {
+            self.whats_new.open = false;
         } else if self.active_file_preview.is_some() {
             self.active_file_preview = None;
         } else if self.active_diff_view.is_some() {

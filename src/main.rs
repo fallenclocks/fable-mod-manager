@@ -151,6 +151,10 @@ fn main() -> eframe::Result {
                 if let Some(enabled) = prefs.load_auto_update_check() {
                     app.set_auto_check_updates(enabled);
                 }
+                let prefs_for_notes = prefs.clone();
+                app.set_whats_new(prefs.load_seen_notes(), move |seen| {
+                    let _ = prefs_for_notes.save_seen_notes(seen);
+                });
                 let prefs_for_theme = prefs.clone();
                 app.set_on_theme_changed(move |mode| {
                     let _ = prefs_for_theme.save_theme(mode);

@@ -922,3 +922,34 @@ fn a_number_setting_has_step_buttons_and_a_readable_name() {
     assert_eq!(setting(&w), 1);
     assert!(w.h.query_by_label("Reset Speed").is_none());
 }
+
+#[test]
+fn what_is_new_shows_once_after_an_update_and_never_on_a_first_start() {
+    let told = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let start = |seen: Option<u32>| {
+        let mut w = window(&["alpha"], ViewDensity::Compact, [640.0, 400.0]);
+        let told = told.clone();
+        w.h.state_mut().set_whats_new(seen, move |n| told.borrow_mut().push(n));
+        w.h.run();
+        w
+    };
+    let w = start(None);
+    assert!(w.h.query_by_label("What's new").is_none());
+    let latest = told.borrow_mut().pop().expect("a first start counts as seen");
+
+    let mut w = start(Some(0));
+    assert_eq!(*told.borrow(), [latest]);
+    w.click(w.rect("Got it").center(), LEFT);
+    assert!(!w.app().any_modal_open());
+    // It can be read again.
+    w.click(w.rect("Settings").center(), LEFT);
+    w.h.get_by_label("What's new").scroll_to_me();
+    w.h.run();
+    w.click(w.rect("What's new").center(), LEFT);
+    w.h.key_press(egui::Key::Escape);
+    w.h.run();
+    assert!(!w.app().any_modal_open());
+
+    let w = start(Some(latest));
+    assert!(!w.app().any_modal_open());
+}

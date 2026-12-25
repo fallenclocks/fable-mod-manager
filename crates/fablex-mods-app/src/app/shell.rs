@@ -299,13 +299,17 @@ impl ModsApp {
             theme::paint_drop_overlay(&ctx, &p, hovered_count);
         }
 
+        let busy = self.any_modal_open() || self.folder_opening.dir().is_some();
+        self.show_whats_new_once(busy);
+
         // Paint smooth scrim ONLY when a focused confirmation / overlay modal is active
         if self.any_modal_open() {
             let clicked_outside = theme::paint_modal_scrim(&ctx, &p);
-            // These two only show something. A question stays until it is answered.
+            // These only show something. A question stays until it is answered.
             if clicked_outside {
                 self.command_palette_open = false;
                 self.shortcuts_overlay_open = false;
+                self.whats_new.open = false;
             }
         }
 
@@ -319,6 +323,7 @@ impl ModsApp {
         self.render_diff_viewer_modal(&ctx, &p);
         self.render_file_preview_modal(&ctx, &p);
         self.render_shortcuts_overlay_modal(&ctx, &p);
+        self.render_whats_new(&ctx, &p);
         self.render_save_restore_modal(&ctx, &p);
         self.render_old_copies_dialog(&ctx, &p);
         self.render_fableext_dialog(&ctx, &p);

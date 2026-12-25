@@ -403,6 +403,7 @@ pub struct ModsApp {
     on_accent_changed: Option<AccentChangedCallback>,
     on_density_changed: Option<DensityChangedCallback>,
     on_scale_changed: Option<ScaleChangedCallback>,
+    pub(crate) whats_new: crate::whats_new::WhatsNew,
     on_auto_update_changed: Option<AutoUpdateChangedCallback>,
     pub(crate) platform: Box<dyn AppPlatform>,
 }
@@ -556,6 +557,7 @@ impl ModsApp {
             on_accent_changed: None,
             on_density_changed: None,
             on_scale_changed: None,
+            whats_new: Default::default(),
             on_auto_update_changed: None,
             platform,
         };
@@ -1584,6 +1586,7 @@ impl ModsApp {
             || self.active_diff_view.is_some()
             || self.active_file_preview.is_some()
             || self.shortcuts_overlay_open
+            || self.whats_new.open
             || self.tools.save_backups.dialog_open()
             || self.old_copies.dialog_open()
             || self.fableext.open

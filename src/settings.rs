@@ -45,6 +45,10 @@ impl Preferences {
         self.0.join("scale.txt")
     }
 
+    fn notes_file(&self) -> PathBuf {
+        self.0.join("whats-new.txt")
+    }
+
     fn auto_update_file(&self) -> PathBuf {
         self.0.join("auto-update.txt")
     }
@@ -103,6 +107,30 @@ impl Preferences {
     pub fn save_scale(&self, scale: fablex_mods_app::UiScale) -> io::Result<()> {
         fs::create_dir_all(&self.0)?;
         fs::write(self.scale_file(), scale.as_str())
+    }
+
+    /// The newest "What's new" notes that were shown. `None` means the app was not used before.
+    /// Versions without notes left other preferences behind.
+    #[cfg(windows)]
+    pub fn load_seen_notes(&self) -> Option<u32> {
+        if let Ok(raw) = fs::read_to_string(self.notes_file()) {
+            return Some(raw.trim().parse().unwrap_or(u32::MAX));
+        }
+        let used = [
+            self.file(),
+            self.theme_file(),
+            self.density_file(),
+            self.accent_file(),
+            self.scale_file(),
+            self.auto_update_file(),
+        ];
+        used.iter().any(|f| f.is_file()).then_some(0)
+    }
+
+    #[cfg(windows)]
+    pub fn save_seen_notes(&self, seen: u32) -> io::Result<()> {
+        fs::create_dir_all(&self.0)?;
+        fs::write(self.notes_file(), seen.to_string())
     }
 
     /// The saved answer to the update question. `None` means the player has not been asked.
@@ -236,6 +264,21 @@ mod tests {
         assert_eq!(prefs.load_density(), ViewDensity::Compact);
         prefs.save_density(ViewDensity::Comfortable).unwrap();
         assert_eq!(prefs.load_density(), ViewDensity::Comfortable);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn notes_are_for_people_who_used_the_app_before() {
+        let root = Scratch::new();
+        let prefs = Preferences(root.0.join("profile"));
+        assert_eq!(prefs.load_seen_notes(), None);
+        prefs.save_auto_update_check(false).unwrap();
+        assert_eq!(prefs.load_seen_notes(), Some(0));
+        prefs.save_seen_notes(3).unwrap();
+        assert_eq!(prefs.load_seen_notes(), Some(3));
+        // A damaged file does not bring the notes back at every start.
+        fs::write(prefs.notes_file(), "?").unwrap();
+        assert_eq!(prefs.load_seen_notes(), Some(u32::MAX));
     }
 
     #[test]
