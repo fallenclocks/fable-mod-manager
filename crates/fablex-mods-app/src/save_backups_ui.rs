@@ -102,6 +102,20 @@ fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
+/// What a backup is called: the label the player gave it, from its file name.
+pub(crate) fn backup_title(file_name: &str) -> String {
+    let stem = file_name.strip_suffix(".zip").unwrap_or(file_name);
+    let label = match stem.get(20..) {
+        Some(rest) if crate::dates::parse_utc(stem).is_some() => rest.trim_start_matches('-'),
+        _ => stem,
+    };
+    match label {
+        "" => "Save backup".to_owned(),
+        "before-restore" => "Before a restore".to_owned(),
+        _ => label.replace('-', " "),
+    }
+}
+
 /// Lists missing files by name, with long lists folded.
 fn render_problems(ui: &mut Ui, p: &Palette, id: &str, problems: &[SnapshotProblem]) {
     let line = |ui: &mut Ui, problem: &SnapshotProblem| {

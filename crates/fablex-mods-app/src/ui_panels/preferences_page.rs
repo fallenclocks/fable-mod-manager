@@ -346,17 +346,27 @@ impl ModsApp {
                         self.storage_summary.incoming_bytes,
                         p.text_muted,
                     ),
+                    (
+                        "Old versions and backups",
+                        self.storage_summary.old_copies_bytes(),
+                        p.text_secondary,
+                    ),
                 ];
                 let grand_total = self
                     .storage_summary
                     .total_mods_bytes
-                    .saturating_add(self.storage_summary.incoming_bytes);
+                    .saturating_add(self.storage_summary.incoming_bytes)
+                    .saturating_add(self.storage_summary.old_copies_bytes());
+                let old_copies_line = self.old_copies_line();
+                let has_old_copies = !self.storage_summary.old_copies.is_empty();
+                let mut review_old = false;
                 let incoming_entries = self.storage_summary.incoming_entries;
 
                 let render_storage_card = |ui: &mut Ui,
                                            clean_staging: &mut bool,
                                            backup_zip: &mut bool,
-                                           open_mods_dir: &mut bool| {
+                                           open_mods_dir: &mut bool,
+                                           review_old: &mut bool| {
                     theme::card_frame(p, false, 12)
                         .inner_margin(Margin::same(14))
                         .show(ui, |ui| {
@@ -374,8 +384,20 @@ impl ModsApp {
                                 &segments,
                                 &format_bytes(grand_total),
                             );
-                            ui.add_space(8.0);
+                            ui.add_space(6.0);
+                            ui.label(
+                                RichText::new(&old_copies_line)
+                                    .size(12.0)
+                                    .color(p.text_secondary),
+                            );
+                            ui.add_space(4.0);
                             ui.horizontal_wrapped(|ui| {
+                                *review_old = ui
+                                    .add_enabled(
+                                        has_old_copies,
+                                        egui::Button::new("Review and clear…"),
+                                    )
+                                    .clicked();
                                 if ui
                                     .add_enabled(
                                         !game_running
@@ -463,6 +485,7 @@ impl ModsApp {
                             &mut clean_staging,
                             &mut backup_zip,
                             &mut open_mods_dir,
+                            &mut review_old,
                         );
                         render_launch_card(
                             &mut cols[1],
@@ -477,6 +500,7 @@ impl ModsApp {
                         &mut clean_staging,
                         &mut backup_zip,
                         &mut open_mods_dir,
+                        &mut review_old,
                     );
                     ui.add_space(8.0);
                     render_launch_card(
@@ -487,6 +511,9 @@ impl ModsApp {
                     );
                 }
 
+                if review_old {
+                    self.open_old_copies();
+                }
                 ui.add_space(8.0);
 
                 // 4. Keyboard Shortcuts Guide (compact 2-column Apple reference grid)

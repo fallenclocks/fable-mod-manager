@@ -332,7 +332,7 @@ impl ModsApp {
                                 p.accent_soft,
                             );
                             ui.label(
-                                RichText::new(&item.timestamp)
+                                RichText::new(crate::dates::friendly_text(&item.timestamp))
                                     .size(12.0)
                                     .monospace()
                                     .color(p.text_muted),
@@ -364,7 +364,7 @@ impl ModsApp {
                     Ok(()) => {
                         self.push_toast(
                             false,
-                            format!("Went back to your setup from {}.", entry.timestamp),
+                            format!("Went back to your setup from {}.", crate::dates::friendly_text(&entry.timestamp)),
                             None,
                         );
                         self.refresh_switches();
@@ -492,7 +492,7 @@ impl ModsApp {
                             p.accent_soft,
                             format!(
                                 "No changes. {} file(s) are the same as on {}.",
-                                rep.verified_ok, rep.baseline_timestamp
+                                rep.verified_ok, crate::dates::friendly_text(&rep.baseline_timestamp)
                             ),
                         )
                     } else {

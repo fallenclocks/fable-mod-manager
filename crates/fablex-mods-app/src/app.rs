@@ -48,6 +48,7 @@ use crate::mod_insights::{
     UndoEntry,
 };
 use crate::hash_cache::HashMode;
+use crate::old_copies_ui::OldCopiesState;
 use crate::power_tools;
 use crate::scan::{self, GameFiles, Scanner};
 use crate::setting_drafts::SettingDrafts;
@@ -374,6 +375,8 @@ pub struct ModsApp {
     pub(crate) import_share_code_input: String,
     pub(crate) source_links: SourceLinksState,
     pub(crate) kept_copies: KeptCopiesState,
+    /// Dialog for clearing old mod versions and backups.
+    pub(crate) old_copies: OldCopiesState,
     // P1: Crash Bisector
     pub(crate) bisect_session: Option<BisectSessionState>,
     // P2: Game-Update Shield & Offline Tools Hub
@@ -531,6 +534,7 @@ impl ModsApp {
             import_share_code_input: String::new(),
             source_links: SourceLinksState::default(),
             kept_copies: KeptCopiesState::default(),
+            old_copies: OldCopiesState::default(),
             bisect_session: None,
             game_update_status: GameUpdateStatus::NoExecutable,
             tools: ToolsModalState::default(),
@@ -1308,6 +1312,7 @@ impl ModsApp {
         self.source_links = SourceLinksState::default();
         self.kept_copies.rescan();
         self.tools.save_backups.check_again();
+        self.old_copies = OldCopiesState::default();
         self.selected_mod_id = None;
         self.discard_unsaved_configs();
         self.bulk_select_mode = false;
@@ -1564,6 +1569,7 @@ impl ModsApp {
             || self.active_file_preview.is_some()
             || self.shortcuts_overlay_open
             || self.tools.save_backups.dialog_open()
+            || self.old_copies.dialog_open()
             || self.fableext.open
             || self.source_links.dialog_open()
     }

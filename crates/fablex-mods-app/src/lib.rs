@@ -25,6 +25,8 @@ pub mod bisector;
 pub mod cosave_guard;
 #[cfg(windows)]
 mod data_explorer;
+
+mod dates;
 #[cfg(windows)]
 pub mod diff_view;
 #[cfg(windows)]
@@ -52,6 +54,8 @@ pub mod mod_formats;
 #[cfg(windows)]
 pub mod mod_insights;
 #[cfg(windows)]
+mod old_copies_ui;
+
 pub mod power_tools;
 #[cfg(windows)]
 mod save_backups_ui;

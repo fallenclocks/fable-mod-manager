@@ -18,6 +18,7 @@ pub(crate) enum AttentionAction {
     PlayWithoutMods,
     AcceptGameUpdate,
     ShowUnsavedSettings,
+    ReviewOldCopies,
 }
 
 /// One problem or temporary state, in plain words, with what can be done about it.
@@ -124,6 +125,9 @@ impl ModsApp {
             };
             push(check.detail.clone(), check.id == "proxy" && check.state == CheckState::Fail, actions);
         }
+        if let Some(text) = self.old_copies_summary() {
+            push(text, false, vec![("Review", AttentionAction::ReviewOldCopies)]);
+        }
         items
     }
 
@@ -145,6 +149,7 @@ impl ModsApp {
             AttentionAction::PlayWithoutMods => self.trigger_launch(LaunchMode::Vanilla),
             AttentionAction::AcceptGameUpdate => self.accept_game_update(),
             AttentionAction::ShowUnsavedSettings => self.show_unsaved_settings(),
+            AttentionAction::ReviewOldCopies => self.open_old_copies(),
         }
     }
 

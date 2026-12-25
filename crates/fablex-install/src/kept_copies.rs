@@ -79,7 +79,7 @@ fn read_record(folder: &Path) -> Option<InstallingRecord> {
 }
 
 /// Folders inside `_kept_mods/`, newest first. Links are skipped.
-fn kept_folders(mods_dir: &Path) -> Vec<PathBuf> {
+pub(crate) fn kept_folders(mods_dir: &Path) -> Vec<PathBuf> {
     let root = mods_dir.join(KEPT_MODS_DIR);
     if is_reparse(&root) {
         return Vec::new();
@@ -176,7 +176,7 @@ pub(crate) fn forget_mod(mods_dir: &Path, mod_id: &str) {
     }
 }
 
-fn forget_in(folder: &Path, mod_id: &str) -> Result<(), InstallError> {
+pub(crate) fn forget_in(folder: &Path, mod_id: &str) -> Result<(), InstallError> {
     let Some(mut record) = read_record(folder) else {
         return Ok(());
     };

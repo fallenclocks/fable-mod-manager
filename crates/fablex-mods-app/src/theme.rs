@@ -707,6 +707,22 @@ pub(crate) fn checkbox(
     .inner
 }
 
+/// A dialog in the middle of the window. All dialogs look and behave the same.
+pub(crate) fn dialog(title: &str, width: f32) -> egui::Window<'_> {
+    egui::Window::new(title)
+        .collapsible(false)
+        .resizable(false)
+        .default_width(width)
+        .order(egui::Order::Foreground)
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+}
+
+/// A button for something that takes away files.
+pub(crate) fn danger_button(ui: &mut Ui, label: &str) -> Response {
+    let text = egui::RichText::new(label).strong().color(ON_DANGER);
+    ui.add(egui::Button::new(text).fill(DANGER))
+}
+
 /// The content of a dialog. It scrolls when the window is too low to show all of it.
 /// Buttons belong in [`dialog_footer`], drawn right after this.
 pub(crate) fn dialog_body(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {

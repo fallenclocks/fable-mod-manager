@@ -234,6 +234,7 @@ impl ModsApp {
             recent_log_errors,
         });
         self.sync_kept_copies();
+        self.sync_old_copies();
         self.recover_saves(&ctx, game_running);
         let frame = FrameFacts {
             game_running,
@@ -316,6 +317,7 @@ impl ModsApp {
         self.render_file_preview_modal(&ctx, &p);
         self.render_shortcuts_overlay_modal(&ctx, &p);
         self.render_save_restore_modal(&ctx, &p);
+        self.render_old_copies_dialog(&ctx, &p);
         self.render_fableext_dialog(&ctx, &p);
         self.render_share_links_modal(&ctx, &p);
         self.render_open_link_modal(&ctx, &p);

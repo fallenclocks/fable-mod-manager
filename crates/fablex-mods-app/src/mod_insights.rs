@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use fablex_install::old_copies::{list_old_copies, OldCopy};
 use fablex_install::{
     clean_incoming, clear_load_order, list_loadouts, restore_full_snapshot, save_load_order,
     save_mods_state, set_mod_enabled, write_loadout_file, IncomingCleanup, Loadout,
@@ -31,6 +32,16 @@ pub struct StorageSummary {
     pub incoming_bytes: u64,
     /// Number of entries currently in `FableExtMods/_incoming/`.
     pub incoming_entries: usize,
+    /// Old mod versions, backups and modpacks.
+    pub old_copies: Vec<OldCopy>,
+}
+
+impl StorageSummary {
+    /// Combined size of [`StorageSummary::old_copies`].
+    #[must_use]
+    pub fn old_copies_bytes(&self) -> u64 {
+        self.old_copies.iter().map(|c| c.bytes).fold(0, u64::saturating_add)
+    }
 }
 
 /// Computes exact disk footprint per mod and inside `_incoming/`, skipping reparse points.
@@ -43,6 +54,7 @@ pub fn compute_storage_summary(mods_dir: &Path, mods: &[(String, PathBuf)]) -> S
         summary.total_mods_bytes = summary.total_mods_bytes.saturating_add(bytes);
     }
 
+    summary.old_copies = list_old_copies(mods_dir);
     let incoming = mods_dir.join(INCOMING_DIR);
     if incoming.is_dir() && !is_reparse(&incoming) {
         if let Ok(entries) = fs::read_dir(&incoming) {

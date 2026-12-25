@@ -13,6 +13,7 @@ mod kept_copies;
 pub mod load_order;
 pub mod loadouts;
 pub mod marker;
+pub mod old_copies;
 mod program_files;
 pub mod recycle;
 pub mod save_backups;
@@ -45,7 +46,7 @@ pub use error::{InstallError, UnrestoredMod};
 pub use kept_copies::{forget_copy, interrupted_copies, put_back_kept_copy, InterruptedCopy};
 pub use load_order::{
     clear_load_order, compute_dependency_graph, enable_with_dependencies, inspect_mod_dependencies,
-    load_layout, load_order_path, read_load_order_ids, save_layout, save_load_order,
+    load_layout, load_order_path, parse_utc, read_load_order_ids, save_layout, save_load_order,
     utc_rfc3339_now, CategorySeparator, DependencyGraph, DependencyResolution, LoadOrderPin,
     LoadOrderRule, ModLayout, LAYOUT_FILE, LAYOUT_SCHEMA_VERSION,
 };

@@ -391,11 +391,10 @@ impl RecoveredRestore {
                 more => text.push_str(&format!(" and {more} more.")),
             }
         }
-        if let Some(name) = self.safety_snapshot.as_deref().and_then(Path::file_name) {
-            text.push_str(&format!(
-                " The saves from before the restore are also in the backup {}.",
-                name.to_string_lossy()
-            ));
+        if self.safety_snapshot.is_some() {
+            text.push_str(
+                " The saves from before the restore are also in the newest save backup, \"Before a restore\".",
+            );
         }
         text
     }
@@ -830,7 +829,7 @@ mod tests {
         let said = recover_one(&s).unwrap();
         assert_eq!(said.result, RecoveryResult::PutBack);
         assert_eq!(said.changed_since, [s.saves.join("a.sav").display().to_string()]);
-        assert!(said.message().contains("a.sav") && said.message().contains("before-restore"));
+        assert!(said.message().contains("a.sav") && said.message().contains("Before a restore"));
         assert_eq!(fs::read(s.saves.join("a.sav")).unwrap(), b"played on for an hour");
         assert_eq!(fs::read(s.saves.join("c.sav")).unwrap(), b"current c, longer");
         assert_eq!(fs::read(s.vault.join("slot.fxcs")).unwrap(), b"mod-current");

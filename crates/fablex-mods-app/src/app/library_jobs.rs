@@ -15,7 +15,7 @@ use crate::scan::FolderRead;
 use crate::{benchmark, support_bundle};
 
 /// What to do on the window's thread with what a worker found.
-pub(super) type Finish = Box<dyn FnOnce(&mut ModsApp) + Send>;
+pub(crate) type Finish = Box<dyn FnOnce(&mut ModsApp) + Send>;
 type Work = Box<dyn FnOnce() -> Finish + Send>;
 
 /// Shorter work than this ends without showing the progress window.
@@ -129,7 +129,7 @@ impl ModsApp {
 
     /// Runs `work`, which changes mod folders, on a worker thread. What it returns runs on the
     /// window's thread afterwards. Ignored while an earlier one has not ended.
-    pub(super) fn write_library(
+    pub(crate) fn write_library(
         &mut self,
         label: String,
         work: impl FnOnce() -> Finish + Send + 'static,
@@ -151,14 +151,14 @@ impl ModsApp {
     }
 
     /// For the end of the work of a write: what the library looks like now.
-    pub(super) fn library_reader(&self) -> impl FnOnce() -> FolderRead + Send + 'static {
+    pub(crate) fn library_reader(&self) -> impl FnOnce() -> FolderRead + Send + 'static {
         let inputs = self.scan_inputs(HashMode::Cached);
         let hashes = self.scanner.hashes();
         move || scan::read_folder(&inputs, &hashes)
     }
 
     /// Shows a library that a write has just changed and read again.
-    pub(super) fn show_changed_library(&mut self, read: FolderRead) {
+    pub(crate) fn show_changed_library(&mut self, read: FolderRead) {
         self.library_edited();
         self.apply_folder(read);
         if self.auto_refresh_enabled {

@@ -598,6 +598,102 @@ mod gallery {
         }
     }
 
+    /// A library with FableExt and `ids` in it.
+    fn ready_game(base: &Path, ids: &[(&str, &str)]) -> PathBuf {
+        let game = base.join("Fable");
+        let mods = game.join("FableExtMods");
+        for dir in ["_bin", "_config", "_loadouts", "_runtime", "_cosave_vault"] {
+            std::fs::create_dir_all(mods.join(dir)).unwrap();
+        }
+        std::fs::write(mods.join("_bin/fablex_core.dll"), b"MZ core").unwrap();
+        std::fs::write(game.join("version.dll"), b"MZ FABLEX_PROXY_BOOT").unwrap();
+        std::fs::write(game.join("Fable.exe"), b"MZ").unwrap();
+        for (id, name) in ids {
+            std::fs::create_dir_all(mods.join(id)).unwrap();
+            let manifest =
+                format!(r#"{{"schema_version":1,"mod_id":"{id}","name":"{name}","version":"1.0.0"}}"#);
+            std::fs::write(mods.join(id).join("manifest.json"), manifest).unwrap();
+            std::fs::write(mods.join(id).join("config.defaults.toml"), "damage_multiplier = 1\n").unwrap();
+        }
+        game
+    }
+
+    fn open(game: &Path, look: Look) -> Gallery {
+        Gallery::new(ModsApp::new(Some(game.to_path_buf()), vec![], Box::new(NoShell)), look)
+    }
+
+    /// What protects the player's files: interrupted restores, unsaved settings, old copies.
+    fn capture_safety(look: Look) {
+        let _turn = GRAPHICS.lock().unwrap_or_else(PoisonError::into_inner);
+        let base = Scratch::new();
+        let game = ready_game(&base.0, &[("night_sky", "Night Sky"), ("sword_glow", "Sword Glow")]);
+        let mods = game.join("FableExtMods");
+        let write = |rel: &str, bytes: &[u8]| {
+            let path = mods.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, bytes).unwrap();
+        };
+        // A restore that died after the old save was moved away.
+        write("_fmm_restore-1/old/slot.fxcs", b"mine");
+        write("_fmm_restore-1/new/slot.fxcs", b"backup");
+        write("_save_backups/2026-12-20T18-30-00Z-before-restore.zip", b"copy");
+        write(
+            "_save_backups/.fmm-restore-1.jsonl",
+            concat!(
+                r#"{"step":"start","schema_version":1,"mod_data":true,"game_saves":null}"#, "\n",
+                r#"{"step":"swap","safety":"2026-12-20T18-30-00Z-before-restore.zip","files":[{"area":"mod_data","path":"slot.fxcs","replaces":true,"size_bytes":6,"modified_ms":null}],"new_dirs":[]}"#, "\n",
+            ).as_bytes(),
+        );
+        // Settings changed last time, and copies that were kept.
+        write(
+            "_runtime/fmm_unsaved_settings.json",
+            br#"{"schema_version":1,"mods":{"night_sky":[{"section":null,"key":"damage_multiplier","value":{"int":3}}]}}"#,
+        );
+        for (n, size) in [(1, 300_000), (2, 90_000)] {
+            let dir = format!("_kept_mods/2026-01-0{n}T00-00-00Z-1-0/big_forest");
+            write(&format!("{dir}/manifest.json"), format!(r#"{{"schema_version":1,"mod_id":"big_forest","name":"Big Forest","version":"{n}.0.0"}}"#).as_bytes());
+            write(&format!("{dir}/trees.dds"), &vec![0; size]);
+        }
+        for n in 1..=8 {
+            write(&format!("_save_backups/2026-12-1{n}T18-30-00Z-Chapter-{n}.zip"), &vec![0; n * 1000]);
+        }
+        write("_backups/fmm-config-backup-2026-12-01T10-00-00Z.zip", b"settings");
+        write("_backups/friends-2026-12-02T10-00-00Z.fmmpack.zip", &[0; 5000]);
+        let in_use = std::fs::File::open(
+            mods.join("_kept_mods/2026-01-02T00-00-00Z-1-0/big_forest/trees.dds"),
+        )
+        .unwrap();
+
+        let mut g = open(&game, look);
+        for _ in 0..500 {
+            if g.h.query_by_label_contains("were put back").is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            g.h.step();
+        }
+        g.shot("restore-interrupted");
+        g.click("OK");
+        g.shot("unsaved-settings");
+        g.click("Settings");
+        g.h.get_by_label("Review and clear…").scroll_to_me();
+        g.h.run();
+        g.shot("storage");
+        g.click("Review and clear…");
+        g.click("Choose older ones");
+        g.click("Big Forest 2.0.0");
+        g.shot("old-copies");
+        g.h.get_by_label_contains(" to Recycle Bin (").click();
+        g.h.run();
+        g.shot("old-copies-refused");
+        drop(in_use);
+        g.click("Keep them");
+        g.escape();
+        g.click("Fix a problem");
+        g.click("Change history");
+        g.shot("history-dates");
+    }
+
     /// One test per theme for each window size and zoom.
     macro_rules! gallery {
         ($($name:ident: $size:expr, $zoom:expr;)*) => {$(
@@ -620,6 +716,18 @@ mod gallery {
                 #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
                 fn capture_large_library_dark() {
                     capture_large_library(Look { size: $size, zoom: $zoom, mode: ThemeMode::Dark });
+                }
+
+                #[test]
+                #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
+                fn capture_safety_dark() {
+                    capture_safety(Look { size: $size, zoom: $zoom, mode: ThemeMode::Dark });
+                }
+
+                #[test]
+                #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
+                fn capture_safety_light() {
+                    capture_safety(Look { size: $size, zoom: $zoom, mode: ThemeMode::Light });
                 }
             }
         )*};
