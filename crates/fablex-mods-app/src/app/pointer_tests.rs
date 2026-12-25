@@ -946,6 +946,7 @@ fn what_is_new_shows_once_after_an_update_and_never_on_a_first_start() {
     assert!(!w.app().any_modal_open());
     // It can be read again.
     w.click(w.rect("Settings").center(), LEFT);
+    w.h.get_by_label(&format!("Fable Mod Manager v{}", crate::updater::Version::running().label()));
     w.h.get_by_label("What's new").scroll_to_me();
     w.h.run();
     w.click(w.rect("What's new").center(), LEFT);

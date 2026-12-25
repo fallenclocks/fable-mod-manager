@@ -24,12 +24,16 @@ fn main() {
         env!("CARGO_PKG_VERSION_MINOR"),
         env!("CARGO_PKG_VERSION_PATCH")
     );
+    // The numbers have no room for `-alpha.1`. This is how Windows marks a pre-release (VS_FF_PRERELEASE).
+    let flags = if env!("CARGO_PKG_VERSION_PRE").is_empty() { "0x0" } else { "0x2" };
     let source = format!(
         r#"
 1 ICON "manager.ico"
 1 VERSIONINFO
 FILEVERSION {numeric}
 PRODUCTVERSION {numeric}
+FILEFLAGSMASK 0x3f
+FILEFLAGS {flags}
 FILEOS 0x40004
 FILETYPE 1
 BEGIN

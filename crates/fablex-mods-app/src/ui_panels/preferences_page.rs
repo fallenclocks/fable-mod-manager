@@ -256,7 +256,7 @@ impl ModsApp {
                             ui.label(
                                 RichText::new(format!(
                                     "Fable Mod Manager v{}",
-                                    env!("CARGO_PKG_VERSION")
+                                    Version::running().label()
                                 ))
                                 .color(p.text_secondary),
                             );

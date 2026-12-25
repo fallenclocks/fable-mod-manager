@@ -12,6 +12,7 @@ use crate::config_editor::atomic_write_text;
 use crate::f10_bridge;
 use crate::log_viewer::{self, LogLevel};
 use crate::update_shield::GameUpdateStatus;
+use crate::updater::Version;
 
 /// Generates a diagnostic text report with personal user paths scrubbed.
 #[must_use]
@@ -24,7 +25,7 @@ pub fn generate_support_bundle(
 ) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "=== Fable Mod Manager Support Bundle ===");
-    let _ = writeln!(out, "Manager version: {}", env!("CARGO_PKG_VERSION"));
+    let _ = writeln!(out, "Manager version: {}", Version::running().label());
     let _ = writeln!(out, "FableExt CLI:    {}", fablex_cli::CLI_VERSION);
     let _ = writeln!(out, "ID table status: {id_table_status}");
     let _ = writeln!(
@@ -174,6 +175,13 @@ fn replace_case_insensitive(haystack: &str, needle: &str, replacement: &str) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_report_names_the_running_version_and_says_if_it_is_a_test_build() {
+        let text =
+            generate_support_bundle(None, None, "none", &GameUpdateStatus::NoExecutable, 0);
+        assert!(text.contains(&format!("Manager version: {}\n", Version::running().label())), "{text}");
+    }
 
     #[test]
     fn scrubs_user_paths_case_insensitively() {
