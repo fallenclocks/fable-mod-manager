@@ -44,6 +44,7 @@ impl ModsApp {
         self.selected_mod_config = None;
         self.config_dirty = false;
         self.unsaved_configs.clear();
+        self.unsaved_settings_changed();
     }
 
     pub(crate) fn has_unsaved_config(&self, mod_id: &str) -> bool {
@@ -1119,21 +1120,25 @@ impl ModsApp {
 
         if any_changed {
             self.config_dirty = true;
+            self.unsaved_settings_changed();
         }
         if do_discard {
             self.config_dirty = false;
+            self.settle_unsaved_settings(&entry.mod_id);
             self.reload_selected_mod_config();
         }
         if do_reset_all {
             if let Some(ref mut doc) = self.selected_mod_config {
                 doc.reset_all_to_defaults();
                 self.config_dirty = true;
+                self.unsaved_settings_changed();
             }
         }
         if do_save {
-            if let Some(ref doc) = self.selected_mod_config {
+            if let Some(ref mut doc) = self.selected_mod_config {
                 match config_editor::save_mod_config(doc) {
                     Ok(()) => {
+                        doc.mark_saved();
                         self.config_dirty = false;
                         if let Some(ref mods_dir) = self.mods_dir {
                             history::record_event(
@@ -1148,6 +1153,7 @@ impl ModsApp {
                         );
                         let saved_id = doc.mod_id.clone();
                         self.push_toast(false, msg, None);
+                        self.settle_unsaved_settings(&saved_id);
                         self.refresh_mod_settings(&saved_id);
                     }
                     Err(err) => {

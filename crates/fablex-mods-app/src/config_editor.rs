@@ -7,8 +7,11 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use serde::{Deserialize, Serialize};
+
 /// Typed scalar value editable via native UI controls.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ConfigValue {
     /// Boolean toggle (`true` / `false`).
     Bool(bool),
@@ -72,6 +75,8 @@ pub struct ConfigField {
     pub default_value: ConfigValue,
     /// Current effective value (override if present, else `default_value`).
     pub current_value: ConfigValue,
+    /// Effective value on disk when it was last read or saved.
+    pub saved_value: ConfigValue,
 }
 
 impl ConfigField {
@@ -112,6 +117,13 @@ impl ModConfigDocument {
         }
     }
 
+    /// Marks every current value as the one on disk.
+    pub fn mark_saved(&mut self) {
+        for field in &mut self.fields {
+            field.saved_value = field.current_value.clone();
+        }
+    }
+
     /// Returns `true` if any field currently differs from its default value.
     #[must_use]
     pub fn has_overrides(&self) -> bool {
@@ -142,6 +154,7 @@ pub fn load_mod_config(
             let key = (field.section.clone(), field.key.clone());
             if let Some(ov) = overrides.get(&key) {
                 if let Some(coerced) = ov.coerce_to_type(&field.default_value) {
+                    field.saved_value = coerced.clone();
                     field.current_value = coerced;
                 }
             }
@@ -192,6 +205,7 @@ pub fn parse_defaults_toml(content: &str) -> Vec<ConfigField> {
                 key,
                 description,
                 default_value: value.clone(),
+                saved_value: value.clone(),
                 current_value: value,
             });
         } else {

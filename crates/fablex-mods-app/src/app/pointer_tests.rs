@@ -4,6 +4,7 @@
 use egui::{pos2, vec2, CursorIcon, Event, Modifiers, PointerButton, Pos2, Rect};
 use egui_kittest::kittest::Queryable;
 use egui_kittest::Harness;
+use std::fs;
 use tempfile::TempDir;
 
 use super::scan_tests::{make_library, open_app};
@@ -20,6 +21,10 @@ struct Window {
 fn window(ids: &[&str], density: ViewDensity, size: [f32; 2]) -> Window {
     let game = TempDir::new().unwrap();
     make_library(game.path(), ids);
+    window_on(game, density, size)
+}
+
+fn window_on(game: TempDir, density: ViewDensity, size: [f32; 2]) -> Window {
     let mut app = open_app(game.path());
     app.set_auto_refresh(false);
     app.view_density = density;
@@ -329,6 +334,101 @@ fn unsaved_settings_wait_while_the_player_looks_at_another_mod() {
     w.click(w.rect("Discard changes").center(), LEFT);
     assert_eq!(value(&w), 1);
     assert!(w.h.query_by_label("Unsaved settings").is_none());
+}
+
+/// Changes the only setting of `id` and returns its new value.
+fn change_setting(w: &mut Window, id: &str) -> i64 {
+    w.click(w.card(id).center(), LEFT);
+    w.click(w.rect("Mod settings").center(), LEFT);
+    let speed = w.h.get_by_role(egui::Role::SpinButton).rect().center();
+    w.drag(speed, speed + vec2(40.0, 0.0));
+    setting(w)
+}
+
+fn setting(w: &Window) -> i64 {
+    let doc = w.app().selected_mod_config.as_ref().unwrap();
+    match doc.fields[0].current_value {
+        crate::config_editor::ConfigValue::Int(n) => n,
+        _ => panic!("not a number"),
+    }
+}
+
+/// Starts the app again on the same library, as if it had been closed or had crashed.
+fn reopen(w: Window) -> Window {
+    let Window { h, _game: game } = w;
+    drop(h);
+    window_on(game, ViewDensity::Compact, [1280.0, 800.0])
+}
+
+#[test]
+fn unsaved_settings_are_still_there_after_the_app_was_closed() {
+    let ids = ["alpha", "bravo", "carol"];
+    let mut w = window(&ids, ViewDensity::Compact, [1280.0, 800.0]);
+    let bravo = change_setting(&mut w, "bravo");
+    let carol = change_setting(&mut w, "carol");
+    let saved = w.app().mods_dir().unwrap().join("_config/carol.toml");
+    // Closing the window asks nothing and keeps the changes.
+    let viewport = w.h.input_mut().viewports.get_mut(&egui::ViewportId::ROOT).unwrap();
+    viewport.events.push(egui::ViewportEvent::Close);
+    w.h.run();
+
+    let mut w = reopen(w);
+    w.h.get_by_label_contains("changed settings for bravo and 1 other mod without saving");
+    assert!(!saved.exists(), "a draft is never saved by itself");
+    w.click(w.rect("Show them").center(), LEFT);
+    assert_eq!((w.selected(), setting(&w)), ("bravo", bravo));
+    w.click(w.rect("Discard changes").center(), LEFT);
+    assert_eq!(setting(&w), 1);
+    w.h.get_by_label_contains("changed settings for carol without saving");
+    w.click(w.rect("Show them").center(), LEFT);
+    assert_eq!((w.selected(), setting(&w)), ("carol", carol));
+    w.click(w.rect("Save settings").center(), LEFT);
+    assert!(fs::read_to_string(&saved).unwrap().contains(&carol.to_string()));
+    assert!(w.h.query_by_label_contains("without saving them").is_none());
+
+    w.h.state_mut().write_unsaved_settings();
+    let w = reopen(w);
+    assert!(w.h.query_by_label_contains("without saving them").is_none());
+    assert!(ids.iter().all(|id| !w.app().has_unsaved_config(id)));
+}
+
+#[test]
+fn unsaved_settings_survive_a_crash_and_a_mod_that_is_away() {
+    let mut w = window(&["alpha", "bravo"], ViewDensity::Compact, [1280.0, 800.0]);
+    let bravo = change_setting(&mut w, "bravo");
+    // Written by itself a moment later: nobody closes the window.
+    std::thread::sleep(Duration::from_millis(550));
+    w.h.run();
+    let mods_dir = w.app().mods_dir().unwrap().to_path_buf();
+    let away = mods_dir.join("_bravo");
+    fs::rename(mods_dir.join("bravo"), &away).unwrap();
+
+    let mut w = reopen(w);
+    assert!(w.h.query_by_label_contains("without saving them").is_none());
+    change_setting(&mut w, "alpha");
+    w.h.state_mut().write_unsaved_settings();
+    fs::rename(&away, mods_dir.join("bravo")).unwrap();
+    w.h.state_mut().refresh_all();
+    w.h.run();
+    assert!(w.app().has_unsaved_config("alpha"));
+    w.click(w.rect("Show them").center(), LEFT);
+    assert_eq!((w.selected(), setting(&w)), ("bravo", bravo));
+}
+
+#[test]
+fn opening_another_library_keeps_the_unsaved_settings_of_both() {
+    let mut w = window(&["alpha"], ViewDensity::Compact, [1280.0, 800.0]);
+    let first = w._game.path().to_path_buf();
+    change_setting(&mut w, "alpha");
+    let other = TempDir::new().unwrap();
+    make_library(other.path(), &["alpha"]);
+    w.h.state_mut().open_game_dir(other.path().to_path_buf(), true);
+    w.h.run();
+    assert!(!w.app().has_unsaved_config("alpha"));
+    w.h.state_mut().write_unsaved_settings();
+    w.h.state_mut().open_game_dir(first, true);
+    w.h.run();
+    assert!(w.app().has_unsaved_config("alpha"));
 }
 
 #[test]

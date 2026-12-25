@@ -17,6 +17,7 @@ pub(crate) enum AttentionAction {
     AddSupportFile,
     PlayWithoutMods,
     AcceptGameUpdate,
+    ShowUnsavedSettings,
 }
 
 /// One problem or temporary state, in plain words, with what can be done about it.
@@ -79,6 +80,21 @@ impl ModsApp {
                 );
             }
         }
+        match self.unsaved_from_last_time().as_slice() {
+            [] => {}
+            [first, rest @ ..] => {
+                let more = match rest.len() {
+                    0 => String::new(),
+                    1 => " and 1 other mod".to_owned(),
+                    n => format!(" and {n} other mods"),
+                };
+                push(
+                    format!("Last time you changed settings for {first}{more} without saving them. They are not used until you save."),
+                    false,
+                    vec![("Show them", AttentionAction::ShowUnsavedSettings)],
+                );
+            }
+        }
         for check in checks {
             if check.state == CheckState::Pass || check.id == "conflicts" {
                 continue;
@@ -128,6 +144,7 @@ impl ModsApp {
             }
             AttentionAction::PlayWithoutMods => self.trigger_launch(LaunchMode::Vanilla),
             AttentionAction::AcceptGameUpdate => self.accept_game_update(),
+            AttentionAction::ShowUnsavedSettings => self.show_unsaved_settings(),
         }
     }
 

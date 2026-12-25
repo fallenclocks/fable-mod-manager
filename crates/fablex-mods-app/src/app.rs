@@ -50,6 +50,7 @@ use crate::mod_insights::{
 use crate::hash_cache::HashMode;
 use crate::power_tools;
 use crate::scan::{self, GameFiles, Scanner};
+use crate::setting_drafts::SettingDrafts;
 use crate::source_links_ui::SourceLinksState;
 use crate::theme::{
     self, AccentColor, Icon, Palette, ThemeMode, ToastAction, ToastItem, UiScale, ViewDensity,
@@ -311,6 +312,8 @@ pub struct ModsApp {
     pub(crate) config_dirty: bool,
     /// Settings that were changed but not saved before another mod was chosen.
     pub(crate) unsaved_configs: BTreeMap<String, ModConfigDocument>,
+    /// The same changes on disk, for the next time the app opens.
+    pub(crate) setting_drafts: SettingDrafts,
     pub(crate) shortcuts_overlay_open: bool,
     pub(crate) active_diff_view: Option<FileDiffResult>,
     pub(crate) active_file_preview: Option<TextPreview>,
@@ -476,6 +479,7 @@ impl ModsApp {
             config_search_query: String::new(),
             config_dirty: false,
             unsaved_configs: BTreeMap::new(),
+            setting_drafts: SettingDrafts::default(),
             shortcuts_overlay_open: false,
             active_diff_view: None,
             active_file_preview: None,
@@ -1285,6 +1289,7 @@ impl ModsApp {
 
     /// Makes `dir` the open folder and forgets everything about the one before.
     fn switch_folder(&mut self, dir: &Path, is_sample: bool) {
+        self.leave_unsaved_settings();
         self.drop_folder_opening();
         self.drop_game_search();
         self.drop_setup_check();
@@ -1333,6 +1338,7 @@ impl ModsApp {
 
     /// Leaves the current game or sample library and returns to the welcome screen.
     fn close_game_dir(&mut self) {
+        self.leave_unsaved_settings();
         self.drop_folder_opening();
         self.drop_setup_check();
         self.game_dir = None;

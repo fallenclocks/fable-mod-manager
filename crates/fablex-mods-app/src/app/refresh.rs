@@ -350,9 +350,8 @@ impl ModsApp {
         }
 
         // The selection, and unsaved settings with it, only changes when the selected mod is gone.
+        self.sync_unsaved_settings();
         let ordered = self.ordered_mod_entries();
-        self.unsaved_configs
-            .retain(|id, _| ordered.iter().any(|m| &m.mod_id == id));
         let still_there = self
             .selected_mod_id
             .as_ref()

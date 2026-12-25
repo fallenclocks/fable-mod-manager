@@ -35,6 +35,7 @@ impl ModsApp {
         let p = theme::palette(self.theme_mode, self.accent_color);
 
         self.guard_closing(&ctx);
+        self.keep_unsaved_settings(&ctx);
 
         // Poll single-instance IPC handoff paths every frame.
         if self.poll_ipc() > 0 {

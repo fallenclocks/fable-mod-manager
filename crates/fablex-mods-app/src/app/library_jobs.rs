@@ -432,6 +432,9 @@ impl ModsApp {
     /// Keeps the window open until files are written, then closes it if that was asked for.
     pub(super) fn guard_closing(&mut self, ctx: &egui::Context) {
         let asked = ctx.input(|i| i.viewport().close_requested());
+        if asked {
+            self.write_unsaved_settings();
+        }
         if self.must_stay_open() {
             if asked {
                 self.jobs.close_when_done = true;

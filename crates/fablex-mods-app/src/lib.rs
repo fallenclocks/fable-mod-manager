@@ -57,6 +57,8 @@ pub mod power_tools;
 mod save_backups_ui;
 #[cfg(windows)]
 mod scan;
+
+mod setting_drafts;
 #[cfg(windows)]
 mod source_links_ui;
 #[cfg(windows)]

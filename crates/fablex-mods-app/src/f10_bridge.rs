@@ -106,6 +106,7 @@ pub fn set_runtime_flag(
         key: key.to_owned(),
         description: None,
         default_value: ConfigValue::Bool(!enabled),
+        saved_value: ConfigValue::Bool(!enabled),
         current_value: ConfigValue::Bool(enabled),
     };
     let merged = config_editor::merge_toml_preserving_comments(&existing, &[field], "fablex");
