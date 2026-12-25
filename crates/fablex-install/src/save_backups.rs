@@ -7,7 +7,7 @@
 //! - The save folder recorded in a snapshot is shown to the player and never used as a destination.
 //! - A restore unpacks everything next to the destination first, then takes a safety snapshot of
 //!   every file it will replace, and only then swaps files in by rename. Any failure puts the
-//!   previous files back.
+//!   previous files back, and so does the next start after a crash (see [`crate::save_recovery`]).
 //! - Files that exist now but are not in the snapshot are left alone. Deleting them could destroy
 //!   newer saves the player still wants.
 //!
@@ -26,6 +26,9 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::archive::{register_path_case_check, validate_entry_path};
 use crate::load_order::utc_rfc3339_now;
+use crate::save_recovery::{
+    has_interrupted_restore, move_file, places, recover_interrupted_restores, step, Place, Record,
+};
 use crate::state::{atomic_write, is_game_running};
 
 /// Relative directory under `FableExtMods/` storing save snapshots.
@@ -423,7 +426,7 @@ fn entry_name(area: SaveArea, rel: &str) -> String {
     format!("{}/{rel}", area.prefix())
 }
 
-fn describe(err: &io::Error) -> String {
+pub(crate) fn describe(err: &io::Error) -> String {
     const ERROR_SHARING_VIOLATION: i32 = 32;
     const ERROR_LOCK_VIOLATION: i32 = 33;
     match (err.raw_os_error(), err.kind()) {
@@ -436,7 +439,7 @@ fn describe(err: &io::Error) -> String {
     }
 }
 
-fn modified_ms(meta: &Metadata) -> Option<u64> {
+pub(crate) fn modified_ms(meta: &Metadata) -> Option<u64> {
     let since = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
     u64::try_from(since.as_millis()).ok()
 }
@@ -676,76 +679,99 @@ struct PlannedFile {
 
 /// One destination folder with its working folder beside it, so moving files in is a rename.
 struct AreaPlan {
-    area: SaveArea,
-    root: PathBuf,
-    work: PathBuf,
+    place: Place,
     files: Vec<PlannedFile>,
-}
-
-enum UndoStep {
-    RemoveFile(PathBuf),
-    RemoveDir(PathBuf),
-    PutBack { kept: PathBuf, target: PathBuf },
 }
 
 /// Restores a snapshot. See the module docs for the order of steps and what is guaranteed.
 pub fn restore_save_snapshot(request: &RestoreRequest) -> Result<RestoreOutcome, String> {
     refuse_while_running(request)?;
+    if has_interrupted_restore(&request.mods_dir) {
+        for recovered in recover_interrupted_restores(&request.mods_dir) {
+            recovered?;
+        }
+    }
     let mut archive = open_archive(&request.snapshot)
         .map_err(|e| format!("This snapshot can't be opened: {e}."))?;
-    let plans = plan_restore(request, &mut archive)?;
+    let id = unique_suffix();
+    let plans = plan_restore(request, &id, &mut archive)?;
+    let places: Vec<Place> = plans.iter().map(|p| p.place.clone()).collect();
+    let folder_of = |area| places.iter().find(|p| p.area == area).map(|p| p.root.as_path());
+    let mut record = Record::start(
+        &request.mods_dir,
+        &id,
+        folder_of(SaveArea::ModData).is_some(),
+        folder_of(SaveArea::GameSaves),
+    )
+    .map_err(|e| {
+        unchanged(format!(
+            "Could not keep a record of the restore: {}.",
+            describe(&e)
+        ))
+    })?;
 
-    let mut leave_work = false;
-    let result = (|| {
+    let prepared = (|| {
         for plan in &plans {
             unpack_area(&mut archive, plan)?;
         }
         let safety = take_safety_snapshot(request, &plans)?;
+        step();
         refuse_while_running(request)?;
-        let known: BTreeMap<(SaveArea, &str), &SnapshotFile> = safety
+        let files: Vec<(SaveArea, &str)> = plans
             .iter()
-            .flat_map(|(_, m)| &m.files)
-            .map(|f| ((f.area, f.path.as_str()), f))
+            .flat_map(|plan| plan.files.iter().map(|f| (plan.place.area, f.path.as_str())))
             .collect();
-        let mut undo = Vec::new();
-        if let Err(err) = swap_in(&plans, &known, &mut undo) {
-            let stuck = roll_back(undo);
-            if stuck.is_empty() {
-                return Err(format!("{err} Nothing was changed."));
-            }
-            leave_work = true;
-            let copies = safety
-                .as_ref()
-                .map_or_else(String::new, |(p, _)| format!(" and in '{}'", p.display()));
-            return Err(format!(
-                "{err} These files could not be put back: {}. Their previous contents are in {}{copies}.",
-                stuck.join(", "),
-                plans
-                    .iter()
-                    .map(|p| format!("'{}'", p.work.join("old").display()))
-                    .collect::<Vec<_>>()
-                    .join(" or "),
-            ));
-        }
-        let count = |area| {
-            plans
-                .iter()
-                .filter(|p| p.area == area)
-                .map(|p| p.files.len())
-                .sum()
-        };
-        Ok(RestoreOutcome {
-            mod_data_files: count(SaveArea::ModData),
-            game_save_files: count(SaveArea::GameSaves),
-            safety_snapshot: safety.map(|(path, _)| path),
-        })
+        let swap = record
+            .begin_swap(&places, &files, safety.as_ref().map(|(p, _)| p.as_path()))
+            .map_err(unchanged)?;
+        Ok((safety, swap))
     })();
-    if !leave_work {
-        for plan in &plans {
-            let _ = fs::remove_dir_all(&plan.work);
+    let (safety, swap) = match prepared {
+        Ok(it) => it,
+        Err(err) => {
+            record.clean_up(&places);
+            return Err(err);
         }
+    };
+
+    let known: BTreeMap<(SaveArea, &str), &SnapshotFile> = safety
+        .iter()
+        .flat_map(|(_, m)| &m.files)
+        .map(|f| ((f.area, f.path.as_str()), f))
+        .collect();
+    if let Err(err) = swap_in(&plans, &known) {
+        let report = record.undo(&places, &swap);
+        let left: Vec<String> = report.stuck.into_iter().chain(report.changed).collect();
+        if left.is_empty() {
+            return Err(unchanged(err));
+        }
+        let copies = safety
+            .as_ref()
+            .map_or_else(String::new, |(p, _)| format!(" and in '{}'", p.display()));
+        return Err(format!(
+            "{err} These files could not be put back: {}. Their previous contents are in {}{copies}. \
+             The app tries again the next time it opens.",
+            left.join(", "),
+            places
+                .iter()
+                .map(|p| format!("'{}'", p.work.join("old").display()))
+                .collect::<Vec<_>>()
+                .join(" or "),
+        ));
     }
-    result
+    record.clean_up(&places);
+    let count = |area| {
+        plans
+            .iter()
+            .filter(|p| p.place.area == area)
+            .map(|p| p.files.len())
+            .sum()
+    };
+    Ok(RestoreOutcome {
+        mod_data_files: count(SaveArea::ModData),
+        game_save_files: count(SaveArea::GameSaves),
+        safety_snapshot: safety.map(|(path, _)| path),
+    })
 }
 
 fn refuse_while_running(request: &RestoreRequest) -> Result<(), String> {
@@ -758,6 +784,7 @@ fn refuse_while_running(request: &RestoreRequest) -> Result<(), String> {
 /// Checks every archive entry and every destination before anything is written.
 fn plan_restore(
     request: &RestoreRequest,
+    id: &str,
     archive: &mut ZipArchive<File>,
 ) -> Result<Vec<AreaPlan>, String> {
     let manifest = read_manifest(archive)
@@ -814,35 +841,27 @@ fn plan_restore(
         return Err(refuse(format!("'{path}' is missing from it")));
     }
 
-    let mut plans = Vec::new();
-    if request.mod_data {
-        if let Some(files) = by_area.remove(&SaveArea::ModData) {
-            plans.push(AreaPlan {
-                area: SaveArea::ModData,
-                root: request.mods_dir.join(MOD_SAVE_DATA_REL_DIR),
-                work: request.mods_dir.join(work_dir_name()),
-                files,
-            });
-        }
-    }
-    if let (Some(folder), Some(files)) =
-        (&request.game_saves, by_area.remove(&SaveArea::GameSaves))
-    {
+    let mod_data = request.mod_data && by_area.contains_key(&SaveArea::ModData);
+    let game_saves = request
+        .game_saves
+        .as_deref()
+        .filter(|_| by_area.contains_key(&SaveArea::GameSaves));
+    if let Some(folder) = game_saves {
         check_save_folder(&request.mods_dir, folder)?;
-        let parent = folder.parent().unwrap_or(folder);
-        plans.push(AreaPlan {
-            area: SaveArea::GameSaves,
-            root: folder.clone(),
-            work: parent.join(work_dir_name()),
-            files,
-        });
     }
+    let plans: Vec<AreaPlan> = places(&request.mods_dir, id, mod_data, game_saves)
+        .into_iter()
+        .map(|place| AreaPlan {
+            files: by_area.remove(&place.area).unwrap_or_default(),
+            place,
+        })
+        .collect();
     if plans.is_empty() {
         return Err("Nothing to restore: choose at least one kind of save data.".to_owned());
     }
     for plan in &plans {
         for file in &plan.files {
-            check_target(&plan.root, &file.path).map_err(unchanged)?;
+            check_target(&plan.place.root, &file.path).map_err(unchanged)?;
         }
     }
     Ok(plans)
@@ -852,13 +871,9 @@ fn unchanged(err: String) -> String {
     format!("{err} Nothing was changed.")
 }
 
-fn work_dir_name() -> String {
-    format!("_fmm_restore-{}", unique_suffix())
-}
-
 /// Returns the metadata of the file to be replaced, or `None` if there is none yet. Refuses to go
 /// through links or to replace anything but an ordinary file.
-fn check_target(root: &Path, rel: &str) -> Result<Option<Metadata>, String> {
+pub(crate) fn check_target(root: &Path, rel: &str) -> Result<Option<Metadata>, String> {
     let refuse = |path: &Path, why: &str| {
         Err(format!(
             "Can't restore to '{}' because {why}.",
@@ -890,15 +905,17 @@ fn unpack_area(archive: &mut ZipArchive<File>, plan: &AreaPlan) -> Result<(), St
     let fail = |path: &str, e: &dyn std::fmt::Display| {
         format!("Could not unpack '{path}' from the snapshot: {e}. Nothing was changed.")
     };
-    fs::create_dir(&plan.work).map_err(|e| {
+    let place = &plan.place;
+    fs::create_dir(&place.work).map_err(|e| {
         format!(
             "Could not create a working folder at '{}': {}. Nothing was changed.",
-            plan.work.display(),
+            place.work.display(),
             describe(&e)
         )
     })?;
+    step();
     for file in &plan.files {
-        let staged = plan.work.join("new").join(&file.path);
+        let staged = place.work.join("new").join(&file.path);
         if let Some(parent) = staged.parent() {
             fs::create_dir_all(parent).map_err(|e| fail(&file.path, &e))?;
         }
@@ -917,6 +934,7 @@ fn unpack_area(archive: &mut ZipArchive<File>, plan: &AreaPlan) -> Result<(), St
             let _ = out.set_modified(UNIX_EPOCH + Duration::from_millis(ms));
         }
         out.sync_all().map_err(|e| fail(&file.path, &e))?;
+        step();
     }
     Ok(())
 }
@@ -929,11 +947,11 @@ fn take_safety_snapshot(
     let mut found = Found::default();
     for plan in plans {
         for file in &plan.files {
-            let current = check_target(&plan.root, &file.path).map_err(unchanged)?;
+            let current = check_target(&plan.place.root, &file.path).map_err(unchanged)?;
             if current.is_some() {
                 found.files.push(FoundFile {
-                    area: plan.area,
-                    source: plan.root.join(&file.path),
+                    area: plan.place.area,
+                    source: plan.place.root.join(&file.path),
                     path: file.path.clone(),
                 });
             }
@@ -944,8 +962,8 @@ fn take_safety_snapshot(
     }
     let game_saves = plans
         .iter()
-        .find(|p| p.area == SaveArea::GameSaves)
-        .map(|p| p.root.as_path());
+        .find(|p| p.place.area == SaveArea::GameSaves)
+        .map(|p| p.place.root.as_path());
     let (path, manifest) = write_snapshot(
         &request.mods_dir,
         "before-restore",
@@ -967,11 +985,10 @@ fn take_safety_snapshot(
 fn swap_in(
     plans: &[AreaPlan],
     known: &BTreeMap<(SaveArea, &str), &SnapshotFile>,
-    undo: &mut Vec<UndoStep>,
 ) -> Result<(), String> {
-    for plan in plans {
-        for file in &plan.files {
-            let target = plan.root.join(&file.path);
+    for AreaPlan { place, files } in plans {
+        for file in files {
+            let target = place.root.join(&file.path);
             let fail = |e: &io::Error| {
                 format!(
                     "The restore stopped because '{}' could not be replaced: {}.",
@@ -979,8 +996,8 @@ fn swap_in(
                     describe(e)
                 )
             };
-            let current = check_target(&plan.root, &file.path)?;
-            let saved = known.get(&(plan.area, file.path.as_str()));
+            let current = check_target(&place.root, &file.path)?;
+            let saved = known.get(&(place.area, file.path.as_str()));
             let same = match (&current, saved) {
                 (None, None) => true,
                 (Some(meta), Some(saved)) => {
@@ -995,67 +1012,28 @@ fn swap_in(
                 ));
             }
             if current.is_some() {
-                let kept = plan.work.join("old").join(&file.path);
-                if let Some(parent) = kept.parent() {
-                    fs::create_dir_all(parent).map_err(|e| fail(&e))?;
-                }
-                fs::rename(&target, &kept).map_err(|e| fail(&e))?;
-                undo.push(UndoStep::PutBack {
-                    kept,
-                    target: target.clone(),
-                });
-            } else {
-                create_missing_dirs(&target, undo).map_err(|e| fail(&e))?;
+                move_file(&target, &place.work.join("old").join(&file.path))
+                    .map_err(|e| fail(&e))?;
             }
-            fs::rename(plan.work.join("new").join(&file.path), &target).map_err(|e| fail(&e))?;
-            undo.push(UndoStep::RemoveFile(target));
+            move_file(&place.work.join("new").join(&file.path), &target).map_err(|e| fail(&e))?;
         }
     }
     Ok(())
-}
-
-fn create_missing_dirs(target: &Path, undo: &mut Vec<UndoStep>) -> io::Result<()> {
-    let missing: Vec<&Path> = target
-        .ancestors()
-        .skip(1)
-        .take_while(|dir| !dir.exists())
-        .collect();
-    for dir in missing.into_iter().rev() {
-        fs::create_dir(dir)?;
-        undo.push(UndoStep::RemoveDir(dir.to_path_buf()));
-    }
-    Ok(())
-}
-
-/// Undoes the finished steps newest first and returns the files that could not be put back.
-fn roll_back(undo: Vec<UndoStep>) -> Vec<String> {
-    let mut stuck = Vec::new();
-    for step in undo.into_iter().rev() {
-        let (result, path) = match step {
-            UndoStep::RemoveFile(path) => (fs::remove_file(&path), path),
-            UndoStep::RemoveDir(path) => (fs::remove_dir(&path), path),
-            UndoStep::PutBack { kept, target } => (fs::rename(&kept, &target), target),
-        };
-        if let Err(e) = result {
-            stuck.push(format!("{} ({})", path.display(), describe(&e)));
-        }
-    }
-    stuck
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use tempfile::TempDir;
 
-    struct Setup {
+    pub(crate) struct Setup {
         _tmp: TempDir,
-        mods: PathBuf,
-        vault: PathBuf,
-        saves: PathBuf,
+        pub(crate) mods: PathBuf,
+        pub(crate) vault: PathBuf,
+        pub(crate) saves: PathBuf,
     }
 
-    fn setup() -> Setup {
+    pub(crate) fn setup() -> Setup {
         let tmp = TempDir::new().unwrap();
         let mods = tmp.path().join("Fable").join("FableExtMods");
         let vault = mods.join(MOD_SAVE_DATA_REL_DIR);
@@ -1071,7 +1049,7 @@ mod tests {
     }
 
     impl Setup {
-        fn request(&self, snapshot: &Path) -> RestoreRequest {
+        pub(crate) fn request(&self, snapshot: &Path) -> RestoreRequest {
             RestoreRequest {
                 mods_dir: self.mods.clone(),
                 snapshot: snapshot.to_path_buf(),
@@ -1080,7 +1058,9 @@ mod tests {
             }
         }
 
-        fn assert_no_leftovers(&self) {
+        pub(crate) fn assert_no_leftovers(&self) {
+            let backups = self.mods.join(SAVE_BACKUPS_REL_DIR);
+            assert!(!has_interrupted_restore(&self.mods), "record left in {}", backups.display());
             for dir in [&self.mods, self.saves.parent().unwrap()] {
                 for entry in fs::read_dir(dir).unwrap().flatten() {
                     let name = entry.file_name().to_string_lossy().into_owned();

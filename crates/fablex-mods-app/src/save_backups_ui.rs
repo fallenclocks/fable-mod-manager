@@ -5,17 +5,22 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use egui::{Color32, Margin, RichText, ScrollArea, Ui};
+use egui::{Color32, Margin, RichText, ScrollArea, Stroke, Ui};
 use fablex_install::save_backups::{
     check_save_folder, create_save_snapshot, list_save_snapshots, load_save_folder,
     restore_save_snapshot, store_save_folder, RestoreOutcome, RestoreRequest, SaveSnapshotInfo,
     SnapshotKind, SnapshotProblem, SnapshotState,
 };
+use fablex_install::save_recovery::{
+    has_interrupted_restore, recover_interrupted_restores, RecoveredRestore,
+};
 
-use crate::app::ModsApp;
+use crate::app::{ActivePage, ModsApp};
 use crate::cosave_guard;
+use crate::history::{self, HistoryKind};
 use crate::mod_insights::format_bytes;
 use crate::theme::{self, Palette};
+use crate::ui_panels::ToolsTab;
 
 const SAVE_FOLDER_PICKER_TITLE: &str = "Choose the folder that holds your Fable saves";
 const PROBLEMS_SHOWN: usize = 5;
@@ -25,6 +30,7 @@ const PROBLEMS_SHOWN: usize = 5;
 enum SaveJobResult {
     Created(Result<SaveSnapshotInfo, String>),
     Restored(Result<RestoreOutcome, String>),
+    Recovered(Vec<Result<RecoveredRestore, String>>),
 }
 
 /// A snapshot or restore running on a worker thread.
@@ -57,6 +63,10 @@ pub(crate) struct SaveBackupsState {
     message: Option<(bool, String)>,
     dialog: Option<RestoreDialog>,
     job: Option<SaveJob>,
+    /// Library that was checked for interrupted restores since it was opened or the game closed.
+    checked: Option<(PathBuf, bool)>,
+    /// How interrupted restores ended (`true` for a problem), until the player closes the notice.
+    recovered: Vec<(bool, String)>,
 }
 
 impl SaveBackupsState {
@@ -71,6 +81,12 @@ impl SaveBackupsState {
     /// `true` while a restore is replacing files, when the game must not be started.
     pub(crate) fn is_restoring(&self) -> bool {
         self.job.as_ref().is_some_and(|job| job.restoring)
+    }
+
+    /// Looks for an interrupted restore again on the next frame.
+    pub(crate) fn check_again(&mut self) {
+        self.checked = None;
+        self.recovered.clear();
     }
 
     fn sync_library(&mut self, mods_dir: &Path) {
@@ -341,6 +357,83 @@ impl ModsApp {
         });
     }
 
+    /// Finishes or undoes a restore that a crash or shutdown cut short, as soon as its library is
+    /// open. While the game is running, that waits until it is closed.
+    pub(crate) fn recover_saves(&mut self, ctx: &egui::Context, game_running: bool) {
+        let Some(mods_dir) = self.mods_dir.clone() else {
+            return;
+        };
+        let state = &self.tools.save_backups;
+        if state.job.is_some()
+            || state.checked.as_ref() == Some(&(mods_dir.clone(), game_running))
+            || self.is_changing_library()
+        {
+            return;
+        }
+        let state = &mut self.tools.save_backups;
+        state.checked = Some((mods_dir.clone(), game_running));
+        state.recovered.retain(|(is_error, _)| !is_error);
+        if !has_interrupted_restore(&mods_dir) {
+            return;
+        }
+        let library = mods_dir.clone();
+        self.start_save_job(ctx, &library, true, move || {
+            SaveJobResult::Recovered(recover_interrupted_restores(&mods_dir))
+        });
+    }
+
+    fn show_recovered(&mut self, library: &Path, ended: Vec<Result<RecoveredRestore, String>>) {
+        self.tools.save_backups.recovered = ended
+            .into_iter()
+            .map(|restore| match restore {
+                Ok(done) => {
+                    let text = done.message();
+                    history::record_event(library, HistoryKind::Rollback, text.clone());
+                    (false, text)
+                }
+                Err(err) => (true, err),
+            })
+            .collect();
+    }
+
+    /// Says on every page how an interrupted restore ended, until the player has read it.
+    pub(crate) fn render_recovered_saves(&mut self, ui: &mut Ui, p: &Palette) {
+        let state = &self.tools.save_backups;
+        if state.recovered.is_empty() {
+            return;
+        }
+        let failed = state.recovered.iter().any(|(is_error, _)| *is_error);
+        let (mut close, mut open, mut retry) = (false, false, false);
+        egui::Panel::top("recovered_saves")
+            .frame(
+                egui::Frame::new()
+                    .fill(p.bg_card)
+                    .stroke(Stroke::new(1.0, p.border_subtle))
+                    .inner_margin(Margin::symmetric(14, 8)),
+            )
+            .show(ui, |ui| {
+                ui.label(RichText::new("Your saves").strong().color(p.text_primary));
+                for (is_error, text) in &state.recovered {
+                    let color = if *is_error { p.coral } else { p.text_primary };
+                    ui.label(RichText::new(text).color(color));
+                }
+                ui.horizontal_wrapped(|ui| {
+                    retry = failed && ui.button("Try again").clicked();
+                    close = ui.button("OK").clicked();
+                    open = ui.button("Show save backups").clicked();
+                });
+            });
+        if retry {
+            self.tools.save_backups.check_again();
+        } else if close || open {
+            self.tools.save_backups.recovered.clear();
+        }
+        if open {
+            self.tools.tab = ToolsTab::SaveGuard;
+            self.navigate_to_page(ActivePage::Tools);
+        }
+    }
+
     /// Picks up a finished snapshot or restore.
     pub(crate) fn poll_save_jobs(&mut self, ctx: &egui::Context) {
         let Some(job) = &self.tools.save_backups.job else {
@@ -388,6 +481,15 @@ impl ModsApp {
                     None => text.push_str(" No existing files were replaced."),
                 }
                 (false, text)
+            }
+            Some(SaveJobResult::Recovered(ended)) => {
+                self.library_edited();
+                if self.mods_dir.as_deref() == Some(library.as_path()) {
+                    self.tools.save_snapshots = list_save_snapshots(&library);
+                    self.tools.cosaves = cosave_guard::scan_cosave_vault(&library);
+                    self.show_recovered(&library, ended);
+                }
+                return;
             }
             Some(SaveJobResult::Created(Err(err)) | SaveJobResult::Restored(Err(err))) => {
                 (true, err)
@@ -561,6 +663,8 @@ mod tests {
 
     use super::*;
     use crate::app::scan_tests::{frame, make_library, open_app, Gate};
+    use crate::app::slow_job_tests::{draw_until, window};
+    use egui_kittest::kittest::Queryable;
 
     #[test]
     fn snapshot_made_during_a_scan_stays_listed() {
@@ -588,5 +692,73 @@ mod tests {
         gate.finish(&woken);
         frame(&mut app);
         assert_eq!(app.tools.save_snapshots.len(), 1, "the older scan saw none");
+    }
+
+    /// Leaves the disk as it is when a restore dies between moving the old save away and moving
+    /// the restored one in.
+    fn interrupt_a_restore(root: &Path) -> PathBuf {
+        let mods_dir = root.join("FableExtMods");
+        let vault = mods_dir.join("_cosave_vault");
+        let work = mods_dir.join("_fmm_restore-1");
+        for dir in [&vault, &work.join("old"), &work.join("new"), &mods_dir.join("_save_backups")] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        fs::write(work.join("old/slot.fxcs"), b"mine").unwrap();
+        fs::write(work.join("new/slot.fxcs"), b"backup").unwrap();
+        let record = concat!(
+            r#"{"step":"start","schema_version":1,"mod_data":true,"game_saves":null}"#,
+            "\n",
+            r#"{"step":"swap","safety":null,"files":[{"area":"mod_data","path":"slot.fxcs","replaces":true,"size_bytes":6,"modified_ms":null}],"new_dirs":[]}"#,
+            "\n",
+        );
+        fs::write(mods_dir.join("_save_backups/.fmm-restore-1.jsonl"), record).unwrap();
+        vault.join("slot.fxcs")
+    }
+
+    #[test]
+    fn an_interrupted_restore_is_undone_at_the_next_start_and_said_until_closed() {
+        let tmp = TempDir::new().unwrap();
+        make_library(tmp.path(), &["mod_a"]);
+        let save = interrupt_a_restore(tmp.path());
+        let mut h = window(open_app(tmp.path()));
+        let shown = |app: &ModsApp| !app.tools.save_backups.recovered.is_empty();
+        draw_until(&mut h, shown);
+        assert_eq!(fs::read(&save).unwrap(), b"mine");
+        h.get_by_label_contains("the saves you had before it were put back");
+
+        for page in [ActivePage::Home, ActivePage::Logs] {
+            h.state_mut().active_page = page;
+            h.step();
+            h.get_by_label_contains("were put back");
+        }
+        h.get_by_label("OK").click();
+        h.run_steps(3);
+        assert!(h.query_by_label_contains("were put back").is_none());
+        drop(h);
+
+        let mut h = window(open_app(tmp.path()));
+        h.run_steps(5);
+        assert!(!shown(h.state()), "said only once");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_interrupted_restore_waits_for_the_game_to_close() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let tmp = TempDir::new().unwrap();
+        make_library(tmp.path(), &["mod_a"]);
+        let save = interrupt_a_restore(tmp.path());
+        let exe = tmp.path().join("Fable.exe");
+        fs::write(&exe, b"MZ").unwrap();
+        let game = fs::File::options().read(true).share_mode(1).open(exe).unwrap();
+        let mut h = window(open_app(tmp.path()));
+        draw_until(&mut h, |app| !app.tools.save_backups.recovered.is_empty());
+        h.get_by_label_contains("Close Fable, and the app will put things right");
+        assert!(!save.exists());
+        drop(game);
+        draw_until(&mut h, |app| {
+            app.tools.save_backups.recovered.iter().any(|(is_error, _)| !is_error)
+        });
+        assert_eq!(fs::read(&save).unwrap(), b"mine");
     }
 }

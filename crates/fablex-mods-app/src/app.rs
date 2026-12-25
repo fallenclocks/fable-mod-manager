@@ -85,7 +85,7 @@ pub(crate) mod scan_tests;
 mod setup;
 mod setup_check;
 #[cfg(test)]
-mod slow_job_tests;
+pub(crate) mod slow_job_tests;
 #[cfg(test)]
 mod library_job_tests;
 mod shell;
@@ -1302,6 +1302,7 @@ impl ModsApp {
         self.last_loadout_undo = None;
         self.source_links = SourceLinksState::default();
         self.kept_copies.rescan();
+        self.tools.save_backups.check_again();
         self.selected_mod_id = None;
         self.discard_unsaved_configs();
         self.bulk_select_mode = false;

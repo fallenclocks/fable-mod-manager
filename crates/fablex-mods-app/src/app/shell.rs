@@ -233,6 +233,7 @@ impl ModsApp {
             recent_log_errors,
         });
         self.sync_kept_copies();
+        self.recover_saves(&ctx, game_running);
         let frame = FrameFacts {
             game_running,
             has_ready_mods,
@@ -245,6 +246,7 @@ impl ModsApp {
         self.render_header(ui, p, &frame);
         self.render_update_question(ui, p);
         self.render_opening_folder(ui, p);
+        self.render_recovered_saves(ui, &p);
         self.render_attention_line(ui, p, &frame);
 
         // The latest message has its own bar, so it never covers a control.

@@ -16,6 +16,7 @@ pub mod marker;
 mod program_files;
 pub mod recycle;
 pub mod save_backups;
+pub mod save_recovery;
 pub mod source_link;
 pub mod state;
 mod transaction;

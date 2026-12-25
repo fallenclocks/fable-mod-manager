@@ -100,7 +100,7 @@ fn hold_reads(app: &mut ModsApp) -> Gate {
     gate
 }
 
-pub(super) fn window(app: ModsApp) -> Harness<'static, ModsApp> {
+pub(crate) fn window(app: ModsApp) -> Harness<'static, ModsApp> {
     let mut harness = Harness::builder()
         .with_size(egui::Vec2::new(1024.0, 680.0))
         .with_context_setup(crate::install_windows_fonts)
@@ -109,7 +109,7 @@ pub(super) fn window(app: ModsApp) -> Harness<'static, ModsApp> {
     harness
 }
 
-pub(super) fn draw_until(harness: &mut Harness<'static, ModsApp>, done: impl Fn(&ModsApp) -> bool) {
+pub(crate) fn draw_until(harness: &mut Harness<'static, ModsApp>, done: impl Fn(&ModsApp) -> bool) {
     let start = Instant::now();
     while !done(harness.state()) {
         assert!(start.elapsed() < BROKEN);
