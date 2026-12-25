@@ -25,6 +25,8 @@ impl ModsApp {
         let mut auto_sort_clicked = false;
         let mut bulk_action: Option<bool> = None;
         let mut toggle_density_clicked = false;
+        // With little room, a bar of buttons would push the list out of the window.
+        let low = ui.available_height() < 300.0;
 
         if total_count > 0 {
             ui.horizontal_wrapped(|ui| {
@@ -40,7 +42,7 @@ impl ModsApp {
 
                 let search = ui.add(
                     egui::TextEdit::singleline(&mut self.search_query)
-                        .desired_width(150.0)
+                        .desired_width(if low && self.bulk_select_mode { 90.0 } else { 150.0 })
                         // Room for the button that clears it, so nothing beside it ever moves.
                         .margin(Margin { left: 8, right: 28, top: 4, bottom: 4 })
                         .hint_text("Search mods"),
@@ -75,6 +77,13 @@ impl ModsApp {
                 menu(ui, "View ▾", "View", false, p, |ui| {
                     self.render_view_menu(ui, p, &mods_snapshot, fav_count, &mut toggle_density_clicked);
                 });
+
+                if self.bulk_select_mode && low {
+                    let label = format!("Selected: {}", self.bulk_selected.len());
+                    menu(ui, &format!("{label} ▾"), &label, false, p, |ui| {
+                        bulk_action = self.bulk_buttons(ui, &mods_snapshot);
+                    });
+                }
 
                 let has_ooo = !self.out_of_order_mods.is_empty();
                 if !game_running && total_count > 1 && (has_ooo || self.explicit_load_order.is_some())
@@ -212,7 +221,7 @@ impl ModsApp {
                     });
             }
 
-            if self.bulk_select_mode {
+            if self.bulk_select_mode && !low {
                 ui.add_space(5.0);
                 egui::Frame::new()
                     .fill(p.bg_card)
@@ -227,31 +236,7 @@ impl ModsApp {
                                     .strong()
                                     .color(p.accent_highlight),
                             );
-                            if ui.button("Select all").clicked() {
-                                self.bulk_selected =
-                                    mods_snapshot.iter().map(|m| m.mod_id.clone()).collect();
-                            }
-                            if ui.button("Clear selection").clicked() {
-                                self.bulk_selected.clear();
-                            }
-                            if ui
-                                .add_enabled(
-                                    !self.bulk_selected.is_empty(),
-                                    egui::Button::new("Switch on selected"),
-                                )
-                                .clicked()
-                            {
-                                bulk_action = Some(true);
-                            }
-                            if ui
-                                .add_enabled(
-                                    !self.bulk_selected.is_empty(),
-                                    egui::Button::new("Switch off selected"),
-                                )
-                                .clicked()
-                            {
-                                bulk_action = Some(false);
-                            }
+                            bulk_action = self.bulk_buttons(ui, &mods_snapshot);
                         });
                     });
             }
@@ -910,6 +895,30 @@ impl ModsApp {
             }
             ui.close();
         }
+    }
+
+    /// What can be done with several chosen mods. Returns whether to switch them on or off.
+    fn bulk_buttons(&mut self, ui: &mut Ui, mods: &[ModListEntry]) -> Option<bool> {
+        let mut switch = None;
+        if ui.button("Select all").clicked() {
+            self.bulk_selected = mods.iter().map(|m| m.mod_id.clone()).collect();
+        }
+        if ui.button("Clear selection").clicked() {
+            self.bulk_selected.clear();
+        }
+        let any = !self.bulk_selected.is_empty();
+        for (label, on) in [("Switch on selected", true), ("Switch off selected", false)] {
+            if ui.add_enabled(any, egui::Button::new(label)).clicked() {
+                switch = Some(on);
+                ui.close();
+            }
+        }
+        if ui.button("Done").on_hover_text("Stop selecting several mods").clicked() {
+            self.bulk_select_mode = false;
+            self.bulk_selected.clear();
+            ui.close();
+        }
+        switch
     }
 
     #[allow(clippy::too_many_arguments)]

@@ -1330,3 +1330,31 @@ fn choosing_several_mods_is_one_stop_with_arrows_and_space() {
         assert_eq!(chosen, ["mod_00", "mod_01"], "{density:?}");
     }
 }
+
+#[test]
+fn the_list_stays_in_view_while_choosing_several_mods_in_the_smallest_window() {
+    let game = TempDir::new().unwrap();
+    many(&game, 20);
+    // The smallest window at 150% text.
+    let mut w = window_on(game, ViewDensity::Compact, [427.0, 267.0]);
+    w.h.state_mut().bulk_select_mode = true;
+    w.h.run();
+    for key in [egui::Key::Home, egui::Key::ArrowDown, egui::Key::ArrowDown] {
+        w.press(key);
+        w.h.run_steps(6);
+        let row = w.focused();
+        assert_eq!(row.rect.intersect(row.interact_rect), row.rect, "{key:?}: {:?}", row.rect);
+    }
+    w.press(egui::Key::Space);
+    w.click(w.rect("Selected: 1").center(), LEFT);
+    w.h.run_steps(6);
+    w.h.get_by_label("Switch off selected").click();
+    w.h.run_steps(6);
+    let off: Vec<_> = w.app().ordered_mod_entries().into_iter().filter(|m| m.player_off).collect();
+    assert_eq!(off.iter().map(|m| m.mod_id.as_str()).collect::<Vec<_>>(), ["mod_02"]);
+    w.click(w.rect("Selected: 1").center(), LEFT);
+    w.h.run_steps(6);
+    w.h.get_by_role_and_label(egui::accesskit::Role::Button, "Done").click();
+    w.h.run_steps(6);
+    assert!(!w.app().bulk_select_mode && w.app().bulk_selected.is_empty());
+}
