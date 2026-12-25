@@ -51,7 +51,8 @@ pub(crate) enum LibraryRead {
     LoadTimes { announce: bool },
     RememberFiles,
     CompareFiles,
-    Modpack { name: String, with_mods: bool, with_links: bool },
+    /// A private backup of the whole setup.
+    SetupBackup,
 }
 
 impl LibraryRead {
@@ -61,16 +62,16 @@ impl LibraryRead {
 
     /// Whether ending the app now would leave a broken file.
     const fn writes_a_file(&self) -> bool {
-        matches!(self, Self::RememberFiles | Self::Modpack { .. })
+        matches!(self, Self::RememberFiles | Self::SetupBackup)
     }
 
-    const fn label(&self) -> &'static str {
+    pub(super) const fn label(&self) -> &'static str {
         match self {
             Self::SupportReport => "Creating the report…",
             Self::LoadTimes { .. } => "Measuring load times…",
             Self::RememberFiles => "Reading your mod files…",
             Self::CompareFiles => "Checking your mod files…",
-            Self::Modpack { .. } => "Saving the modpack…",
+            Self::SetupBackup => "Backing up your whole setup…",
         }
     }
 }
@@ -248,19 +249,20 @@ impl ModsApp {
                     Box::new(move |app| app.show_file_comparison(result))
                 })
             }
-            LibraryRead::Modpack { name, with_mods, with_links } => Box::new(move || {
-                let saved = fablex_install::export_portable_modpack_zip(
-                    &mods_dir, &name, with_mods, with_links,
-                );
+            LibraryRead::SetupBackup => Box::new(move || {
+                let saved = fablex_install::export_setup_backup(&mods_dir);
                 Box::new(move |app| match saved {
-                    Ok(path) => {
-                        let size = std::fs::metadata(&path).map_or(0, |m| m.len());
-                        let (path, size) = (path.display(), format_bytes(size));
-                        app.push_toast(false, format!("Modpack saved to {path} ({size})."), None);
+                    Ok(saved) => {
+                        let size = std::fs::metadata(&saved.path).map_or(0, |m| m.len());
+                        let (path, size) = (saved.path.display(), format_bytes(size));
+                        let mut text = format!("Private backup saved to {path} ({size}).");
+                        if !saved.left_out.is_empty() {
+                            let folders = crate::wording::names(&saved.left_out);
+                            text = format!("Not in the backup, because they can't be read as mods: {folders}. {text}");
+                        }
+                        app.push_toast(!saved.left_out.is_empty(), text, None);
                     }
-                    Err(err) => {
-                        app.push_toast(true, format!("Modpack export failed: {err}"), None);
-                    }
+                    Err(err) => app.push_toast(true, format!("Backup failed: {err}"), None),
                 })
             }),
         })
@@ -303,12 +305,12 @@ impl ModsApp {
             };
             let ended = self.jobs.running.remove(idx);
             let same_folder = self.mods_dir.as_ref() == Some(&ended.mods_dir);
-            let is_pack = matches!(ended.read, LibraryRead::Modpack { .. });
-            if !is_pack && !same_folder {
+            let is_backup = ended.read == LibraryRead::SetupBackup;
+            if !is_backup && !same_folder {
                 continue;
             }
-            // A modpack is a file of its own and stays as it was when it was asked for.
-            if !is_pack && ended.generation != self.scanner.generation() {
+            // A backup is a file of its own and stays as it was when it was asked for.
+            if !is_backup && ended.generation != self.scanner.generation() {
                 self.jobs.queued.push(ended.read);
                 continue;
             }
@@ -417,7 +419,7 @@ impl ModsApp {
         {
             match job.wait_at_most(timeout) {
                 Err(job) => self.jobs.running.push(RunningRead { read, generation, mods_dir, job }),
-                Ok(Ok(finish)) if matches!(read, LibraryRead::Modpack { .. }) => finish(self),
+                Ok(Ok(finish)) if read == LibraryRead::SetupBackup => finish(self),
                 // It would be out of date, so it is asked for again.
                 Ok(_) => self.jobs.queued.push(read),
             }

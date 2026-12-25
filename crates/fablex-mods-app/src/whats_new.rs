@@ -39,8 +39,8 @@ const NOTES: &[Notes] = &[Notes {
             "Text size goes up to 150%, and everything fits in small windows.",
         ),
         (
-            "Open a friend's modpack",
-            "You see what is in it first, and it becomes a new loadout next to your own setup.",
+            "Move to a new PC",
+            "Settings can back up your whole setup, mods included, and restore it. The file is private.",
         ),
         (
             "Works with the keyboard",

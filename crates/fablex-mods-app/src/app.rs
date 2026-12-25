@@ -331,7 +331,6 @@ pub struct ModsApp {
     pub(crate) global_config_index: Vec<GlobalConfigHit>,
     pub(crate) loadout_compare_left: usize,
     pub(crate) loadout_compare_right: usize,
-    pub(crate) modpack_include_mods: bool,
     search_focus_pending: bool,
     last_visible_mod_ids: Vec<String>,
     /// How wide the details of a mod have to be.
@@ -513,7 +512,6 @@ impl ModsApp {
             global_config_index: Vec::new(),
             loadout_compare_left: 0,
             loadout_compare_right: 1,
-            modpack_include_mods: false,
             search_focus_pending: false,
             last_visible_mod_ids: Vec::new(),
             details_width: 0.0,

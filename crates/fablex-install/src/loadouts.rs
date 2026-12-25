@@ -14,7 +14,7 @@ use zip::{CompressionMethod, ZipWriter};
 
 use crate::error::InstallError;
 use crate::load_order::{clear_load_order, read_load_order_ids, save_load_order, utc_rfc3339_now};
-use crate::marker::{read_install_marker, INSTALL_MARKER_FILE};
+use crate::marker::read_install_marker;
 use crate::source_link::{check_links, lenient_links, DroppedLink, SourceUrl};
 use crate::state::{atomic_write, load_mods_state, save_mods_state, ModsState};
 
@@ -792,19 +792,47 @@ pub fn find_matching_loadout<'a>(
         .find(|lo| preview_loadout(mods_dir, lo, installed_ids).is_empty())
 }
 
-/// Exports a portable `.fmmpack.zip` bundle into `FableExtMods/_backups/` capturing the full
-/// active loadout manifest, `FMM1:` share code, `_config/`, `_loadouts/`, `fablex_load_order.json`,
-/// and (when `include_sandboxed_mods` is `true`) non-native mod folders for moving setups between PCs.
+/// Writes a `.fmmpack.zip` as earlier versions of the app did.
 ///
-/// Without `include_source_links` the pack holds no mod links anywhere, including in the copied
-/// loadout files and install records.
+/// The app no longer makes these, because they hold other people's mods and every saved loadout.
+/// It still opens them, and the tests need some to open. Use [`export_setup_backup`] instead.
+#[doc(hidden)]
 pub fn export_portable_modpack_zip(
     mods_dir: &Path,
     pack_name: &str,
     include_sandboxed_mods: bool,
     include_source_links: bool,
 ) -> Result<PathBuf, InstallError> {
-    const MAX_ENTRY_BYTES: u64 = 24 * 1024 * 1024;
+    write_setup_zip(mods_dir, pack_name, include_sandboxed_mods, include_source_links, false)
+        .map(|backup| backup.path)
+}
+
+/// A backup that [`export_setup_backup`] made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetupBackup {
+    /// The file.
+    pub path: PathBuf,
+    /// Folders in the library that are not in it, because they can't be read as a mod.
+    pub left_out: Vec<String>,
+}
+
+/// Puts the player's whole setup into one private file in `FableExtMods/_backups/`: every mod,
+/// also those with DLLs, which are on, their order, settings and links, and all saved loadouts.
+///
+/// [`crate::prepare_modpack`] opens it again. The file is for the player's own PCs. It holds other
+/// people's mods, so its name and a note inside say not to pass it on.
+pub fn export_setup_backup(mods_dir: &Path) -> Result<SetupBackup, InstallError> {
+    let today = utc_rfc3339_now().chars().take(10).collect::<String>();
+    write_setup_zip(mods_dir, &format!("My setup {today}"), true, true, true)
+}
+
+fn write_setup_zip(
+    mods_dir: &Path,
+    pack_name: &str,
+    include_mods: bool,
+    include_source_links: bool,
+    is_backup: bool,
+) -> Result<SetupBackup, InstallError> {
     let clean_name = validate_loadout_name(pack_name)?;
     let backups_dir = mods_dir.join("_backups");
     fs::create_dir_all(&backups_dir).map_err(|e| InstallError::io(&backups_dir, e))?;
@@ -833,15 +861,21 @@ pub fn export_portable_modpack_zip(
         if let Ok(text) = fs::read_to_string(&cfg_path) {
             configs.insert(mod_id.clone(), text);
         }
-        if include_sandboxed_mods && !cand.manifest.has_native_plugins() {
-            if let Some(dir) = cand.mod_dir {
-                let programs = crate::find_program_files(&dir, Some(&cand.manifest));
-                if programs.is_empty() && !crate::archive::has_files_under_plugins_dir(&dir) {
-                    mod_dirs_to_pack.push((mod_id, dir));
-                }
+        if !include_mods || (!is_backup && cand.manifest.has_native_plugins()) {
+            continue;
+        }
+        if let Some(dir) = cand.mod_dir {
+            let programs = || !crate::find_program_files(&dir, Some(&cand.manifest)).is_empty();
+            if is_backup || !(programs() || crate::archive::has_files_under_plugins_dir(&dir)) {
+                mod_dirs_to_pack.push((mod_id, dir));
             }
         }
     }
+    let left_out = if is_backup {
+        folders_except(mods_dir, &mod_dirs_to_pack)
+    } else {
+        Vec::new()
+    };
 
     let loadout = Loadout {
         schema_version: LOADOUT_SCHEMA_VERSION,
@@ -870,101 +904,74 @@ pub fn export_portable_modpack_zip(
     let slug = slug.trim_matches('-');
     let slug = if slug.is_empty() { "modpack" } else { slug };
     let stamp = utc_rfc3339_now().replace(':', "-");
-    let zip_path = backups_dir.join(format!("{slug}-{stamp}.fmmpack.zip"));
-
-    let file = File::create(&zip_path).map_err(|e| InstallError::io(&zip_path, e))?;
-    let mut writer = ZipWriter::new(file);
+    let file_name = if is_backup {
+        format!("private-setup-{stamp}{}", crate::modpack::SETUP_BACKUP_ENDING)
+    } else {
+        format!("{slug}-{stamp}{}", crate::modpack::MODPACK_ENDING)
+    };
+    let zip_path = backups_dir.join(&file_name);
     let manifest_json = serde_json::json!({
         "schema_version": crate::modpack::MODPACK_SCHEMA_VERSION,
         "pack_name": clean_name,
         "exported_at": utc_rfc3339_now(),
-        "includes_sandboxed_mods": include_sandboxed_mods,
+        "includes_sandboxed_mods": include_mods,
         "share_code": share_code,
         "loadout": loadout,
     });
-    let written = |e: std::io::Error| InstallError::io(&zip_path, e);
     let bytes = serde_json::to_vec_pretty(&manifest_json)?;
-    crate::modpack::add_file(&mut writer, crate::modpack::MODPACK_FILE, &bytes).map_err(written)?;
+    crate::modpack::check_description_size(&bytes)?;
 
-    let lo_file = mods_dir.join("fablex_load_order.json");
-    if lo_file.is_file() {
-        if let Ok(bytes) = fs::read(&lo_file) {
-            if (bytes.len() as u64) <= MAX_ENTRY_BYTES {
-                let _ = crate::modpack::add_file(&mut writer, "fablex_load_order.json", &bytes);
-            }
+    // Under a hidden name until it is complete, so half a backup never looks like a whole one.
+    let unfinished = backups_dir.join(format!(".{file_name}"));
+    let result = (|| {
+        let failed = |e: std::io::Error| InstallError::io(&unfinished, e);
+        let mut writer = ZipWriter::new(File::create(&unfinished).map_err(failed)?);
+        crate::modpack::add_file(&mut writer, crate::modpack::MODPACK_FILE, &bytes)
+            .map_err(failed)?;
+        if is_backup {
+            let note = crate::modpack::BACKUP_NOTE.as_bytes();
+            crate::modpack::add_file(&mut writer, crate::modpack::BACKUP_NOTE_FILE, note)
+                .map_err(failed)?;
         }
-    }
-
-    for folder in ["_config", LOADOUTS_REL_DIR] {
-        let dir = mods_dir.join(folder);
-        if dir.is_dir() {
-            append_dir_to_zip(
-                &mut writer,
-                &dir,
-                folder,
-                MAX_ENTRY_BYTES,
-                include_source_links,
-            );
+        let order_file = mods_dir.join("fablex_load_order.json");
+        if order_file.is_file() {
+            let bytes = fs::read(&order_file).map_err(|e| InstallError::io(&order_file, e))?;
+            crate::modpack::add_file(&mut writer, "fablex_load_order.json", &bytes)
+                .map_err(failed)?;
         }
-    }
-
-    if include_sandboxed_mods {
-        for (mod_id, dir) in mod_dirs_to_pack {
-            let folder = format!("mods/{mod_id}");
-            let added = crate::modpack::add_mod_folder(&mut writer, &dir, &folder, include_source_links);
-            if let Err(err) = added {
-                // A pack that lacks a file would not be the same mod.
-                drop(writer);
-                let _ = fs::remove_file(&zip_path);
-                return Err(err);
-            }
+        let mut folders = vec![
+            ("_config".to_owned(), mods_dir.join("_config")),
+            (LOADOUTS_REL_DIR.to_owned(), mods_dir.join(LOADOUTS_REL_DIR)),
+        ];
+        folders.retain(|(_, dir)| dir.is_dir());
+        folders.extend(mod_dirs_to_pack.into_iter().map(|(id, dir)| (format!("mods/{id}"), dir)));
+        for (folder, dir) in folders {
+            // Without one of its files it would not be the same mod, so any failure ends it all.
+            crate::modpack::add_folder(&mut writer, &dir, &folder, include_source_links)?;
         }
+        writer.finish().map_err(|e| failed(std::io::Error::other(e.to_string())))?;
+        fs::rename(&unfinished, &zip_path).map_err(|e| InstallError::io(&zip_path, e))
+    })();
+    if let Err(err) = result {
+        let _ = fs::remove_file(&unfinished);
+        return Err(err);
     }
-
-    writer
-        .finish()
-        .map_err(|e| InstallError::io(&zip_path, std::io::Error::other(e.to_string())))?;
-    Ok(zip_path)
+    Ok(SetupBackup { path: zip_path, left_out })
 }
 
-fn append_dir_to_zip(
-    writer: &mut ZipWriter<File>,
-    dir: &Path,
-    prefix: &str,
-    max_bytes: u64,
-    keep_links: bool,
-) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
-    paths.sort();
-    for path in paths {
-        let Ok(meta) = fs::symlink_metadata(&path) else {
-            continue;
-        };
-        if meta.file_type().is_symlink() {
-            continue;
-        }
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-            continue;
-        };
-        let entry_name = format!("{prefix}/{name}");
-        if meta.is_dir() {
-            append_dir_to_zip(writer, &path, &entry_name, max_bytes, keep_links);
-        } else if meta.is_file() && meta.len() <= max_bytes {
-            if let Ok(mut bytes) = fs::read(&path) {
-                let may_hold_links = prefix == LOADOUTS_REL_DIR || name == INSTALL_MARKER_FILE;
-                if may_hold_links && !keep_links {
-                    let Some(stripped) = without_links(&bytes) else {
-                        continue;
-                    };
-                    bytes = stripped;
-                }
-                let _ = crate::modpack::add_file(writer, &entry_name, &bytes);
-            }
-        }
-    }
+/// Folders for mods in the library that are not in `packed`.
+fn folders_except(mods_dir: &Path, packed: &[(String, PathBuf)]) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(mods_dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir() && !packed.iter().any(|(_, dir)| dir == path))
+        .filter_map(|path| Some(path.file_name()?.to_string_lossy().into_owned()))
+        .filter(|name| !name.starts_with(['_', '.']))
+        .collect();
+    names.sort();
+    names
 }
 
 /// A loadout file or install record without its links, or `None` if it is not a JSON object.

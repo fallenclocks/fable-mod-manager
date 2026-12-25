@@ -83,8 +83,6 @@ pub(crate) struct SourceLinksState {
     install_fields: Vec<String>,
     /// Links left out of the last imported code, with the loadout's name.
     import_note: Option<(String, Vec<DroppedLink>)>,
-    /// Whether an exported modpack carries links.
-    pub(crate) include_in_pack: bool,
 }
 
 impl Default for SourceLinksState {
@@ -95,7 +93,6 @@ impl Default for SourceLinksState {
             edit: None,
             install_fields: Vec::new(),
             import_note: None,
-            include_in_pack: true,
         }
     }
 }

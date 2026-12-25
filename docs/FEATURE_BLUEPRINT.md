@@ -96,7 +96,7 @@ However, a new player **cannot** yet download the portable archive, point it at 
     - Click to inspect colliding files, pick the winning mod, or hide an individual conflicting file without deleting or reinstalling the archive.
 11. **Full-State Loadouts & Shareable Export Codes (r2modman / Gale-style)**
     - Upgrade loadouts from on/off switches only to **switches + load order + per-loadout configs + pinned versions**.
-    - Export/import as a compact copy-paste share code or `.fmmpack` file so friends can replicate an exact playthrough setup.
+    - Export/import as a compact copy-paste share code so friends can replicate an exact playthrough setup. Older `.fmmpack.zip` files still open. A private `.fmmbackup.zip` moves a whole setup, mods included, to another PC of the same player.
     - Keep preview diff + one-click undo on every loadout switch.
 12. **One-Click Dependency Resolution**
     - When installing or enabling a mod with missing or disabled dependencies, offer a single **"Enable / Install required dependencies"** action instead of only showing FX error codes.

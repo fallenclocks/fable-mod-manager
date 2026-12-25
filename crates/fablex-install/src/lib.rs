@@ -54,6 +54,7 @@ pub use load_order::{
 pub use loadouts::{
     apply_full_loadout, apply_loadout, decode_loadout_code, decode_share_code, delete_loadout, diff_loadouts,
     encode_loadout_code, export_config_backup_zip, export_portable_modpack_zip,
+    export_setup_backup, SetupBackup,
     find_matching_loadout, import_loadout_code, list_loadouts, loadouts_dir, preview_loadout,
     restore_full_snapshot, restore_mods_state, save_loadout, write_loadout_file, DecodedShareCode,
     ImportedLoadout, Loadout,
@@ -67,7 +68,7 @@ pub use marker::{
 };
 pub use modpack::{
     commit_modpack, is_modpack, prepare_modpack, AddedModpack, ModpackPlan, PackMod, PackModState,
-    MODPACK_ENDING, MODPACK_FILE,
+    MODPACK_ENDING, MODPACK_FILE, SETUP_BACKUP_ENDING,
 };
 pub use recycle::move_to_recycle_bin;
 pub use source_link::{

@@ -254,11 +254,11 @@ fn how_long_each_action_blocks_the_window() {
             now,
         );
         b.time("back up settings", |_| drop(fablex_install::export_config_backup_zip(&mods).unwrap()), now);
-        let pack = LibraryRead::Modpack { name: "Bench".to_owned(), with_mods: true, with_links: false };
+        let backup = LibraryRead::SetupBackup;
         b.time(
-            "save modpack with mods",
-            |app| app.request_read(pack.clone()),
-            |app| !app.is_reading(&pack),
+            "back up the whole setup",
+            |app| app.request_read(backup.clone()),
+            |app| !app.is_reading(&backup),
         );
         b.time(
             "support report",

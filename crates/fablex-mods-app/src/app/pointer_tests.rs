@@ -1246,6 +1246,43 @@ fn a_modpack_is_shown_before_it_changes_anything_and_can_be_undone() {
 }
 
 #[test]
+fn the_whole_setup_is_backed_up_from_settings_and_restored() {
+    let mut w = window(&["alpha", "bravo"], ViewDensity::Compact, [1024.0, 680.0]);
+    fablex_install::save_loadout(&w._game.path().join("FableExtMods"), "Evening").unwrap();
+    w.h.state_mut().navigate_to_page(ActivePage::Loadouts);
+    w.h.run();
+    assert!(w.h.query_by_label("Export modpack").is_none());
+    w.h.state_mut().navigate_to_page(ActivePage::Preferences);
+    w.h.run();
+    let button = w.h.get_by_label("Back up my whole setup");
+    button.scroll_to_me();
+    w.h.run();
+    w.h.get_by_label("Back up my whole setup").click();
+    for _ in 0..200 {
+        w.h.step();
+        if !w.app().toasts.is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let said = &w.app().toasts[0];
+    assert!(!said.is_error && said.message.starts_with("Private backup saved to "), "{}", said.message);
+    let made = fs::read_dir(w._game.path().join("FableExtMods/_backups")).unwrap();
+    let file = made.map(|e| e.unwrap().path()).next().unwrap();
+
+    let mut new = window(&["alpha"], ViewDensity::Compact, [1024.0, 680.0]);
+    new.h.state_mut().queue_install_path(file);
+    new.h.run();
+    assert!(new.h.query_by_label("Restore this backup?").is_some());
+    assert!(new.h.query_by_label("Also brings back 1 saved loadout. Yours stay.").is_some());
+    assert!(new.h.query_by_label("Will be installed (1)").is_some());
+    new.click(new.rect("Install 1 mod and add loadout").center(), LEFT);
+    assert_eq!(new.app().loadouts.len(), 2);
+    let bravo = new.app().ordered_mod_entries().into_iter().find(|m| m.mod_id == "bravo").unwrap();
+    assert!(bravo.player_off, "nothing starts by itself");
+}
+
+#[test]
 fn a_link_in_a_modpack_opens_only_after_a_question() {
     let mut w = window(&["alpha"], ViewDensity::Compact, [1024.0, 680.0]);
     let pack = friends_pack(&w, &["carol"], false);

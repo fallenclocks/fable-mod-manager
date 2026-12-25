@@ -4,7 +4,7 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::{
-    apply_full_loadout, export_portable_modpack_zip, list_loadouts, read_load_order_ids,
+    apply_full_loadout, export_portable_modpack_zip, export_setup_backup, read_load_order_ids,
     restore_full_snapshot, save_load_order, set_source_url, write_install_marker, ModsState,
     InstallMarker, INCOMING_DIR,
 };
@@ -330,4 +330,115 @@ fn an_order_file_here_gets_the_mods_of_a_pack_without_one() {
     let added = add(open(&mine, &pack).unwrap());
     apply_full_loadout(&mine, &added.loadout, &ids(&mine)).unwrap();
     assert_eq!(read_load_order_ids(&mine).unwrap(), ["alpha", "own"]);
+}
+
+/// A library with everything a backup has to keep.
+fn whole_setup(tmp: &TempDir) -> PathBuf {
+    let mods_dir = friend(tmp);
+    let native = add_mod(&mods_dir, "native", "3.0.0", &[]);
+    fs::create_dir_all(native.join("plugins")).unwrap();
+    fs::write(native.join("plugins/native.dll"), b"MZ native").unwrap();
+    crate::save_loadout(&mods_dir, "Evening").unwrap();
+    turn_off(&mods_dir, &["bravo"]);
+    crate::save_loadout(&mods_dir, "Morning").unwrap();
+    mods_dir
+}
+
+#[test]
+fn a_whole_setup_survives_the_trip_to_an_empty_pc() {
+    let tmp = TempDir::new().unwrap();
+    let old = whole_setup(&tmp);
+    fs::create_dir_all(old.join("broken")).unwrap();
+    fs::write(old.join("broken/manifest.json"), "{").unwrap();
+    let backup = export_setup_backup(&old).unwrap();
+    assert_eq!(backup.left_out, ["broken"]);
+    let name = backup.path.file_name().unwrap().to_string_lossy().into_owned();
+    assert!(name.starts_with("private-setup-") && name.ends_with(SETUP_BACKUP_ENDING), "{name}");
+    assert!(is_modpack(&backup.path) && zip_has(&backup.path, BACKUP_NOTE_FILE));
+    assert_eq!(fs::read_dir(old.join("_backups")).unwrap().count(), 1, "nothing half made");
+
+    let new = library(&tmp, "new");
+    let before = snapshot(&new);
+    let plan = open(&new, &backup.path).unwrap();
+    assert!(plan.is_backup() && plan.saved_loadouts() == 2 && plan.damaged_loadouts == 0);
+    assert!(plan.mods.iter().all(|m| m.state == PackModState::New));
+    assert!(plan.mods.iter().any(|m| m.mod_id == "native" && !m.program_files.is_empty()));
+    assert_eq!(snapshot(&new), before, "looking changes nothing");
+    let added = add(plan);
+    assert_eq!(off(&new), ["alpha", "bravo", "charlie", "native"], "nothing starts by itself");
+
+    apply_full_loadout(&new, &added.loadout, &ids(&new)).unwrap();
+    assert_eq!(off(&new), off(&old));
+    assert_eq!(read_load_order_ids(&new).unwrap()[..3], ["charlie", "alpha", "bravo"]);
+    for file in [
+        "native/plugins/native.dll",
+        "native/manifest.json",
+        "charlie/assets/a.txt",
+        "_config/bravo.toml",
+    ] {
+        assert_eq!(fs::read(new.join(file)).unwrap(), fs::read(old.join(file)).unwrap(), "{file}");
+    }
+    let link = |dir: &Path| read_install_marker(&dir.join("charlie")).unwrap().source_url;
+    assert_eq!(link(&new), link(&old));
+    let theirs = list_loadouts(&new);
+    for saved in list_loadouts(&old) {
+        assert!(theirs.contains(&saved), "{} is back as it was", saved.name);
+    }
+
+    // Once more, over the restored setup: no copies of the loadouts.
+    add(open(&new, &backup.path).unwrap());
+    assert_eq!(list_loadouts(&new).len(), 4, "the two saved ones and one for each restore");
+}
+
+#[test]
+fn restoring_a_backup_never_replaces_a_newer_mod_unasked_and_keeps_other_loadouts() {
+    let tmp = TempDir::new().unwrap();
+    let backup = export_setup_backup(&whole_setup(&tmp)).unwrap().path;
+    let mine = library(&tmp, "mine");
+    add_mod(&mine, "bravo", "9.0.0", &[]);
+    crate::save_loadout(&mine, "Evening").unwrap();
+    let evening = list_loadouts(&mine).remove(0);
+    let before = snapshot(&mine);
+
+    let broken = CommitOptions { fail_before_rename_for_test: true, ..Default::default() };
+    commit_modpack(open(&mine, &backup).unwrap(), false, broken).unwrap_err();
+    assert_eq!(snapshot(&mine), before, "all or nothing");
+
+    add(open(&mine, &backup).unwrap());
+    assert_eq!(fs::read_to_string(mine.join("bravo/assets/a.txt")).unwrap(), "bravo 9.0.0");
+    let all = list_loadouts(&mine);
+    assert!(all.contains(&evening));
+    let names: Vec<&str> = all.iter().map(|l| l.name.as_str()).collect();
+    assert!(names.contains(&"Evening (2)") && names.contains(&"Morning"), "{names:?}");
+}
+
+#[test]
+fn a_damaged_backup_says_so_and_a_pack_brings_no_other_loadouts() {
+    let tmp = TempDir::new().unwrap();
+    let theirs = whole_setup(&tmp);
+    let backup = export_setup_backup(&theirs).unwrap().path;
+    let bytes = fs::read(&backup).unwrap();
+    let half = tmp.path().join("half.fmmbackup.zip");
+    fs::write(&half, &bytes[..bytes.len() / 2]).unwrap();
+    let mine = library(&tmp, "mine");
+    let said = open(&mine, &half).unwrap_err().to_string();
+    assert!(said.contains("This backup can't be opened") && !said.contains("Ask"), "{said}");
+
+    let pack = export_portable_modpack_zip(&theirs, "Friends", true, true).unwrap();
+    let plan = open(&mine, &pack).unwrap();
+    assert!(!plan.is_backup() && plan.saved_loadouts() == 0);
+    assert!(plan.mods.iter().any(|m| m.mod_id == "native" && m.state == PackModState::Missing));
+}
+
+#[test]
+fn a_share_code_holds_only_the_chosen_loadout() {
+    let tmp = TempDir::new().unwrap();
+    let mods_dir = whole_setup(&tmp);
+    let chosen = list_loadouts(&mods_dir).into_iter().find(|l| l.name == "Morning").unwrap();
+    let code = crate::encode_loadout_code(&chosen).unwrap();
+    assert_eq!(crate::decode_loadout_code(&code).unwrap(), chosen);
+    let text = serde_json::to_string(&crate::decode_loadout_code(&code).unwrap()).unwrap();
+    for private in ["Evening", "FableExtMods", tmp.path().file_name().unwrap().to_str().unwrap()] {
+        assert!(!text.contains(private), "{private}");
+    }
 }

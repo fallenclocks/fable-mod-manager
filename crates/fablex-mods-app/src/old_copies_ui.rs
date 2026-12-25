@@ -60,6 +60,7 @@ const fn heading(kind: OldCopyKind) -> (&'static str, &'static str) {
         ),
         OldCopyKind::Saves => ("Save backups", "Including the ones made before each restore."),
         OldCopyKind::Settings => ("Settings backups", "Mod settings, loadouts and load order."),
+        OldCopyKind::Setup => ("Backups of your whole setup", "Private copies of your mods, settings and loadouts."),
         OldCopyKind::Modpack => ("Modpacks you exported", "Copies elsewhere are not affected."),
     }
 }
@@ -73,6 +74,7 @@ fn title(copy: &OldCopy) -> String {
         }
         OldCopyKind::Saves => return crate::save_backups_ui::backup_title(&copy.name),
         OldCopyKind::Settings => return "Settings backup".to_owned(),
+        OldCopyKind::Setup => return "Whole setup".to_owned(),
         OldCopyKind::Modpack => copy.name.as_str(),
     };
     let stem = name
@@ -376,6 +378,7 @@ mod tests {
             (OldCopyKind::Saves, "mine.zip", "mine"),
             (OldCopyKind::Settings, "fmm-config-backup-2026-12-25T04-25-17Z.zip", "Settings backup"),
             (OldCopyKind::Modpack, "friends-2026-12-25T04-25-17Z.fmmpack.zip", "friends"),
+            (OldCopyKind::Setup, "private-setup-2026-12-25T04-25-17Z.fmmbackup.zip", "Whole setup"),
             (OldCopyKind::Modpack, "é.zip", "é"),
         ] {
             assert_eq!(title(&copy(kind, name)), shown);

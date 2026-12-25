@@ -1,4 +1,5 @@
-//! Opening a modpack that **Export modpack** made, on another PC.
+//! Opening a modpack that an earlier version made with **Export modpack**, and restoring a backup
+//! made with **Back up my whole setup**.
 //!
 //! A pack comes from somebody else, so nothing in it is trusted: the file goes through every check
 //! that mod archives go through, names and versions lose characters that could disguise them, links
@@ -19,8 +20,8 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::archive;
 use crate::loadouts::{
-    clean_text, free_loadout_name, loadout_filename, loadouts_dir, parse_loadout, without_links,
-    write_loadout_to, DecodedShareCode,
+    clean_text, free_loadout_name, list_loadouts, loadout_filename, loadouts_dir, parse_loadout,
+    without_links, write_loadout_to, DecodedShareCode, LOADOUTS_REL_DIR,
 };
 use crate::{
     commit_install, is_game_running, load_mods_state, load_order_path, mods_state_path,
@@ -33,8 +34,22 @@ use crate::{
 /// File in a pack that describes it.
 pub const MODPACK_FILE: &str = "fmm-modpack.json";
 
-/// Ending of the files that **Export modpack** makes.
+/// Ending of the files that **Export modpack** made.
 pub const MODPACK_ENDING: &str = ".fmmpack.zip";
+
+/// Ending of the files that **Back up my whole setup** makes.
+pub const SETUP_BACKUP_ENDING: &str = ".fmmbackup.zip";
+
+/// Entry that only backups have. It also tells people who look inside what the file is.
+pub(crate) const BACKUP_NOTE_FILE: &str = "PRIVATE BACKUP - DO NOT SHARE.txt";
+
+pub(crate) const BACKUP_NOTE: &str = "This is a private backup of somebody's Fable Mod Manager setup.\r\n\
+\r\n\
+It holds mods that belong to their authors, and all saved loadouts and settings. Keep it for your \
+own PCs and don't pass it on. To share a setup, use a share code: friends then get the mods from \
+their authors.\r\n\
+\r\n\
+To restore it: open Fable Mod Manager, go to Settings, and choose \"Restore whole setup\".\r\n";
 
 /// Version of the pack format this app writes, and the newest it can read.
 pub const MODPACK_SCHEMA_VERSION: u64 = 1;
@@ -44,6 +59,9 @@ const MAX_DESCRIPTION_BYTES: u64 = 8 * 1024 * 1024;
 
 /// Most mods a pack may name, so a hostile one cannot freeze the preview.
 const MAX_PACK_MODS: usize = 2_000;
+
+/// Most saved loadouts taken over from a backup.
+const MAX_SAVED_LOADOUTS: usize = 1_000;
 
 /// Largest settings text taken over for one mod.
 const MAX_SETTINGS_BYTES: usize = 256 * 1024;
@@ -104,6 +122,11 @@ pub struct ModpackPlan {
     pub problems: Vec<Diagnostic>,
     /// The same when the pack's versions replace the installed ones.
     pub problems_when_replacing: Vec<Diagnostic>,
+    /// The player's other loadouts. Only in backups.
+    saved_loadouts: Vec<Loadout>,
+    /// How many of those could not be read.
+    pub damaged_loadouts: usize,
+    is_backup: bool,
     loadout: Loadout,
     /// Holds the mods of [`PackModState::New`] and those that can be replaced.
     install: InstallPlan,
@@ -114,6 +137,18 @@ impl ModpackPlan {
     #[must_use]
     pub fn source_path(&self) -> &Path {
         self.install.source_path()
+    }
+
+    /// Whether this is a backup of a whole setup rather than a pack from somebody else.
+    #[must_use]
+    pub const fn is_backup(&self) -> bool {
+        self.is_backup
+    }
+
+    /// How many saved loadouts come back with the setup.
+    #[must_use]
+    pub fn saved_loadouts(&self) -> usize {
+        self.saved_loadouts.len()
     }
 
     /// The setup in the pack: which mods are off, their order and settings.
@@ -142,18 +177,35 @@ pub struct AddedModpack {
     pub installed: Vec<InstalledModRecord>,
 }
 
-/// Whether `path` is a modpack rather than a mod. Damaged files count if they are named like one.
+fn zip_has(path: &Path, entry: &str) -> bool {
+    File::open(path)
+        .ok()
+        .and_then(|file| ZipArchive::new(file).ok())
+        .is_some_and(|zip| zip.index_for_name(entry).is_some())
+}
+
+/// Limits for opening a backup. A whole setup can be larger than any single mod, but not much
+/// larger than its file, because large files are in it as they are.
+fn backup_limits(path: &Path, limits: &ArchiveLimits) -> ArchiveLimits {
+    let size = fs::metadata(path).map_or(0, |m| m.len());
+    ArchiveLimits {
+        max_entries: limits.max_entries.max(500_000),
+        max_unpacked_bytes: limits.max_unpacked_bytes.max(size.saturating_mul(20)),
+        ..*limits
+    }
+}
+
+/// Whether `path` is a modpack or a backup of a whole setup rather than a mod. Damaged files count
+/// if they are named like one.
 #[must_use]
 pub fn is_modpack(path: &Path) -> bool {
     if path.is_dir() {
         return path.join(MODPACK_FILE).is_file();
     }
     path.file_name()
-        .is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().ends_with(MODPACK_ENDING))
-        || File::open(path)
-            .ok()
-            .and_then(|file| ZipArchive::new(file).ok())
-            .is_some_and(|zip| zip.index_for_name(MODPACK_FILE).is_some())
+        .map(|n| n.to_string_lossy().to_ascii_lowercase())
+        .is_some_and(|n| n.ends_with(MODPACK_ENDING) || n.ends_with(SETUP_BACKUP_ENDING))
+        || zip_has(path, MODPACK_FILE)
 }
 
 fn damaged(what: &str) -> InstallError {
@@ -162,9 +214,36 @@ fn damaged(what: &str) -> InstallError {
     ))
 }
 
-/// Unpacks a modpack into a temporary folder, checks everything in it and compares it with the
-/// library. Changes neither mods nor settings.
+/// Refuses to write a description that could not be read again.
+pub(crate) fn check_description_size(bytes: &[u8]) -> Result<(), InstallError> {
+    if bytes.len() as u64 > MAX_DESCRIPTION_BYTES {
+        return Err(InstallError::InvalidModpack(
+            "Your mod settings are too large to back up together.".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+/// Unpacks a modpack or a backup into a temporary folder, checks everything in it and compares it
+/// with the library. Changes neither mods nor settings.
 pub fn prepare_modpack(
+    mods_dir: &Path,
+    source: &Path,
+    limits: &ArchiveLimits,
+) -> Result<ModpackPlan, InstallError> {
+    let name = source.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+    read_pack(mods_dir, source, limits).map_err(|err| match err {
+        InstallError::InvalidModpack(text) if name.ends_with(SETUP_BACKUP_ENDING) => {
+            let text = text
+                .replace("This modpack", "This backup")
+                .replace("Ask for the file again.", "Use another copy of it, if you have one.");
+            InstallError::InvalidModpack(text)
+        }
+        other => other,
+    })
+}
+
+fn read_pack(
     mods_dir: &Path,
     source: &Path,
     limits: &ArchiveLimits,
@@ -172,6 +251,8 @@ pub fn prepare_modpack(
     if is_game_running(mods_dir) {
         return Err(InstallError::GameRunning);
     }
+    let is_backup = zip_has(source, BACKUP_NOTE_FILE);
+    let limits = &if is_backup { backup_limits(source, limits) } else { *limits };
     let staging = StagingDirGuard::create(mods_dir)?;
     let staged = archive::stage_input(source, &staging.path().join("extract"), limits)
         .map_err(|err| match err {
@@ -185,6 +266,13 @@ pub fn prepare_modpack(
         })?;
     let (decoded, dropped_settings) = read_description(&staged.extract_dir)?;
     let DecodedShareCode { mut loadout, dropped_links } = decoded;
+
+    let (saved_loadouts, damaged_loadouts) = if is_backup {
+        read_saved_loadouts(&staged.extract_dir.join(LOADOUTS_REL_DIR))
+    } else {
+        // Older packs hold every loadout of their author, who was never asked about that.
+        (Vec::new(), 0)
+    };
 
     let ready_root = staging.path().join("ready");
     fs::create_dir_all(&ready_root).map_err(|e| InstallError::io(&ready_root, e))?;
@@ -284,6 +372,9 @@ pub fn prepare_modpack(
         dropped_settings,
         problems: worth_telling(problems),
         problems_when_replacing: worth_telling(problems_when_replacing),
+        saved_loadouts,
+        damaged_loadouts,
+        is_backup,
         loadout,
         install: InstallPlan::of_mods(mods_dir, source, staging, planned),
     })
@@ -325,6 +416,25 @@ fn read_description(dir: &Path) -> Result<(DecodedShareCode, usize), InstallErro
     });
     let dropped = before - decoded.loadout.configs.len();
     Ok((decoded, dropped))
+}
+
+/// Reads the loadouts in `dir`. Also returns how many can't be used.
+fn read_saved_loadouts(dir: &Path) -> (Vec<Loadout>, usize) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return (Vec::new(), 0);
+    };
+    let mut files: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+    files.sort();
+    let usable = |path: &PathBuf| {
+        let meta = fs::metadata(path).ok()?;
+        if !meta.is_file() || meta.len() > MAX_DESCRIPTION_BYTES {
+            return None;
+        }
+        Some(parse_loadout(&fs::read(path).ok()?).ok()?.loadout)
+    };
+    let found: Vec<Loadout> = files.iter().take(MAX_SAVED_LOADOUTS).filter_map(usable).collect();
+    let damaged = files.len() - found.len();
+    (found, damaged)
 }
 
 /// Folders of the mods in an unpacked pack.
@@ -388,7 +498,7 @@ pub fn commit_modpack(
     replace: bool,
     options: CommitOptions,
 ) -> Result<AddedModpack, InstallError> {
-    let ModpackPlan { mut loadout, mut install, .. } = plan;
+    let ModpackPlan { mut loadout, mut install, mut saved_loadouts, .. } = plan;
     let mods_dir = install.mods_dir().to_path_buf();
     if is_game_running(&mods_dir) {
         return Err(InstallError::GameRunning);
@@ -409,12 +519,20 @@ pub fn commit_modpack(
     fs::create_dir_all(&dir).map_err(|e| InstallError::io(&dir, e))?;
     let free = free_loadout_name(&mods_dir, &loadout.name);
     let original = std::mem::replace(&mut loadout.name, free);
-    let loadout_file = dir.join(loadout_filename(&loadout.name));
+    let mut written = vec![dir.join(loadout_filename(&loadout.name))];
+    let existing = list_loadouts(&mods_dir);
+    saved_loadouts.retain(|saved| !existing.contains(saved));
 
     let state_file = mods_state_path(&mods_dir);
     let switches_before = fs::read(&state_file).ok();
     let result = (|| {
-        write_loadout_to(&loadout_file, &loadout)?;
+        write_loadout_to(&written[0], &loadout)?;
+        for saved in &mut saved_loadouts {
+            saved.name = free_loadout_name(&mods_dir, &saved.name);
+            let file = dir.join(loadout_filename(&saved.name));
+            written.push(file.clone());
+            write_loadout_to(&file, saved)?;
+        }
         if !new_ids.is_empty() {
             // Off before they arrive, so the setup in use never changes.
             let (mut state, _) = load_mods_state(&mods_dir);
@@ -436,7 +554,9 @@ pub fn commit_modpack(
             installed,
         }),
         Err(err) => {
-            let _ = fs::remove_file(&loadout_file);
+            for file in &written {
+                let _ = fs::remove_file(file);
+            }
             if !new_ids.is_empty() {
                 let _ = match switches_before {
                     Some(bytes) => crate::state::atomic_write(&state_file, &bytes),
@@ -448,10 +568,10 @@ pub fn commit_modpack(
     }
 }
 
-/// Adds the whole folder of a mod to a pack.
+/// Adds a whole folder to a pack.
 ///
 /// Every file goes in whatever its size, in a way that passes the limits on opening the pack.
-pub(crate) fn add_mod_folder(
+pub(crate) fn add_folder(
     writer: &mut ZipWriter<File>,
     dir: &Path,
     prefix: &str,
@@ -472,7 +592,7 @@ pub(crate) fn add_mod_folder(
         };
         let entry = format!("{prefix}/{name}");
         if meta.is_dir() {
-            add_mod_folder(writer, &path, &entry, keep_links)?;
+            add_folder(writer, &path, &entry, keep_links)?;
         } else if meta.is_file() {
             let failed = |e: std::io::Error| InstallError::io(&path, e);
             let stored = SimpleFileOptions::default()
@@ -485,7 +605,7 @@ pub(crate) fn add_mod_folder(
                 continue;
             }
             let mut bytes = fs::read(&path).map_err(failed)?;
-            if name == INSTALL_MARKER_FILE && !keep_links {
+            if !keep_links && (name == INSTALL_MARKER_FILE || prefix == LOADOUTS_REL_DIR) {
                 let Some(stripped) = without_links(&bytes) else {
                     continue;
                 };

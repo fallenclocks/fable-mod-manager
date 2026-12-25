@@ -70,11 +70,16 @@ impl ModsApp {
                 buttons: vec![("Details…".to_owned(), BarAction::ShowSaves)],
             });
         }
-        if let Some(dir) = self.folder_opening.dir() {
+        let backup = LibraryRead::SetupBackup;
+        let work = match self.folder_opening.dir() {
+            Some(dir) => Some(format!("Opening {}…", compact_path_label(dir))),
+            None => self.is_reading(&backup).then(|| backup.label().to_owned()),
+        };
+        if let Some(text) = work {
             return Some(BarNotice {
-                id: egui::Id::unique("opening_folder"),
+                id: egui::Id::unique("working"),
                 mark: Mark::Working,
-                text: format!("Opening {}…", compact_path_label(dir)),
+                text,
                 short: None,
                 color: p.text_primary,
                 fill: p.bg_modal,

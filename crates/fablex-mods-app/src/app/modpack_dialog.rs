@@ -1,4 +1,4 @@
-//! The preview of a friend's modpack. Nothing changes before the player confirms, and the setup in
+//! The preview of a friend's modpack, or of a backup of the player's own setup. Nothing changes before the player confirms, and the setup in
 //! use stays as it is until they apply the new loadout.
 
 use fablex_install::{commit_modpack, AddedModpack, ModpackPlan, PackMod, PackModState};
@@ -86,24 +86,30 @@ fn summary(plan: &ModpackPlan) -> String {
     if parts.is_empty() { all } else { format!("{all}: {}", parts.join(", ")) }
 }
 
+/// What the file is called in the preview.
+const fn noun(plan: &ModpackPlan) -> &'static str {
+    if plan.is_backup() { "backup" } else { "pack" }
+}
+
 /// What else the loadout of the pack brings, as one sentence each.
 fn setup_lines(plan: &ModpackPlan, own_mods: usize) -> Vec<String> {
+    let what = noun(plan);
     let loadout = plan.loadout();
     let mut lines = Vec::new();
     if !loadout.off.is_empty() {
         let off = loadout.off.len();
-        lines.push(format!("{} of the pack switched off", count(off, "mod", "mods")));
+        lines.push(format!("{} of the {what} switched off", count(off, "mod", "mods")));
     }
     if !loadout.load_order.is_empty() {
-        lines.push("The pack's load order".to_owned());
+        lines.push(format!("The {what}'s load order"));
     }
     if !loadout.configs.is_empty() {
         let many = loadout.configs.len();
-        lines.push(format!("The pack's settings for {}", count(many, "mod", "mods")));
+        lines.push(format!("The {what}'s settings for {}", count(many, "mod", "mods")));
     }
     if own_mods > 0 {
         lines.push(format!(
-            "{} you have that {} not in the pack: switched off",
+            "{} you have that {} not in the {what}: switched off",
             count(own_mods, "mod", "mods"),
             if own_mods == 1 { "is" } else { "are" }
         ));
@@ -122,6 +128,9 @@ fn left_out(plan: &ModpackPlan) -> Option<String> {
             "damaged settings of {}",
             count(plan.dropped_settings, "mod", "mods")
         ));
+    }
+    if plan.damaged_loadouts > 0 {
+        parts.push(count(plan.damaged_loadouts, "damaged loadout", "damaged loadouts"));
     }
     (!parts.is_empty()).then(|| format!("Left out: {}.", parts.join(" and ")))
 }
@@ -178,7 +187,13 @@ impl ModsApp {
         });
         let mut replace = prompt.replace;
 
-        theme::dialog("Open this modpack?", 500.0).show(ctx, |ui| {
+        let what = noun(&prompt.plan);
+        let title = if prompt.plan.is_backup() {
+            "Restore this backup?"
+        } else {
+            "Open this modpack?"
+        };
+        theme::dialog(title, 500.0).show(ctx, |ui| {
             theme::dialog_body(ui, |ui| {
                 let plan = &prompt.plan;
                 ui.label(RichText::new(&plan.name).size(16.0).strong().color(p.text_primary));
@@ -190,9 +205,11 @@ impl ModsApp {
 
                 let missing: Vec<&PackMod> =
                     plan.in_state(|s| *s == PackModState::Missing).collect();
-                section(ui, "Not in the pack", missing.len(), true, |ui| {
+                section(ui, &format!("Not in the {what}"), missing.len(), true, |ui| {
                     let links = missing.iter().any(|m| m.link.is_some());
-                    note(ui, p, if links {
+                    note(ui, p, if plan.is_backup() {
+                        "Get these yourself. The backup does not hold them."
+                    } else if links {
                         "Get these yourself. The links come from the pack's author, and nobody has checked them."
                     } else {
                         "Get these yourself. The pack has no links to them."
@@ -212,9 +229,9 @@ impl ModsApp {
                 section(ui, "You have another version", others.len(), true, |ui| {
                     if replaceable > 0 {
                         let label = if replaceable == others.len() {
-                            "Replace mine with the versions in the pack".to_owned()
+                            format!("Replace mine with the versions in the {what}")
                         } else {
-                            format!("Replace {replaceable} of mine with the versions in the pack")
+                            format!("Replace {replaceable} of mine with the versions in the {what}")
                         };
                         theme::checkbox(ui, p, &mut replace, label);
                     }
@@ -227,7 +244,7 @@ impl ModsApp {
                                 }
                                 _ => "yours can't be read".to_owned(),
                             };
-                            note(ui, p, &format!("{yours}, the pack's v{}", item.version));
+                            note(ui, p, &format!("{yours}, the {what}'s v{}", item.version));
                             if !can_replace(&item.state) {
                                 note(ui, p, "· yours stays");
                                 link = link_button(ui, item).or(link.take());
@@ -238,6 +255,7 @@ impl ModsApp {
 
                 let new: Vec<&PackMod> = plan.in_state(|s| *s == PackModState::New).collect();
                 section(ui, "Will be installed", new.len(), true, |ui| {
+                    note(ui, p, "They come in switched off.");
                     for item in &new {
                         ui.horizontal_wrapped(|ui| name_and_version(ui, p, item));
                         render_program_files(ui, p, &item.program_files);
@@ -258,6 +276,11 @@ impl ModsApp {
                     for line in setup {
                         ui.label(format!("• {line}"));
                     }
+                }
+                if plan.saved_loadouts() > 0 {
+                    let many = count(plan.saved_loadouts(), "saved loadout", "saved loadouts");
+                    ui.add_space(4.0);
+                    ui.label(format!("Also brings back {many}. Yours stay."));
                 }
                 if let Some(text) = left_out(plan) {
                     ui.add_space(4.0);
@@ -310,13 +333,14 @@ impl ModsApp {
         let read = self.library_reader();
         self.write_library(format!("Adding {}…", prompt.plan.name), move || {
             let ModpackPrompt { mut plan, replace } = prompt;
+            let what = if plan.is_backup() { "backup" } else { "modpack" };
             let dropped = std::mem::take(&mut plan.dropped_links);
             let added = commit_modpack(plan, replace, CommitOptions::default());
             if let Ok(added) = &added {
                 let text = match added.installed.len() {
-                    0 => format!("Added the modpack loadout '{}'", added.loadout.name),
+                    0 => format!("Added the {what} loadout '{}'", added.loadout.name),
                     n => format!(
-                        "Added the modpack '{}' with {}",
+                        "Added the {what} '{}' with {}",
                         added.loadout.name,
                         count(n, "mod", "mods")
                     ),

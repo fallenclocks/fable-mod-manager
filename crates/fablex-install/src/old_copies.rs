@@ -12,7 +12,7 @@ use fablex_scene::{ManifestParseOptions, ModManifest};
 
 use crate::error::InstallError;
 use crate::kept_copies::{forget_in, interrupted_copies, kept_folders, remove_if_empty, INSTALLING_FILE};
-use crate::{move_to_recycle_bin, parse_utc};
+use crate::{move_to_recycle_bin, parse_utc, SETUP_BACKUP_ENDING};
 use crate::save_backups::SAVE_BACKUPS_REL_DIR;
 use crate::transaction::{is_reparse, occupied};
 
@@ -28,7 +28,9 @@ pub enum OldCopyKind {
     Saves,
     /// A backup of mod settings and load order.
     Settings,
-    /// A modpack made with **Export modpack**.
+    /// A backup of a whole setup.
+    Setup,
+    /// A modpack that an earlier version made with **Export modpack**.
     Modpack,
 }
 
@@ -153,6 +155,8 @@ pub fn list_old_copies(mods_dir: &Path) -> Vec<OldCopy> {
     found.extend(zip_files(&mods_dir.join(BACKUPS_DIR), |name| {
         if name.starts_with(SETTINGS_BACKUP_PREFIX) {
             OldCopyKind::Settings
+        } else if name.to_ascii_lowercase().ends_with(SETUP_BACKUP_ENDING) {
+            OldCopyKind::Setup
         } else {
             OldCopyKind::Modpack
         }
@@ -220,6 +224,8 @@ mod tests {
         put("_save_backups/.fmm-snapshot-1.zip", b"unfinished");
         put("_backups/fmm-config-backup-2026.zip", b"config");
         put("_backups/friends-To-2026-01-03T00-00-00Z.fmmpack.zip", b"pack");
+        put("_backups/private-setup-2026-01-04T00-00-00Z.fmmbackup.zip", b"setup");
+        put("_backups/.private-setup-2026-01-05T00-00-00Z.fmmbackup.zip", b"unfinished");
         put("mod_c/manifest.json", b"{}");
         (tmp, mods)
     }
@@ -229,12 +235,13 @@ mod tests {
         let (_tmp, mods) = library();
         let all = list_old_copies(&mods);
         let shown: Vec<_> = all.iter().map(|c| (c.kind, c.name.as_str())).collect();
-        assert_eq!(all.len(), 5, "{shown:?}");
+        assert_eq!(all.len(), 6, "{shown:?}");
+        assert_eq!(all[4].kind, OldCopyKind::Setup, "{shown:?}");
         let a = all.iter().find(|c| c.name == "Mod A").unwrap();
         assert_eq!(a.version.as_deref(), Some("1.2.0"));
         assert!(a.bytes > 1000 && a.needed.is_none());
         let dated: Vec<u64> = all.iter().map(|c| c.made_at / 86_400).collect();
-        assert_eq!((dated[0], dated[1], dated[2], dated[4]), (20_455, 20_454, 20_454, 20_456), "from the names");
+        assert_eq!((dated[0], dated[1], dated[2], dated[5]), (20_455, 20_454, 20_454, 20_456), "from the names");
 
         for (n, copy) in all.iter().enumerate() {
             let to = if n % 2 == 0 { ClearTo::RecycleBin } else { ClearTo::Nowhere };

@@ -16,6 +16,7 @@ enum PaletteCommand {
     UndoLast,
     CopyModList,
     BackupConfigsZip,
+    BackupSetup,
     Refresh,
     LaunchOptions,
     CleanVanillaPrompt,
@@ -92,7 +93,7 @@ impl ModsApp {
                     PaletteCommand::AddModFromArchive,
                 ));
                 items.push((
-                    "Open a friend's modpack…".to_owned(),
+                    "Open modpack…".to_owned(),
                     "Action",
                     Icon::Loadouts,
                     PaletteCommand::AddModFromArchive,
@@ -120,6 +121,18 @@ impl ModsApp {
                     "Backup",
                     Icon::Folder,
                     PaletteCommand::BackupConfigsZip,
+                ));
+                items.push((
+                    "Back up my whole setup".to_owned(),
+                    "Backup",
+                    Icon::Folder,
+                    PaletteCommand::BackupSetup,
+                ));
+                items.push((
+                    "Restore whole setup…".to_owned(),
+                    "Backup",
+                    Icon::Folder,
+                    PaletteCommand::AddModFromArchive,
                 ));
             }
             items.push((
@@ -566,6 +579,7 @@ impl ModsApp {
                         None,
                     );
                 }
+                PaletteCommand::BackupSetup => self.request_read(LibraryRead::SetupBackup),
                 PaletteCommand::BackupConfigsZip => {
                     if let Some(ref mods_dir) = self.mods_dir.clone() {
                         match export_config_backup_zip(mods_dir) {

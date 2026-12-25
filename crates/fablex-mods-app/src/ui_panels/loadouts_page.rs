@@ -27,7 +27,6 @@ impl ModsApp {
         let mut clear_preview = false;
         let mut do_import_code = false;
         let mut do_copy_list = false;
-        let mut do_backup_zip = false;
         let mut do_open_pack = false;
         let mut link_action = None;
         let active_match_name = self.active_matching_loadout_name();
@@ -438,7 +437,7 @@ impl ModsApp {
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.label(
-                            RichText::new("Share and back up")
+                            RichText::new("Share with friends")
                                 .strong()
                                 .color(p.text_primary),
                         );
@@ -485,48 +484,17 @@ impl ModsApp {
                             }
                             if ui
                                 .button("Open modpack…")
-                                .on_hover_text("Look at a friend's modpack (.fmmpack.zip) before anything changes")
+                                .on_hover_text("Look at a modpack (.fmmpack.zip) that a friend made with an earlier version, before anything changes")
                                 .clicked()
                             {
                                 do_open_pack = true;
                             }
-                            if ui
-                                .button("Back up settings")
-                                .on_hover_text("Saves mod settings, loadouts and load order as a zip in FableExtMods/_backups/")
-                                .clicked()
-                            {
-                                do_backup_zip = true;
-                            }
-                            let modpack = LibraryRead::Modpack {
-                                name: active_match_name
-                                    .as_deref()
-                                    .unwrap_or("Albion Modpack")
-                                    .to_owned(),
-                                with_mods: self.modpack_include_mods,
-                                with_links: self.source_links.include_in_pack,
-                            };
-                            let idle = !self.is_reading(&modpack);
-                            if ui
-                                .add_enabled(idle, egui::Button::new("Export modpack"))
-                                .on_hover_text("One file (.fmmpack.zip) with the loadout, a share code, the settings and, if you want, the mods")
-                                .clicked()
-                            {
-                                self.request_read(modpack.clone());
-                            }
-                            self.show_read_progress(ui, p, &modpack);
                         });
                         ui.add_space(4.0);
-                        theme::checkbox(
-                            ui,
-                            p,
-                            &mut self.modpack_include_mods,
-                            "Include the mods in the modpack (mods with DLLs are left out for safety)",
-                        );
-                        theme::checkbox(
-                            ui,
-                            p,
-                            &mut self.source_links.include_in_pack,
-                            "Include links to where you got the mods",
+                        ui.label(
+                            RichText::new("A share code holds only that loadout, never the mods themselves. To move to another PC, use the backup in Settings.")
+                                .size(12.0)
+                                .color(p.text_secondary),
                         );
                     });
             });
@@ -544,18 +512,6 @@ impl ModsApp {
         if do_open_pack {
             if let Some(path) = self.platform.pick_mod_archive() {
                 self.queue_install_path(path);
-            }
-        }
-        if do_backup_zip {
-            match export_config_backup_zip(&mods_dir) {
-                Ok(path) => {
-                    self.push_toast(
-                        false,
-                        format!("Backup saved to {}.", path.display()),
-                        None,
-                    );
-                }
-                Err(err) => self.push_toast(true, format!("Backup failed: {err}"), None),
             }
         }
 

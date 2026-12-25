@@ -986,6 +986,18 @@ mod gallery {
         g.h.state_mut().queue_install_path(bad);
         g.h.run();
         g.shot("modpack-damaged");
+
+        // Moving to another PC: the whole setup, also the mod with a program in it.
+        let backup = fablex_install::export_setup_backup(&theirs).unwrap().path;
+        let new = ready_game(&base.join("new"), &[]);
+        let mut g = open(&new, look);
+        g.click("Settings");
+        g.h.get_by_label("Back up my whole setup").scroll_to_me();
+        g.h.run();
+        g.shot("setup-backup");
+        g.h.state_mut().queue_install_path(backup);
+        g.wait_for("Restore this backup?");
+        g.shot("setup-restore");
     }
 
     const SKY_SETTINGS: &str = "stars = 400\nshooting_stars = true\nmoon_size = 1.25\n\

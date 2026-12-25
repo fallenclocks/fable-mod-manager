@@ -25,6 +25,10 @@ impl ModsApp {
         let mut open_shortcuts = false;
         let mut clean_staging = false;
         let mut backup_zip = false;
+        let mut backup_setup = false;
+        let mut restore_setup = false;
+        let saving_setup = self.is_reading(&LibraryRead::SetupBackup);
+        let can_restore = !game_running && self.has_ready_mods_dir();
         let mut open_mods_dir = false;
         let mut open_updates = false;
         let mut open_whats_new = false;
@@ -368,6 +372,8 @@ impl ModsApp {
                 let render_storage_card = |ui: &mut Ui,
                                            clean_staging: &mut bool,
                                            backup_zip: &mut bool,
+                                           backup_setup: &mut bool,
+                                           restore_setup: &mut bool,
                                            open_mods_dir: &mut bool,
                                            review_old: &mut bool| {
                     theme::card_frame(p, false, 12)
@@ -415,15 +421,6 @@ impl ModsApp {
                                 if ui
                                     .add_enabled(
                                         mods_dir.is_some(),
-                                        egui::Button::new("Back up settings"),
-                                    )
-                                    .clicked()
-                                {
-                                    *backup_zip = true;
-                                }
-                                if ui
-                                    .add_enabled(
-                                        mods_dir.is_some(),
                                         egui::Button::new("Open mods folder"),
                                     )
                                     .clicked()
@@ -431,6 +428,40 @@ impl ModsApp {
                                     *open_mods_dir = true;
                                 }
                             });
+                            ui.add_space(8.0);
+                            ui.separator();
+                            ui.add_space(4.0);
+                            ui.label(RichText::new("Backups").strong().color(p.text_primary));
+                            ui.add_space(4.0);
+                            ui.horizontal_wrapped(|ui| {
+                                *backup_zip = ui
+                                    .add_enabled(
+                                        mods_dir.is_some(),
+                                        egui::Button::new("Back up settings"),
+                                    )
+                                    .on_hover_text("Mod settings, loadouts and load order, without the mods")
+                                    .clicked();
+                                *backup_setup = ui
+                                    .add_enabled(
+                                        mods_dir.is_some() && !saving_setup,
+                                        egui::Button::new("Back up my whole setup"),
+                                    )
+                                    .on_hover_text("Saves one file (.fmmbackup.zip) in FableExtMods/_backups/")
+                                    .clicked();
+                                *restore_setup = ui
+                                    .add_enabled(
+                                        can_restore,
+                                        egui::Button::new("Restore whole setup…"),
+                                    )
+                                    .on_hover_text("Shows what is in a backup before anything changes")
+                                    .clicked();
+                            });
+                            ui.add_space(4.0);
+                            ui.label(
+                                RichText::new("The whole setup is your mods, their order, settings and links, and your loadouts. It is for your own PCs. Don't share it: the mods belong to their authors.")
+                                    .size(12.0)
+                                    .color(p.text_secondary),
+                            );
                         });
                 };
 
@@ -474,6 +505,8 @@ impl ModsApp {
                             &mut cols[0],
                             &mut clean_staging,
                             &mut backup_zip,
+                            &mut backup_setup,
+                            &mut restore_setup,
                             &mut open_mods_dir,
                             &mut review_old,
                         );
@@ -488,6 +521,8 @@ impl ModsApp {
                         ui,
                         &mut clean_staging,
                         &mut backup_zip,
+                        &mut backup_setup,
+                        &mut restore_setup,
                         &mut open_mods_dir,
                         &mut review_old,
                     );
@@ -622,6 +657,14 @@ impl ModsApp {
                     }
                     Err(err) => self.push_toast(true, err, None),
                 }
+            }
+        }
+        if backup_setup {
+            self.request_read(LibraryRead::SetupBackup);
+        }
+        if restore_setup {
+            if let Some(path) = self.platform.pick_mod_archive() {
+                self.queue_install_path(path);
             }
         }
         if backup_zip {
