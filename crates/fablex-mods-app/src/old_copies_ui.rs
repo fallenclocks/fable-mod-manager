@@ -363,7 +363,7 @@ mod tests {
         let copy = |kind, name: &str| OldCopy {
             kind,
             name: name.to_owned(),
-            version: Some("2.0".to_owned()).filter(|_| kind == OldCopyKind::Mod),
+            version: (kind == OldCopyKind::Mod).then(|| "2.0".to_owned()),
             path: PathBuf::new(),
             bytes: 0,
             made_at: 0,
