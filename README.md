@@ -4,13 +4,13 @@
 
 # Fable Mod Manager
 
-A Windows x64 desktop app for local, single-player FableExt installations. It uses the same mod library, installer, loadout previews and diagnostics as the launcher bundled with FableExt. Real-game compatibility remains unverified before launch.
+A Windows x64 desktop app for local, single-player FableExt installations. It installs FableExt, adds and switches mods, and helps when something goes wrong. It has not been tested with the real game yet.
 
 ## Try it without the game
 
-Choose **Try sample library** on the welcome screen. The first click creates a practice library in `%LOCALAPPDATA%\FableModManager\Samples` with four MIT-licensed Lua examples from FableExt. Switch a mod off, save a loadout, and preview restoring it. You can also install local mods here. The manager does not launch the game or run the scripts.
+Choose **Open practice library** on the welcome screen. The first click creates it in `%LOCALAPPDATA%\FableModManager\Samples` with four MIT-licensed Lua examples from FableExt. Switch a mod off, save a loadout, and preview restoring it. You can also install local mods here. The manager does not launch the game or run the scripts.
 
-Reopening the sample library keeps your edits, installed mods and switches. It never replaces your remembered game folder. If the sample folder is damaged or unrecognized, close the manager and move that folder aside before trying again.
+Reopening the practice library keeps your edits, installed mods and switches. It never replaces your remembered game folder. If its folder is damaged or unrecognized, close the manager and move that folder aside before trying again.
 
 ## Use your game installation
 
@@ -23,7 +23,7 @@ Close the game and open **fable-mod-manager.exe**. A checklist on **Home** shows
 
 Switches, load order and loadouts apply the next time you start the game. If MO2 or Vortex manages your installation, keep managing its files there.
 
-The app has five pages. **Home** has the checklist and your mods. **Mods** has the switches, search and load order, with more actions behind each row's **…** button. **Loadouts** saves and shares sets of mods. **Fix a problem** has the setup check, crash finder, game logs, file conflicts, saves, change history and support report. **Settings** has the theme, text size, game folder, launch options and updates. **Ctrl+K** searches all of it. A line under the top bar appears only when something needs your attention.
+The app has five pages. **Home** has the checklist and your mods. **Mods** has the switches, search and load order, with more actions behind each row's **…** button. **Loadouts** saves and shares sets of mods. **Fix a problem** has the setup check, crash finder, game logs, file conflicts, saves, change history and support report. **Settings** has the theme, text size, game folder, launch options, updates, and a private backup of your whole setup. **Ctrl+K** searches all of it. The bar along the bottom says what the app is doing and what needs your attention. It is always there, so nothing on the page moves when a message comes or goes.
 
 To open a specific installation and preview an archive from PowerShell, run
 
@@ -53,9 +53,8 @@ Use a current stable Rust MSVC toolchain, Visual Studio C++ Build Tools and the 
 
 ```text
 parent/
-  fable-ext/crates/fablex-mods-app/
-  fable-ext/examples/
-  fable-mod-manager/Cargo.toml
+  fable-ext/           the framework
+  fable-mod-manager/   this repository
 ```
 
 ### The fable-ext version
@@ -80,14 +79,14 @@ cargo test --locked installs_the_published_release -- --ignored
 From this checkout, run
 
 ```powershell
-cargo test --locked
+cargo test --locked --workspace
 cargo run --locked
 cargo build --release --locked
 ```
 
-The tests use temporary folders to check sample creation, edits, damaged libraries and preference isolation. The standalone executable is `target\release\fable-mod-manager.exe`. The build creates the Explorer icon and version details from source. The GUI uses DirectX 12.
+The tests use temporary folders to check the practice library, edits, damaged libraries and preference isolation. The standalone executable is `target\release\fable-mod-manager.exe`. The build creates the Explorer icon and version details from source. The GUI uses DirectX 12.
 
-The Windows tests drive the sample library through the real UI without opening a window. To render every page as a developer preview, in four window sizes, both themes and two text sizes, run the following with a graphics adapter available. The PNGs go to `target/preview/`. Add a size to the filter, such as `normal::capture`, to render one set. Debug builds never put anything from the temporary folder into the Recycle Bin, so the tests leave yours alone.
+The Windows tests drive the practice library through the real UI without opening a window. To render every page as a developer preview, in four window sizes, both themes and two text sizes, run the following with a graphics adapter available. The PNGs go to `target/preview/`. Add a size to the filter, such as `normal::capture`, to render one set. Debug builds never put anything from the temporary folder into the Recycle Bin, so the tests leave yours alone.
 
 ```powershell
 cargo test --locked --features preview capture_ -- --ignored
