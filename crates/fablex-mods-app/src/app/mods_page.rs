@@ -393,7 +393,13 @@ impl ModsApp {
                 });
             }
         }
-        self.last_visible_mod_ids = visible_mods.iter().map(|(_, e)| e.mod_id.clone()).collect();
+        // The rows add themselves in the order in which they are drawn.
+        let drawn = std::mem::take(&mut self.last_visible_mod_ids);
+        let selected = self.selected_mod_id.clone();
+        self.list_keys.stop = selected
+            .filter(|id| drawn.is_empty() || drawn.contains(id))
+            .or_else(|| drawn.into_iter().next());
+        self.list_keys.has_focus = false;
         let can_reorder = !game_running && total_count > 1 && self.sort_mode == ModSortMode::LoadOrder;
 
         let mut toggle_action: Option<(String, bool)> = None;
@@ -714,7 +720,8 @@ impl ModsApp {
         }
         let button = egui::Button::new(RichText::new("Unsaved settings").size(12.0).color(p.gold))
             .fill(p.gold_soft)
-            .stroke(Stroke::NONE);
+            .stroke(Stroke::NONE)
+            .sense(theme::click_sense(ui));
         if ui
             .add(button)
             .on_hover_text("Open the settings to save or reset them")
@@ -742,7 +749,8 @@ impl ModsApp {
         };
         let button = egui::Button::new(RichText::new(text).size(12.0).color(p.coral))
             .fill(p.coral_soft)
-            .stroke(Stroke::NONE);
+            .stroke(Stroke::NONE)
+            .sense(theme::click_sense(ui));
         if ui
             .add(button)
             .on_hover_text(format!("Not installed: {}", missing.join(", ")))
@@ -766,7 +774,8 @@ impl ModsApp {
             ui.add(
                 egui::Button::new(RichText::new(text).size(12.0).color(fg))
                     .fill(bg)
-                    .stroke(Stroke::NONE),
+                    .stroke(Stroke::NONE)
+                    .sense(theme::click_sense(ui)),
             )
             .clicked()
         };
@@ -925,6 +934,9 @@ impl ModsApp {
         copy_mod_id_req: &mut Option<String>,
     ) {
         let is_selected = self.selected_mod_id.as_deref() == Some(entry.mod_id.as_str());
+        self.last_visible_mod_ids.push(entry.mod_id.clone());
+        let tab_stop = self.list_keys.stop.as_deref() == Some(entry.mod_id.as_str());
+        theme::set_tab_stops(ui, tab_stop);
         let is_fav = self.mod_layout.favorites.contains(&entry.mod_id);
         let compact = self.view_density == ViewDensity::Compact;
         let tags_owned = self
@@ -1041,7 +1053,7 @@ impl ModsApp {
                         .color(title_col),
                 )
                 .truncate()
-                .sense(Sense::click());
+                .sense(theme::click_sense(ui));
                 if compact {
                     // The right side is placed first, so a long name is shortened instead of
                     // pushing the buttons out of view.
@@ -1231,7 +1243,8 @@ impl ModsApp {
                                     )
                                     .fill(bg)
                                     .stroke(Stroke::NONE)
-                                    .corner_radius(CornerRadius::same(11)),
+                                    .corner_radius(CornerRadius::same(11))
+.sense(theme::click_sense(ui)),
                                 )
                                 .on_hover_text("Change this mod's settings")
                                 .clicked()
@@ -1263,7 +1276,8 @@ impl ModsApp {
                             )
                             .fill(p.bg_input)
                             .stroke(Stroke::NONE)
-                            .corner_radius(CornerRadius::same(11)),
+                            .corner_radius(CornerRadius::same(11))
+.sense(theme::click_sense(ui)),
                         );
                         if badge.on_hover_text(note).clicked() {
                             *select_request =
@@ -1286,7 +1300,8 @@ impl ModsApp {
                                     )
                                     .fill(p.accent_soft)
                                     .stroke(Stroke::NONE)
-                                    .corner_radius(CornerRadius::same(11)),
+                                    .corner_radius(CornerRadius::same(11))
+.sense(theme::click_sense(ui)),
                                 )
                                 .clicked()
                         {
@@ -1307,7 +1322,8 @@ impl ModsApp {
                                     )
                                     .fill(p.gold_soft)
                                     .stroke(Stroke::NONE)
-                                    .corner_radius(CornerRadius::same(11)),
+                                    .corner_radius(CornerRadius::same(11))
+.sense(theme::click_sense(ui)),
                                 )
                                 .clicked()
                         {
@@ -1334,7 +1350,8 @@ impl ModsApp {
                                         )
                                         .fill(p.accent)
                                         .stroke(Stroke::NONE)
-                                        .corner_radius(CornerRadius::same(11)),
+                                        .corner_radius(CornerRadius::same(11))
+.sense(theme::click_sense(ui)),
                                     )
                                     .clicked()
                             {
@@ -1361,7 +1378,20 @@ impl ModsApp {
         }))
         .response;
 
+        theme::set_tab_stops(ui, true);
         let card_rect = row.rect;
+        if let Some(title) = title_response.as_ref().filter(|_| tab_stop) {
+            if std::mem::take(&mut self.list_keys.focus_pending) {
+                title.request_focus();
+            }
+            if title.gained_focus() {
+                ui.scroll_to_rect(card_rect, None);
+            }
+            self.list_keys.title = Some(title.id);
+            let focused = ui.memory(|m| m.focused()).and_then(|id| ui.ctx().read_response(id));
+            self.list_keys.has_focus = title.has_focus()
+                || focused.is_some_and(|r| r.layer_id == ui.layer_id() && card_rect.contains(r.rect.center()));
+        }
         if self.scroll_to_mod.as_ref() == Some(&entry.mod_id) {
             self.scroll_to_mod = None;
             ui.scroll_to_rect(card_rect, Some(Align::Center));

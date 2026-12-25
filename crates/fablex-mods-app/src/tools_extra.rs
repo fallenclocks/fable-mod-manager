@@ -968,9 +968,11 @@ impl ModsApp {
                     for (keys, desc) in [
                         ("Ctrl + K", "Search mods, settings and actions"),
                         ("Ctrl + F", "Search your mods"),
+                        ("Ctrl + 1 to 5", "Open Home, Mods, Loadouts, Fix a problem or Settings"),
                         ("Ctrl + Z", "Undo the last switch or order change"),
                         ("?", "Show or hide this list"),
                         ("↑ / ↓", "Previous or next mod"),
+                        ("Home / End", "First or last mod"),
                         ("Space", "Switch the selected mod on or off"),
                         ("Alt + ↑ / ↓", "Move selected mod up or down in load order"),
                         ("Delete", "Move the selected mod to the Recycle Bin (asks first)"),

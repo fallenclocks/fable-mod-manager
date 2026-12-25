@@ -269,7 +269,7 @@ pub(super) fn menu(
     if primary {
         label = label.strong().color(p.on_accent);
     }
-    let mut button = egui::Button::new(label);
+    let mut button = egui::Button::new(label).sense(theme::click_sense(ui));
     if primary {
         button = button.fill(p.accent);
     }

@@ -328,6 +328,11 @@ pub struct ModsApp {
     pub(crate) modpack_include_mods: bool,
     search_focus_pending: bool,
     last_visible_mod_ids: Vec<String>,
+    /// How wide the details of a mod have to be.
+    details_width: f32,
+    pub(crate) tabs_width: f32,
+    list_keys: shell::ListKeys,
+    focus_in_view: shell::FocusInView,
     // Filters, sorting & metadata
     mod_filter: ModListFilter,
     sort_mode: ModSortMode,
@@ -498,6 +503,10 @@ impl ModsApp {
             modpack_include_mods: false,
             search_focus_pending: false,
             last_visible_mod_ids: Vec::new(),
+            details_width: 0.0,
+            tabs_width: 0.0,
+            list_keys: shell::ListKeys::default(),
+            focus_in_view: shell::FocusInView::default(),
             mod_filter: ModListFilter::All,
             sort_mode: ModSortMode::LoadOrder,
             format_filter: None,

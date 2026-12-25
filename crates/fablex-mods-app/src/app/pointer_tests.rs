@@ -296,17 +296,6 @@ fn clearing_the_history_asks_first() {
 }
 
 #[test]
-fn a_row_is_one_stop_for_the_tab_key_and_opens_with_enter() {
-    let mut w = window(&["alpha", "bravo"], ViewDensity::Compact, [1280.0, 800.0]);
-    let name = w.h.get_all_by_label("bravo").next().unwrap();
-    name.focus();
-    w.h.run();
-    w.h.key_press(egui::Key::Enter);
-    w.h.run();
-    assert_eq!(w.selected(), "bravo");
-}
-
-#[test]
 fn unsaved_settings_wait_while_the_player_looks_at_another_mod() {
     use crate::config_editor::ConfigValue;
     let mut w = window(&["alpha", "bravo"], ViewDensity::Compact, [1280.0, 800.0]);
@@ -1032,4 +1021,165 @@ fn the_setup_check_offers_the_fix_and_copies_the_whole_report() {
     let button = w.h.get_all_by_label(label).last().unwrap().rect();
     w.click(button.center(), LEFT);
     assert!(w.app().any_modal_open(), "the fix opens FableExt setup");
+}
+
+impl Window {
+    fn press(&mut self, key: egui::Key) {
+        self.h.key_press(key);
+        self.h.run();
+    }
+
+    /// The control with the keyboard focus.
+    fn focused(&self) -> egui::Response {
+        let id = self.h.ctx.memory(|m| m.focused()).expect("something has the focus");
+        self.h.ctx.read_response(id).expect("the focus is on something that is drawn")
+    }
+}
+
+fn many(game: &TempDir, n: usize) -> Vec<String> {
+    let ids: Vec<String> = (0..n).map(|i| format!("mod_{i:02}")).collect();
+    make_library(game.path(), &ids.iter().map(String::as_str).collect::<Vec<_>>());
+    for dir in ["_config", "_loadouts", "_runtime", "_cosave_vault"] {
+        fs::create_dir_all(game.path().join("FableExtMods").join(dir)).unwrap();
+    }
+    put_fableext(game.path());
+    ids
+}
+
+#[test]
+fn tab_goes_from_the_top_bar_to_the_list_the_details_and_the_sidebar() {
+    for density in DENSITIES {
+        let game = TempDir::new().unwrap();
+        many(&game, 40);
+        let mut w = window_on(game, density, [1280.0, 800.0]);
+        w.h.state_mut().select_mod("mod_00".to_owned(), None);
+        w.h.run();
+        let list = w.card("mod_00");
+        let (mut areas, mut before_list) = (Vec::new(), 0);
+        for _ in 0..70 {
+            w.press(egui::Key::Tab);
+            let focused = w.focused().rect;
+            if focused.width() < 10.0 {
+                continue; // The edge of the details, which the arrow keys can move.
+            }
+            let at = focused.center();
+            let area = if at.y < 100.0 && at.x > 164.0 {
+                "top"
+            } else if at.x < 164.0 {
+                "sidebar"
+            } else if at.x > list.right() + 8.0 {
+                "details"
+            } else if list.contains(at) {
+                "list"
+            } else {
+                before_list += usize::from(!areas.contains(&"list"));
+                "page"
+            };
+            if areas.last() != Some(&area) {
+                areas.push(area);
+            }
+            if area == "sidebar" {
+                break;
+            }
+        }
+        areas.retain(|a| *a != "page");
+        assert_eq!(areas, ["top", "list", "details", "sidebar"], "{density:?}");
+        assert!(before_list <= 7, "{before_list}");
+    }
+}
+
+#[test]
+fn arrows_and_space_work_in_the_list_wherever_the_focus_is_in_a_row() {
+    let game = TempDir::new().unwrap();
+    many(&game, 40);
+    let mut w = window_on(game, ViewDensity::Compact, [640.0, 400.0]);
+    let screen = Rect::from_min_size(Pos2::ZERO, vec2(640.0, 400.0));
+    w.h.state_mut().select_mod("mod_00".to_owned(), None);
+    w.h.run();
+    for n in 1..=25 {
+        w.press(egui::Key::ArrowDown);
+        assert_eq!(w.selected(), format!("mod_{n:02}"));
+        w.h.run();
+        assert!(screen.contains_rect(w.rect(&format!("mod_{n:02}"))), "mod {n} is in view");
+        assert!(!w.app().compact_inspector_open, "the arrows only choose");
+    }
+    let off = |w: &Window, id: &str| {
+        let mods = &w.app().report.as_ref().unwrap().mods;
+        mods.iter().find(|m| m.mod_id == id).unwrap().player_off
+    };
+    w.press(egui::Key::Space);
+    assert!(off(&w, "mod_25") && !w.app().compact_inspector_open);
+
+    // From a button of the row the arrows go on too, but Space presses the button.
+    w.press(egui::Key::Tab);
+    assert_ne!(Some(w.focused().id), w.app().list_keys.title);
+    w.press(egui::Key::Space);
+    assert!(off(&w, "mod_25"), "Space went to the button, not to the switch");
+    w.press(egui::Key::Escape);
+    w.press(egui::Key::ArrowUp);
+    assert_eq!(w.selected(), "mod_24");
+    w.press(egui::Key::End);
+    assert_eq!(w.selected(), "mod_39");
+    w.press(egui::Key::Home);
+    assert_eq!(w.selected(), "mod_00");
+    w.press(egui::Key::Enter);
+    assert!(w.app().compact_inspector_open, "Enter opens the details");
+}
+
+#[test]
+fn whatever_tab_goes_to_is_scrolled_into_view() {
+    let game = TempDir::new().unwrap();
+    many(&game, 12);
+    let mut w = window_on(game, ViewDensity::Compact, [640.0, 400.0]);
+    for page in [
+        ActivePage::Home,
+        ActivePage::Mods,
+        ActivePage::Loadouts,
+        ActivePage::FixProblem,
+        ActivePage::Doctor,
+        ActivePage::Preferences,
+        ActivePage::Updates,
+    ] {
+        w.h.state_mut().navigate_to_page(page);
+        w.h.run();
+        for step in 0..45 {
+            w.h.key_press(egui::Key::Tab);
+            w.h.run_steps(6);
+            let r = w.focused();
+            let seen = r.interact_rect.expand(1.0).contains_rect(r.rect);
+            assert!(seen, "{page:?}, Tab {step}: {:?} shows only {:?}", r.rect, r.interact_rect);
+        }
+    }
+}
+
+#[test]
+fn control_and_a_number_open_the_pages_of_the_sidebar() {
+    let mut w = window(&["alpha"], ViewDensity::Compact, [1024.0, 680.0]);
+    for (key, page) in [
+        (egui::Key::Num1, ActivePage::Home),
+        (egui::Key::Num4, ActivePage::FixProblem),
+        (egui::Key::Num2, ActivePage::Mods),
+    ] {
+        w.h.key_press_modifiers(Modifiers::COMMAND, key);
+        w.h.run();
+        assert_eq!(w.app().active_page, page);
+    }
+}
+
+#[test]
+fn the_details_are_as_wide_as_their_tabs() {
+    let game = TempDir::new().unwrap();
+    many(&game, 2);
+    for id in ["mod_00", "mod_01"] {
+        let assets = game.path().join("FableExtMods").join(id).join("assets");
+        fs::create_dir_all(&assets).unwrap();
+        fs::write(assets.join("tree.dds"), id).unwrap();
+    }
+    let mut w = window_on(game, ViewDensity::Compact, [1024.0, 680.0]);
+    w.h.state_mut().select_mod("mod_00".to_owned(), None);
+    w.h.run();
+    assert!(w.h.query_by_label("Conflicts (1)").is_some());
+    let last = w.h.get_by_label("Files and logs");
+    let id = last.rect();
+    assert!(id.right() <= 1024.0 - 14.0, "{id:?}");
 }

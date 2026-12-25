@@ -232,7 +232,7 @@ impl ModsApp {
         ui.add_space(8.0);
 
         // macOS-style Segmented Control Tab Bar
-        egui::Frame::new()
+        let tab_bar = egui::Frame::new()
             .fill(p.bg_input)
             .stroke(Stroke::NONE)
             .corner_radius(CornerRadius::same(9))
@@ -297,6 +297,7 @@ impl ModsApp {
                     }
                 });
             });
+        self.tabs_width = tab_bar.response.rect.width();
 
         ui.add_space(8.0);
 

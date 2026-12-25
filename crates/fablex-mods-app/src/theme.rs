@@ -572,6 +572,34 @@ pub(crate) fn selection_fill(p: &Palette) -> Color32 {
     lerp_color(p.bg_card, p.accent, if p.is_dark { 0.4 } else { 0.22 })
 }
 
+/// Whether the controls drawn from here on are stops for the Tab key. Off for all rows of a long
+/// list but one: the arrow keys move between them, so Tab does not visit hundreds of buttons.
+pub(crate) fn set_tab_stops(ui: &Ui, on: bool) {
+    ui.data_mut(|d| d.insert_temp(tab_stops_id(), on));
+}
+
+fn tab_stops_id() -> egui::Id {
+    egui::Id::unique("tab_stops")
+}
+
+/// What a control that can be clicked senses, see [`set_tab_stops`].
+pub(crate) fn click_sense(ui: &Ui) -> Sense {
+    if ui.data(|d| d.get_temp(tab_stops_id()).unwrap_or(true)) {
+        Sense::click()
+    } else {
+        Sense::CLICK
+    }
+}
+
+/// Draws into `area` of a panel that was put there earlier. What is drawn later comes later for
+/// the Tab key too.
+pub(crate) fn fill_area(ui: &mut Ui, salt: &str, area: Rect, content: impl FnOnce(&mut Ui)) {
+    let mut inner = ui.new_child(egui::UiBuilder::new().id_salt(salt).max_rect(area));
+    // Focus rings and hover fills reach a little beyond what they belong to.
+    inner.set_clip_rect(area.expand(6.0).intersect(ui.clip_rect()));
+    content(&mut inner);
+}
+
 /// Outlines the control that has keyboard focus, including the custom painted ones.
 pub(crate) fn paint_focus_ring(ctx: &Context, p: &Palette) {
     let Some(response) = ctx
@@ -1051,7 +1079,7 @@ pub(crate) fn pill_toggle(
     accessible_label: &str,
 ) -> Response {
     // The switch is drawn 18 high in an area that is easier to hit.
-    let (area, mut response) = ui.allocate_exact_size(vec2(34.0, 28.0), Sense::click());
+    let (area, mut response) = ui.allocate_exact_size(vec2(34.0, 28.0), click_sense(ui));
     let rect = Rect::from_center_size(area.center(), vec2(34.0, 18.0));
     if response.clicked() {
         *on = !*on;
@@ -1207,7 +1235,7 @@ pub(crate) fn quiet_icon_button(
     emphasize: bool,
 ) -> Response {
     ui.add_enabled_ui(enabled, |ui| {
-        let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
+        let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), click_sense(ui));
         response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, accessible_label));
 
         if ui.is_rect_visible(rect) {

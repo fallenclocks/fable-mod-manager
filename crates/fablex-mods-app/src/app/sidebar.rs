@@ -3,11 +3,38 @@
 use super::*;
 
 impl ModsApp {
+    fn sidebar_expanded(&self, frame: &FrameFacts) -> bool {
+        self.sidebar_collapsed_override
+            .map_or(frame.viewport_w >= 800.0, |collapsed| !collapsed)
+    }
+
+    /// Whether a section can be opened yet.
+    pub(super) fn can_open(&self, section: Section) -> bool {
+        match section {
+            Section::Home | Section::Fix | Section::Settings => true,
+            Section::Mods => self.game_dir.is_some(),
+            Section::Loadouts => self.has_ready_mods_dir(),
+        }
+    }
+
+    /// Takes the room for the sidebar, which [`Self::render_sidebar`] fills later.
+    pub(super) fn sidebar_panel(&self, ui: &mut Ui, p: Palette, frame: &FrameFacts) -> Rect {
+        egui::Panel::left("nav_rail")
+            .exact_size(if self.sidebar_expanded(frame) { 164.0 } else { 48.0 })
+            .resizable(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(p.bg_panel)
+                    .inner_margin(Margin::same(8))
+                    .stroke(Stroke::new(1.0, p.border_subtle)),
+            )
+            .show(ui, |ui| ui.allocate_space(ui.available_size()).1)
+            .inner
+    }
+
     /// Draws the sidebar and acts on its buttons.
-    pub(super) fn render_sidebar(&mut self, ui: &mut Ui, p: Palette, frame: &FrameFacts) {
-        let expanded = self
-            .sidebar_collapsed_override
-            .map_or(frame.viewport_w >= 800.0, |collapsed| !collapsed);
+    pub(super) fn render_sidebar(&mut self, ui: &mut Ui, p: Palette, frame: &FrameFacts, area: Rect) {
+        let expanded = self.sidebar_expanded(frame);
         let current = self.active_section();
         let mods_badge = self.report.as_ref().filter(|r| !r.mods.is_empty()).map(|r| {
             let on = r.mods.iter().filter(|m| !m.player_off).count();
@@ -42,16 +69,7 @@ impl ModsApp {
             ),
         ];
 
-        egui::Panel::left("nav_rail")
-            .exact_size(if expanded { 164.0 } else { 48.0 })
-            .resizable(false)
-            .frame(
-                egui::Frame::new()
-                    .fill(p.bg_panel)
-                    .inner_margin(Margin::same(8))
-                    .stroke(Stroke::new(1.0, p.border_subtle)),
-            )
-            .show(ui, |ui| {
+        theme::fill_area(ui, "sidebar_area", area, |ui| {
                 ui.spacing_mut().item_spacing.y = if expanded { 4.0 } else { 3.0 };
                 let count = Section::ALL.len() + utilities.len();
                 // Several messages leave a small window little room: the icons shrink a bit first.
@@ -60,11 +78,7 @@ impl ModsApp {
                 let nav_size = if fitting >= 32.0 { 32.0 } else { size };
                 let mut nav_buttons = |ui: &mut Ui| {
                     for section in Section::ALL {
-                        let enabled = match section {
-                            Section::Home | Section::Fix | Section::Settings => true,
-                            Section::Mods => self.game_dir.is_some(),
-                            Section::Loadouts => frame.has_ready_mods,
-                        };
+                        let enabled = self.can_open(section);
                         let badge = match section {
                             Section::Mods => mods_badge.as_deref(),
                             _ => None,

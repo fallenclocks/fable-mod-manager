@@ -15,6 +15,69 @@ pub(crate) struct FrameFacts {
     pub(crate) attention: Vec<AttentionItem>,
 }
 
+/// What the keys need to know about the mod list as it was last drawn.
+#[derive(Debug, Default)]
+pub(super) struct ListKeys {
+    /// The one mod whose row the Tab key stops at.
+    pub(super) stop: Option<String>,
+    /// The name in that row, which stands for the whole row.
+    pub(super) title: Option<egui::Id>,
+    /// Something in that row has the keyboard focus.
+    pub(super) has_focus: bool,
+    /// The row takes the focus as soon as it is drawn.
+    pub(super) focus_pending: bool,
+}
+
+/// Scrolls to the control that the Tab key went to.
+#[derive(Debug, Default)]
+pub(super) struct FocusInView {
+    last: Option<egui::Id>,
+    scroll_to: Option<egui::Id>,
+    /// Frames that have to follow until the scrolled place is shown.
+    settle: u8,
+}
+
+impl FocusInView {
+    fn before_drawing(&mut self, ctx: &egui::Context) {
+        if self.settle > 0 {
+            self.settle -= 1;
+            ctx.request_repaint();
+        }
+        let Some(id) = self.scroll_to.take() else {
+            return;
+        };
+        // The same request that a screen reader sends. Every control answers it.
+        let request = egui::accesskit::ActionRequest {
+            action: egui::accesskit::Action::ScrollIntoView,
+            target_tree: egui::accesskit::TreeId::ROOT,
+            target_node: id.accesskit_id(),
+            data: None,
+        };
+        ctx.input_mut(|i| i.events.push(egui::Event::AccessKitActionRequest(request)));
+        self.settle = 2;
+        ctx.request_repaint();
+    }
+
+    /// The mod list scrolls to whole rows itself; `list` is the name of its row.
+    fn after_drawing(&mut self, ctx: &egui::Context, list: Option<egui::Id>) {
+        let focused = ctx.memory(|m| m.focused());
+        if focused == self.last {
+            return;
+        }
+        self.last = focused;
+        let Some(id) = focused.filter(|_| focused != list) else {
+            return;
+        };
+        let hidden = ctx
+            .read_response(id)
+            .is_some_and(|r| !r.interact_rect.expand(1.0).contains_rect(r.rect));
+        if hidden {
+            self.scroll_to = Some(id);
+            ctx.request_repaint();
+        }
+    }
+}
+
 impl ModsApp {
     /// Renders the complete UI inside `ui` (called by both [`eframe::App::ui`] and
     /// `egui_kittest::Harness`).
@@ -59,13 +122,15 @@ impl ModsApp {
             ui.disable();
         }
 
+        self.focus_in_view.before_drawing(&ctx);
+
         // Escape closes the dialog on top, or the mod details that fill a small window.
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !self.close_top_dialog() {
             self.compact_inspector_open = false;
         }
 
         // Global shortcuts: Ctrl+K (Command Palette), Ctrl+F (Search), Ctrl+Z (Undo)
-        let wants_kb = ctx.egui_wants_keyboard_input();
+        let typing = ctx.text_edit_focused();
         if !self.is_waiting_for_jobs()
             && ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::K))
         {
@@ -83,13 +148,13 @@ impl ModsApp {
                 self.active_page = ActivePage::Mods;
                 self.search_focus_pending = true;
             }
-            if !wants_kb
+            if !typing
                 && !self.undo_stack.is_empty()
                 && ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Z))
             {
                 self.execute_undo();
             }
-            if !wants_kb
+            if !typing
                 && ctx.input(|i| {
                     i.events
                         .iter()
@@ -100,70 +165,8 @@ impl ModsApp {
             }
         }
 
-        // Mod-list keyboard navigation (Up/Down select, Space toggle, Alt+Up/Down reorder, Delete remove)
-        if self.active_page == ActivePage::Mods
-            && self.has_ready_mods_dir()
-            && !self.any_modal_open()
-            && !wants_kb
-            && ctx.memory(|m| m.focused().is_none())
-        {
-            let (alt_up, alt_down, up, down, space, delete) = ctx.input(|i| {
-                (
-                    i.modifiers.alt && i.key_pressed(egui::Key::ArrowUp),
-                    i.modifiers.alt && i.key_pressed(egui::Key::ArrowDown),
-                    !i.modifiers.alt && !i.modifiers.command && i.key_pressed(egui::Key::ArrowUp),
-                    !i.modifiers.alt
-                        && !i.modifiers.command
-                        && i.key_pressed(egui::Key::ArrowDown),
-                    i.key_pressed(egui::Key::Space),
-                    i.key_pressed(egui::Key::Delete),
-                )
-            });
-            if alt_up && !self.is_game_running() {
-                if let Some(id) = self.selected_mod_id.clone() {
-                    self.move_mod_by(&id, -1);
-                }
-            } else if alt_down && !self.is_game_running() {
-                if let Some(id) = self.selected_mod_id.clone() {
-                    self.move_mod_by(&id, 1);
-                }
-            } else if (up || down) && !self.last_visible_mod_ids.is_empty() {
-                let cur_idx = self
-                    .selected_mod_id
-                    .as_deref()
-                    .and_then(|id| self.last_visible_mod_ids.iter().position(|x| x == id));
-                let next_idx = match (cur_idx, down) {
-                    (Some(i), true) => (i + 1).min(self.last_visible_mod_ids.len() - 1),
-                    (Some(i), false) => i.saturating_sub(1),
-                    (None, _) => 0,
-                };
-                let target = self.last_visible_mod_ids[next_idx].clone();
-                self.select_mod(target, None);
-            } else if space {
-                if let Some(sel) = self.selected_mod_id.clone() {
-                    if let Some(cur_off) = self
-                        .report
-                        .as_ref()
-                        .and_then(|r| r.mods.iter().find(|m| m.mod_id == sel))
-                        .map(|m| m.player_off)
-                    {
-                        self.request_mod_toggle(sel, cur_off);
-                    }
-                }
-            } else if delete && !self.is_game_running() {
-                if let Some(sel) = self.selected_mod_id.clone() {
-                    if let Some(entry) = self
-                        .report
-                        .as_ref()
-                        .and_then(|r| r.mods.iter().find(|m| m.mod_id == sel))
-                    {
-                        if entry.managed_by_installer {
-                            self.pending_remove = Some((entry.mod_id.clone(), entry.name.clone()));
-                        }
-                    }
-                }
-            }
-        }
+        self.handle_section_keys(&ctx);
+        self.handle_list_keys(&ctx);
 
         // Accept drag-and-drop archives or folders onto the window.
         let dropped: Vec<PathBuf> = ctx.input(|i| {
@@ -264,7 +267,7 @@ impl ModsApp {
                 self.execute_undo();
             }
         }
-        self.render_sidebar(ui, p, &frame);
+        let sidebar = self.sidebar_panel(ui, p, &frame);
 
         // 4. Master-Detail Right Inspector Panel (shown only on ActivePage::Mods)
         let wide_layout = ui.available_width() >= 760.0;
@@ -275,23 +278,35 @@ impl ModsApp {
             && self.selected_mod_id.is_some()
             && wide_layout;
 
+        let mut details = None;
+        
         if show_inspector {
             let inspector_frame = egui::Frame::new()
                 .fill(p.bg_panel)
                 .inner_margin(Margin::symmetric(14, 10))
                 .stroke(Stroke::new(1.0, p.border_subtle));
-            egui::Panel::right("mod_inspector")
+            let panel = egui::Panel::right("mod_inspector")
                 .resizable(true)
                 .default_size(320.0)
-                .min_size(280.0)
+                .min_size(self.details_width.clamp(280.0, 460.0))
                 .max_size(460.0)
                 .frame(inspector_frame)
-                .show(ui, |ui| {
-                    self.render_inspector_panel(ui, &p);
-                });
+                .show(ui, |ui| ui.allocate_space(ui.available_size()).1);
+            details = Some(panel.inner);
         }
 
+        // The Tab key goes from the top bar to the page, then to the details and the sidebar.
         self.render_workspace(ui, p, &frame, wide_layout);
+        if let Some(area) = details {
+            theme::fill_area(ui, "details_area", area, |ui| self.render_inspector_panel(ui, &p));
+            // Tabs with long names push the edge, as they would inside the panel.
+            let needed = (self.tabs_width + 29.0).min(460.0);
+            if self.tabs_width > area.width() && needed > self.details_width {
+                self.details_width = needed;
+                ctx.request_discard("the tabs of the details need more room");
+            }
+        }
+        self.render_sidebar(ui, p, &frame, sidebar);
 
         // Live Drag-and-Drop Overlay whenever files hover over the window
         let hovered_count = ctx.input(|i| i.raw.hovered_files.len());
@@ -331,6 +346,7 @@ impl ModsApp {
         self.render_open_link_modal(&ctx, &p);
         self.render_job_progress(&ctx, &p);
         theme::paint_focus_ring(&ctx, &p);
+        self.focus_in_view.after_drawing(&ctx, self.list_keys.title);
 
         // Last, so a scan asked for by an edit in this frame starts right away.
         self.start_folder_opening(&ctx);
@@ -338,5 +354,85 @@ impl ModsApp {
         self.start_setup_check(&ctx);
         self.start_library_jobs(&ctx);
         self.start_background_scan(&ctx);
+    }
+
+    /// Ctrl+1 to Ctrl+5 open the pages of the sidebar.
+    fn handle_section_keys(&mut self, ctx: &egui::Context) {
+        use egui::Key::{Num1, Num2, Num3, Num4, Num5};
+        if self.any_modal_open() {
+            return;
+        }
+        for (key, section) in [Num1, Num2, Num3, Num4, Num5].into_iter().zip(Section::ALL) {
+            if ctx.input(|i| i.modifiers.command && i.key_pressed(key)) && self.can_open(section) {
+                self.navigate_to_page(section.page());
+            }
+        }
+    }
+
+    /// Keys of the mod list. They work while nothing has the focus or while a row has it.
+    fn handle_list_keys(&mut self, ctx: &egui::Context) {
+        use egui::Key;
+        let focused = ctx.memory(|m| m.focused());
+        let in_list = self.list_keys.has_focus && focused.is_some();
+        if self.active_page != ActivePage::Mods
+            || !self.has_ready_mods_dir()
+            || self.any_modal_open()
+            || egui::Popup::is_any_open(ctx)
+            || !(in_list || focused.is_none())
+        {
+            return;
+        }
+        let pressed = |key| ctx.input(|i| i.key_pressed(key) && !i.modifiers.command);
+        let alt = ctx.input(|i| i.modifiers.alt);
+        let (up, down) = (pressed(Key::ArrowUp), pressed(Key::ArrowDown));
+        if up || down {
+            // egui would move the focus to whatever is nearest.
+            ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+        }
+        let selected = self.selected_mod_id.clone();
+        if alt {
+            if let Some(id) = selected.filter(|_| (up || down) && !self.is_game_running()) {
+                self.move_mod_by(&id, if up { -1 } else { 1 });
+                self.scroll_to_mod = Some(id);
+            }
+            return;
+        }
+        if let Some(last) = self.last_visible_mod_ids.len().checked_sub(1) {
+            let current = selected
+                .as_deref()
+                .and_then(|id| self.last_visible_mod_ids.iter().position(|x| x == id));
+            let next = match current {
+                _ if pressed(Key::Home) => Some(0),
+                _ if pressed(Key::End) => Some(last),
+                None if up || down => Some(0),
+                Some(i) if down => Some((i + 1).min(last)),
+                Some(i) if up => Some(i.saturating_sub(1)),
+                _ => None,
+            };
+            if let Some(next) = next {
+                let target = self.last_visible_mod_ids[next].clone();
+                self.select_mod(target, None);
+                self.list_keys.focus_pending = true;
+                return;
+            }
+        }
+        // On a button in the row, Space presses that button.
+        let on_row = focused.is_none() || focused == self.list_keys.title;
+        if on_row && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Space)) {
+            let off = self.report.as_ref().and_then(|r| {
+                r.mods.iter().find(|m| Some(&m.mod_id) == selected.as_ref()).map(|m| m.player_off)
+            });
+            if let (Some(id), Some(off)) = (selected, off) {
+                self.request_mod_toggle(id, off);
+            }
+        } else if pressed(Key::Delete) && !self.is_game_running() {
+            let entry = self
+                .report
+                .as_ref()
+                .and_then(|r| r.mods.iter().find(|m| Some(&m.mod_id) == selected.as_ref()));
+            if let Some(entry) = entry.filter(|e| e.managed_by_installer) {
+                self.pending_remove = Some((entry.mod_id.clone(), entry.name.clone()));
+            }
+        }
     }
 }
