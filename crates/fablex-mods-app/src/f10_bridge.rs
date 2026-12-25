@@ -6,7 +6,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use fablex_install::{is_game_running, load_mods_state, save_mods_state, InstallError, ModsState};
+use fablex_install::{is_game_running, load_mods_state};
 use fablex_scene::ensure_default_fablex_toml;
 
 use crate::config_editor::{self, atomic_write_text, ConfigValue};
@@ -35,15 +35,6 @@ pub struct RuntimeBridgeStatus {
 #[must_use]
 pub fn load_f10_disabled(mods_dir: &Path) -> BTreeSet<String> {
     load_mods_state(mods_dir).0.off
-}
-
-/// Atomically writes `disabled` to `FableExtMods/_config/disabled_mods.toml`.
-pub fn save_f10_disabled(mods_dir: &Path, disabled: &BTreeSet<String>) -> Result<(), InstallError> {
-    let state = ModsState {
-        off: disabled.clone(),
-        ..ModsState::default()
-    };
-    save_mods_state(mods_dir, &state)
 }
 
 /// Inspects live game state, `fablex.toml` toggles, F10 exclusions, and recent error counts.
@@ -118,6 +109,7 @@ pub fn set_runtime_flag(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fablex_install::{save_mods_state, ModsState};
     use tempfile::TempDir;
 
     #[test]
@@ -129,7 +121,8 @@ mod tests {
         let mut excluded = BTreeSet::new();
         excluded.insert("mod_alpha".to_owned());
         excluded.insert("mod_beta".to_owned());
-        save_f10_disabled(&mods_dir, &excluded).unwrap();
+        let state = ModsState { off: excluded.clone(), ..ModsState::default() };
+        save_mods_state(&mods_dir, &state).unwrap();
         assert_eq!(load_f10_disabled(&mods_dir), excluded);
 
         set_runtime_flag(&mods_dir, "ui", "overlay_enabled", true).unwrap();

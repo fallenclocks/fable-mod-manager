@@ -33,8 +33,6 @@ impl ModsApp {
 
         let mut toggle_overlay: Option<bool> = None;
         let mut toggle_recon: Option<bool> = None;
-        let mut toggle_f10_mod: Option<(String, bool)> = None;
-        let mut clear_f10_all = false;
 
         let mut gen_bundle = false;
         let mut copy_bundle = false;
@@ -42,11 +40,6 @@ impl ModsApp {
 
         let bridge_status = f10_bridge::inspect_runtime_bridge(&mods_dir);
         let game_running = self.is_game_running();
-        let installed_ids: Vec<String> = self
-            .report
-            .as_ref()
-            .map(|r| r.mods.iter().map(|m| m.mod_id.clone()).collect())
-            .unwrap_or_default();
 
         theme::page_scroll(ui, "tools_page_scroll", 0.0, |ui| match self.tools.tab {
                 ToolsTab::Benchmark => self.render_tools_benchmark_tab(ui, p, &mods_dir),
@@ -364,29 +357,6 @@ impl ModsApp {
                                 toggle_recon = Some(recon);
                             }
 
-                            ui.add_space(6.0);
-                            ui.separator();
-                            ui.add_space(6.0);
-                            ui.horizontal(|ui| {
-                                ui.strong(format!(
-                                    "Mods that are off ({}). This is the same as the switches on the Mods page.",
-                                    bridge_status.f10_disabled.len()
-                                ));
-                                if !bridge_status.f10_disabled.is_empty()
-                                    && ui.button("Switch all on").clicked()
-                                {
-                                    clear_f10_all = true;
-                                }
-                            });
-                            ui.add_space(4.0);
-                            for mod_id in &installed_ids {
-                                let mut excluded = bridge_status.f10_disabled.contains(mod_id);
-                                if theme::checkbox(ui, p, &mut excluded, format!("{mod_id} is off"))
-                                    .changed()
-                                {
-                                    toggle_f10_mod = Some((mod_id.clone(), excluded));
-                                }
-                            }
                         });
                 }
                 ToolsTab::SupportBundle => {
@@ -576,35 +546,6 @@ impl ModsApp {
                 self.push_toast(true, format!("Could not update fablex.toml: {err}"), None);
             }
         }
-        if let Some((mod_id, exclude)) = toggle_f10_mod {
-            let mut set = bridge_status.f10_disabled;
-            if exclude {
-                set.insert(mod_id);
-            } else {
-                set.remove(&mod_id);
-            }
-            if let Err(err) = f10_bridge::save_f10_disabled(&mods_dir, &set) {
-                self.push_toast(
-                    true,
-                    format!("Could not save the switches: {err}"),
-                    None,
-                );
-            }
-            self.refresh_switches();
-        }
-        if clear_f10_all {
-            if let Err(err) =
-                f10_bridge::save_f10_disabled(&mods_dir, &std::collections::BTreeSet::new())
-            {
-                self.push_toast(
-                    true,
-                    format!("Could not save the switches: {err}"),
-                    None,
-                );
-            }
-            self.refresh_switches();
-        }
-
         if gen_bundle {
             self.request_read(LibraryRead::SupportReport);
         }
