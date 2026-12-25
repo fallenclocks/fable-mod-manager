@@ -108,6 +108,15 @@ impl ModsApp {
                 );
             }
         }
+        let mod_updates = self.known_mod_updates();
+        if mod_updates > 0 && self.active_page != ActivePage::Updates {
+            push(
+                rank::TIDY,
+                format!("{} a newer version.", count(mod_updates, "mod has", "mods have")),
+                false,
+                vec![("See updates", AttentionAction::Open(ActivePage::Updates))],
+            );
+        }
         // Nothing else can be said before there is a game.
         let checks = if self.game_dir.is_some() { checks } else { &[] };
         if game_running {

@@ -321,6 +321,7 @@ impl ModsApp {
         let mut add_after_rule: Option<String> = None;
         let mut remove_after_rule: Option<String> = None;
         let mut link_action = None;
+        let mut show_updates = false;
 
         let deps = self.dependency_status(&entry.mod_id);
         let requires_list = self
@@ -448,6 +449,16 @@ impl ModsApp {
                     });
 
                 link_action = self.source_links.render_inspector_card(ui, p, entry);
+                if let Some(new) = self.new_version(entry) {
+                    let text = format!("Update available: {}", new.version);
+                    ui.add_space(8.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new(text).strong().color(p.accent_highlight));
+                        if ui.button("See update").clicked() {
+                            show_updates = true;
+                        }
+                    });
+                }
 
                 // Out-of-order dependency warning (BG3MM / LOOT style)
                 if !late_deps.is_empty() {
@@ -766,6 +777,9 @@ impl ModsApp {
                 });
             });
 
+        if show_updates {
+            self.navigate_to_page(crate::app::ActivePage::Updates);
+        }
         if let Some(action) = link_action {
             self.apply_inspector_link_action(ui.ctx(), entry, action);
         }

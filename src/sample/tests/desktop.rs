@@ -1074,7 +1074,7 @@ label = "Style"
 options = [{ value = "deep", label = "Deep blue" }, { value = "aurora", label = "Northern lights" }]
 "#;
 
-    /// Downloads and the Nexus Mods account, against the stand-in for the sites.
+    /// Downloads, the Nexus Mods account and newer versions, against the stand-in for the sites.
     fn capture_online(look: Look) {
         use fablex_mods_app::online::link_handler::{LinkHandler, LinkRegistry, MemoryRegistry, RegistryText};
         use fablex_mods_app::online::mock::{MockSites, Trouble, GOOD_KEY};
@@ -1170,6 +1170,20 @@ options = [{ value = "deep", label = "Deep blue" }, { value = "aurora", label = 
         g.click("Install");
         g.wait_for("Dismiss");
         g.click("Dismiss");
+
+        // A newer version of it.
+        sites.add_file(12, 400, "1.1", &zip("boots", "1.1.0"));
+        sites.state().updates.push((345, 400));
+        g.click("Settings");
+        g.click("Updates");
+        g.h.get_by_label("Check mods for updates").scroll_to_me();
+        g.h.run();
+        g.shot("online-updates");
+        g.h.get_by_label("Check mods for updates").click();
+        g.wait_for("Download 1.1");
+        g.h.get_by_label("Download 1.1").scroll_to_me();
+        g.h.run();
+        g.shot("online-updates-found");
 
         // Nexus Mods wants no more requests for a while.
         sites.state().trouble = Trouble::Limited;

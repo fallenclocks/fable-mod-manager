@@ -15,6 +15,7 @@ pub(crate) mod nexus;
 pub mod nxm;
 pub(crate) mod oauth;
 pub mod secrets;
+pub(crate) mod updates;
 pub mod web;
 
 /// Fable's name in Nexus Mods addresses, the `fable` in `nexusmods.com/fable/mods/1`.

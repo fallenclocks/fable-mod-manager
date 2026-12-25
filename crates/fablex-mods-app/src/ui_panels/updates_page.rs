@@ -233,6 +233,7 @@ impl ModsApp {
                     }
                 });
                 ui.add_space(12.0);
+                self.render_mod_updates(ui, p);
                 // Manual checksum check, for files downloaded in a browser.
                 egui::CollapsingHeader::new("Advanced")
                     .id_salt("updates_advanced")

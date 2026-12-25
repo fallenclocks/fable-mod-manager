@@ -354,3 +354,41 @@ fn walkdir(dir: &Path) -> Vec<PathBuf> {
     let paths = fs::read_dir(dir).unwrap().map(|e| e.unwrap().path());
     paths.flat_map(|p| if p.is_dir() { walkdir(&p) } else { vec![p] }).collect()
 }
+
+#[test]
+fn newer_versions_are_looked_for_only_on_a_click_and_not_twice() {
+    for premium in [true, false] {
+        let mut b = Bench::signed_in(premium);
+        b.page(ActivePage::Updates);
+        assert!(!b.sees("Check mods for updates"), "no mod came from a site");
+        b.outside(&pass());
+        b.until(is_ready);
+        b.click_install_and_confirm("boots");
+        b.sites.add_file(12, 400, "1.1", &mod_zip("boots", "1.1.0"));
+        b.sites.state().updates.push((345, 400));
+        let before = b.asked();
+        b.page(ActivePage::Updates);
+        assert_eq!(b.asked(), before);
+        b.click("Check mods for updates");
+        b.until(|app| app.known_mod_updates() == 1);
+        assert!(b.sees("1.0.0 → 1.1") && b.sees("Fixes the boots."));
+        let before = b.asked();
+        b.click("Check mods for updates");
+        b.w.h.run_steps(5);
+        assert_eq!(b.asked(), before, "the answer is still fresh");
+        b.page(ActivePage::Mods);
+        assert!(b.sees("1 mod has a newer version."));
+        b.page(ActivePage::Updates);
+        if premium {
+            b.click("Download 1.1");
+            b.until(is_ready);
+            b.click_install_and_confirm("boots");
+            b.until(|app| app.known_mod_updates() == 0);
+        } else {
+            b.click("Open the mod's page…");
+            b.click("Open in browser");
+            let opened = b.opened.0.lock().unwrap().join("");
+            assert_eq!(opened, "https://www.nexusmods.com/fable/mods/12?tab=files&file_id=400&nmm=1");
+        }
+    }
+}

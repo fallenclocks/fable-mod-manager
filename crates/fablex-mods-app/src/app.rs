@@ -79,6 +79,7 @@ mod game_search_tests;
 mod header;
 mod install_modals;
 pub(crate) mod library_jobs;
+mod mod_updates;
 mod modpack_dialog;
 mod mods_page;
 mod navigation;

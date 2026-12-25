@@ -101,6 +101,7 @@ pub(crate) struct OnlineState {
     account_problem: Option<String>,
     /// Files that were downloaded since the app started, for the install that follows.
     arrived: BTreeMap<PathBuf, Arrived>,
+    pub(super) updates: super::mod_updates::ModUpdates,
 }
 
 /// What a click on a download does.
@@ -273,6 +274,7 @@ impl ModsApp {
     /// Collects what has ended and starts the next one.
     pub(super) fn poll_downloads(&mut self, ctx: &egui::Context) {
         self.collect_sign_in();
+        self.collect_mod_updates();
         let mut said = Vec::new();
         let mut gone = Vec::new();
         for d in &mut self.online.downloads {
