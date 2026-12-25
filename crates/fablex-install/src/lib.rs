@@ -22,6 +22,7 @@ pub mod save_backups;
 pub mod save_recovery;
 pub mod source_link;
 pub mod state;
+mod origin;
 mod transaction;
 mod unpack_progress;
 
@@ -64,6 +65,7 @@ pub use loadouts::{
     LoadoutDiff, LoadoutPreview, LoadoutUndoSnapshot, LOADOUTS_REL_DIR, LOADOUT_SCHEMA_VERSION,
     SHARE_CODE_PREFIX,
 };
+pub use origin::{is_github_name, is_nexus_game, ModOrigin};
 pub use program_files::{find_program_files, is_program_file, ProgramFiles};
 pub use marker::{
     read_install_marker, write_install_marker, InstallMarker, INSTALL_MARKER_FILE,
@@ -157,6 +159,9 @@ pub struct PlannedModInstall {
     /// Link to write into the install record. Starts as the replaced version's link, so an update
     /// keeps it unless the caller changes this field before [`commit_install`].
     pub source_url: Option<SourceUrl>,
+    /// The published file this comes from, for the install record. Set by the caller, never read
+    /// from the archive or from the replaced version.
+    pub origin: Option<ModOrigin>,
 }
 
 /// Preview metadata for a standalone ID table staged for installation.
@@ -458,6 +463,7 @@ fn stage_mod(
         already_installed,
         existing_has_marker,
         source_url: existing_marker.and_then(|m| m.source_url),
+        origin: None,
     })
 }
 
@@ -587,6 +593,7 @@ fn commit_install_with(
                 let mut marker =
                     InstallMarker::new(&item.manifest.mod_id, &item.archive_name, &item.sha256);
                 marker.source_url.clone_from(&item.source_url);
+                marker.origin.clone_from(&item.origin);
                 write_install_marker(&item.staged_dir, &marker)?;
             }
 

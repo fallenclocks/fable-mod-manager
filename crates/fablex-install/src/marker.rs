@@ -8,6 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::error::InstallError;
+use crate::origin::{lenient_origin, ModOrigin};
 use crate::source_link::{lenient_url, SourceUrl};
 use crate::state::atomic_write;
 
@@ -43,6 +44,13 @@ pub struct InstallMarker {
         skip_serializing_if = "Option::is_none"
     )]
     pub source_url: Option<SourceUrl>,
+    /// The published file this mod was installed from, when the app downloaded it itself.
+    #[serde(
+        default,
+        deserialize_with = "lenient_origin",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub origin: Option<ModOrigin>,
 }
 
 impl InstallMarker {
@@ -64,6 +72,7 @@ impl InstallMarker {
             installed_unix_secs: now,
             fablex_version: env!("CARGO_PKG_VERSION").to_owned(),
             source_url: None,
+            origin: None,
         }
     }
 }

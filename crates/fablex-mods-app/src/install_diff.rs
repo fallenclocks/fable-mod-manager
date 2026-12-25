@@ -217,6 +217,7 @@ mod tests {
             already_installed: true,
             existing_has_marker: true,
             source_url: None,
+            origin: None,
         };
 
         let diff = compute_update_diff(&item).unwrap();
