@@ -287,7 +287,7 @@ pub struct ModsApp {
     active_install_diffs: Vec<Option<ModUpdateDiff>>,
     pending_remove: Option<(String, String)>,
     pub(crate) pending_disable_guard: Option<(String, String, Vec<String>)>,
-    pub(crate) doctor_report_text: Option<String>,
+    pub(crate) setup_report: Option<fablex_cli::commands::doctor::DoctorReport>,
     last_refresh: Instant,
     scanner: Scanner,
     /// Refresh problem already shown to the player.
@@ -462,7 +462,7 @@ impl ModsApp {
             active_install_diffs: Vec::new(),
             pending_remove: None,
             pending_disable_guard: None,
-            doctor_report_text: None,
+            setup_report: None,
             last_refresh: Instant::now(),
             scanner: Scanner::default(),
             scan_problem: None,

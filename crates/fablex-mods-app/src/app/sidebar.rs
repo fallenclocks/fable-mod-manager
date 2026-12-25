@@ -142,6 +142,15 @@ impl ModsApp {
         }
     }
 
+    /// Opens the game folder in Explorer.
+    pub(crate) fn open_game_folder(&mut self) {
+        if let Some(ref dir) = self.game_dir {
+            if let Err(err) = self.platform.open_local_path(dir) {
+                self.push_toast(true, err, None);
+            }
+        }
+    }
+
     /// Opens the mods folder in Explorer.
     pub(crate) fn open_mods_folder(&mut self) {
         if let Some(ref dir) = self.mods_dir {

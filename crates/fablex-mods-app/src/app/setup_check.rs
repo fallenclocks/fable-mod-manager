@@ -4,17 +4,20 @@
 //! time. A result is only shown when nothing was edited since the check began; otherwise it is
 //! thrown away and the check runs again.
 
+use fablex_cli::commands::doctor::DoctorReport;
+
 use super::background::Job;
 use super::*;
+use crate::setup_report::SetupFacts;
 
 /// Runs the check and returns the report. Tests replace it to hold or fail a check.
-pub(super) type CheckFn = Arc<dyn Fn(&DoctorOptions) -> String + Send + Sync>;
+pub(super) type CheckFn = Arc<dyn Fn(&DoctorOptions) -> DoctorReport + Send + Sync>;
 
 /// The check that is due or running, if any.
 pub(super) struct SetupCheck {
     /// The player is waiting for a report.
     wanted: bool,
-    active: Option<(u64, Job<String>)>,
+    active: Option<(u64, Job<DoctorReport>)>,
     pub(super) check: CheckFn,
 }
 
@@ -23,7 +26,7 @@ impl Default for SetupCheck {
         Self {
             wanted: false,
             active: None,
-            check: Arc::new(|options| format_report_text(&run_doctor(options))),
+            check: Arc::new(run_doctor),
         }
     }
 }
@@ -47,7 +50,7 @@ impl ModsApp {
         if self.setup_check.wanted {
             return;
         }
-        self.doctor_report_text = None;
+        self.setup_report = None;
         self.setup_check.wanted = true;
         if !self.auto_refresh_enabled {
             self.finish_setup_check();
@@ -57,7 +60,7 @@ impl ModsApp {
     /// Forgets the report: the player left the page or opened another folder.
     pub(crate) fn drop_setup_check(&mut self) {
         self.setup_check.wanted = false;
-        self.doctor_report_text = None;
+        self.setup_report = None;
     }
 
     /// Ends the check on the calling thread, for when background work is switched off.
@@ -108,13 +111,31 @@ impl ModsApp {
         }
     }
 
-    fn show_setup_check(&mut self, result: Result<String, String>) {
+    fn show_setup_check(&mut self, result: Result<DoctorReport, String>) {
         self.setup_check.wanted = false;
         match result {
-            Ok(report) => self.doctor_report_text = Some(report),
+            Ok(report) => self.setup_report = Some(report),
             Err(err) => {
                 self.push_toast(true, format!("Could not check your setup: {err}"), None);
             }
+        }
+    }
+
+    /// The whole report as the doctor writes it, for a helper.
+    pub(crate) fn setup_report_text(&self) -> Option<String> {
+        self.setup_report.as_ref().map(format_report_text)
+    }
+
+    /// What the app knows about FableExt that the report does not.
+    pub(crate) fn setup_facts(&self) -> SetupFacts<'_> {
+        let missing = self.game_files.can_install.then(|| self.fableext_status());
+        SetupFacts {
+            practice: self.in_sample_mode,
+            fableext_problem: missing.as_ref().and_then(crate::mod_insights::problem_with_fableext),
+            fableext_button: self.fableext_button_label(),
+            mods_off: self.vanilla_unmounted
+                || self.game_files.bypassed
+                || missing.is_some_and(|f| f.bypassed),
         }
     }
 

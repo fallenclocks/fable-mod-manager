@@ -227,6 +227,19 @@ mod gallery {
             self.h.run();
         }
 
+        /// Background work has to end before its page can be shown.
+        fn wait_for(&mut self, label: &str) {
+            for _ in 0..1000 {
+                if self.h.query_all_by_label(label).next().is_some() {
+                    self.h.run();
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                self.h.step();
+            }
+            panic!("'{label}' never showed");
+        }
+
         fn escape(&mut self) {
             self.h.key_press(egui::Key::Escape);
             self.h.run();
@@ -412,7 +425,7 @@ mod gallery {
         // A real-looking game folder: the checklist, then problems that need attention.
         let game = base.0.join("Fable");
         std::fs::create_dir_all(&game).unwrap();
-        std::fs::write(game.join("Fable.exe"), b"MZ").unwrap();
+        std::fs::write(game.join("Fable.exe"), PROGRAM).unwrap();
         let mut g = Gallery::new(
             ModsApp::new(Some(game.clone()), vec![], Box::new(NoShell)),
             look,
@@ -533,7 +546,7 @@ mod gallery {
         std::fs::create_dir_all(mods.join("_bin")).unwrap();
         std::fs::write(mods.join("_bin/fablex_core.dll"), b"MZ core").unwrap();
         std::fs::write(game.join("version.dll"), b"MZ FABLEX_PROXY_BOOT").unwrap();
-        std::fs::write(game.join("Fable.exe"), b"MZ").unwrap();
+        std::fs::write(game.join("Fable.exe"), PROGRAM).unwrap();
         for i in 0..200 {
             let dir = mods.join(format!("mod_{i:03}"));
             std::fs::create_dir_all(dir.join("assets")).unwrap();
@@ -591,7 +604,7 @@ mod gallery {
         std::fs::create_dir_all(friend.join("FableExtMods/_bin")).unwrap();
         std::fs::write(friend.join("FableExtMods/_bin/fablex_core.dll"), b"MZ core").unwrap();
         std::fs::write(friend.join("version.dll"), b"MZ FABLEX_PROXY_BOOT").unwrap();
-        std::fs::write(friend.join("Fable.exe"), b"MZ").unwrap();
+        std::fs::write(friend.join("Fable.exe"), PROGRAM).unwrap();
         for with_mods in [true, false] {
             let pack = if with_mods {
                 pack.clone()
@@ -606,6 +619,14 @@ mod gallery {
         }
     }
 
+    /// The least that counts as a Windows program.
+    const PROGRAM: [u8; 68] = {
+        let mut bytes = [0; 68];
+        (bytes[0], bytes[1], bytes[60]) = (b'M', b'Z', 64);
+        (bytes[64], bytes[65]) = (b'P', b'E');
+        bytes
+    };
+
     /// A library with FableExt and `ids` in it.
     fn ready_game(base: &Path, ids: &[(&str, &str)]) -> PathBuf {
         let game = base.join("Fable");
@@ -615,7 +636,7 @@ mod gallery {
         }
         std::fs::write(mods.join("_bin/fablex_core.dll"), b"MZ core").unwrap();
         std::fs::write(game.join("version.dll"), b"MZ FABLEX_PROXY_BOOT").unwrap();
-        std::fs::write(game.join("Fable.exe"), b"MZ").unwrap();
+        std::fs::write(game.join("Fable.exe"), PROGRAM).unwrap();
         for (id, name) in ids {
             std::fs::create_dir_all(mods.join(id)).unwrap();
             let manifest =
@@ -720,6 +741,29 @@ mod gallery {
         g.click("Mod settings");
         g.click("More Number of stars");
         g.shot("settings-own-names");
+
+        // The setup check: all well, then several things wrong at once.
+        g.click("Fix a problem");
+        g.click("Check my setup");
+        g.wait_for("Looks good");
+        g.shot("check-good");
+        let mods = game.join("FableExtMods");
+        std::fs::create_dir_all(mods.join("download/lost_mod")).unwrap();
+        std::fs::write(
+            mods.join("download/lost_mod/manifest.json"),
+            r#"{"schema_version":1,"mod_id":"lost_mod","name":"Lost mod","version":"1.0.0"}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            mods.join("sword_glow/manifest.json"),
+            r#"{"schema_version":1,"mod_id":"sword_glow","name":"Sword Glow","version":"1.0.0","dependencies":{"glow_lib":"*"}}"#,
+        )
+        .unwrap();
+        std::fs::create_dir_all(mods.join("_runtime/crash_reports")).unwrap();
+        std::fs::write(mods.join("_runtime/crash_reports/crash_report_1.zip"), b"x").unwrap();
+        g.click("Check again");
+        g.wait_for("Some mods will not work.");
+        g.shot("check-problems");
     }
 
     const SKY_SETTINGS: &str = "stars = 400\nshooting_stars = true\nmoon_size = 1.25\n\

@@ -20,6 +20,9 @@ pub(crate) enum AttentionAction {
     AcceptGameUpdate,
     ShowUnsavedSettings,
     ReviewOldCopies,
+    OpenModsFolder,
+    OpenGameFolder,
+    OpenTool(ToolsTab),
 }
 
 /// One problem or temporary state, in plain words, with what can be done about it.
@@ -189,6 +192,9 @@ impl ModsApp {
             AttentionAction::AcceptGameUpdate => self.accept_game_update(),
             AttentionAction::ShowUnsavedSettings => self.show_unsaved_settings(),
             AttentionAction::ReviewOldCopies => self.open_old_copies(),
+            AttentionAction::OpenModsFolder => self.open_mods_folder(),
+            AttentionAction::OpenGameFolder => self.open_game_folder(),
+            AttentionAction::OpenTool(tab) => self.open_tool(tab),
         }
     }
 

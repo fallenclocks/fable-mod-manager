@@ -68,6 +68,8 @@ mod scan;
 
 mod setting_drafts;
 #[cfg(windows)]
+mod setup_report;
+#[cfg(windows)]
 mod source_links_ui;
 #[cfg(windows)]
 pub mod support_bundle;

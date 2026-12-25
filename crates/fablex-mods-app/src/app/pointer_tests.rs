@@ -1010,3 +1010,26 @@ fn the_crash_finder_keeps_its_answers_in_view_with_many_mods() {
     let mods = w.app().report.as_ref().unwrap();
     assert!(mods.mods.iter().all(|m| !m.player_off));
 }
+
+#[test]
+fn the_setup_check_offers_the_fix_and_copies_the_whole_report() {
+    let game = TempDir::new().unwrap();
+    make_library(game.path(), &["mod_a"]);
+    let mut program = vec![0_u8; 68];
+    program[..2].copy_from_slice(b"MZ");
+    program[60] = 64;
+    program[64..66].copy_from_slice(b"PE");
+    fs::write(game.path().join("Fable.exe"), program).unwrap();
+    let mut w = window_on(game, ViewDensity::Compact, [640.0, 400.0]);
+    w.h.state_mut().navigate_to_page(ActivePage::Doctor);
+    w.h.run();
+    assert!(w.h.query_by_label("Your game was found.").is_some());
+    w.click(w.rect("Copy report").center(), LEFT);
+    assert!(w.h.query_by_label("Report copied.").is_some());
+    let text = w.app().setup_report_text().unwrap();
+    assert!(text.contains("[FAIL]") && text.contains("version.dll"));
+    let label = w.app().fableext_button_label();
+    let button = w.h.get_all_by_label(label).last().unwrap().rect();
+    w.click(button.center(), LEFT);
+    assert!(w.app().any_modal_open(), "the fix opens FableExt setup");
+}

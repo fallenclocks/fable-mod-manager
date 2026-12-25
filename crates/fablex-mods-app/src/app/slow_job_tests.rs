@@ -86,7 +86,11 @@ fn hold_checks(app: &mut ModsApp) -> Gate {
         let number = number.fetch_add(1, Ordering::SeqCst) + 1;
         pass();
         let dir = options.game_dir.as_ref().unwrap().file_name().unwrap();
-        format!("report {number} of {}", dir.to_string_lossy())
+        let mut report = fablex_cli::commands::doctor::inspect_install(options);
+        report.checks.truncate(1);
+        report.checks[0].id = "test".to_owned();
+        report.checks[0].title = format!("report {number} of {}", dir.to_string_lossy());
+        report
     });
     gate
 }
@@ -256,7 +260,7 @@ fn setup_check_from_before_an_edit_is_run_again() {
     let start = Instant::now();
     while gate.entered.try_recv().is_err() {
         assert!(start.elapsed() < BROKEN);
-        assert!(h.state().doctor_report_text.is_none(), "the old report is not shown");
+        assert!(h.state().setup_report.is_none(), "the old report is not shown");
         h.step();
     }
     gate.release();
@@ -296,7 +300,7 @@ fn setup_check_is_dropped_when_the_page_or_folder_changes() {
     h.state_mut().navigate_to_page(ActivePage::Mods);
     gate.release();
     h.run_steps(5);
-    assert!(h.state().doctor_report_text.is_none());
+    assert!(h.state().setup_report.is_none());
 }
 
 #[test]

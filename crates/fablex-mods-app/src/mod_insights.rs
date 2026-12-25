@@ -266,6 +266,11 @@ fn fableext_problem(input: &ReadinessInput<'_>) -> Option<&'static str> {
         };
         return missing.then_some("FableExt isn't fully installed, so mods will not load.");
     };
+    problem_with_fableext(status)
+}
+
+/// Why FableExt in the state `status` cannot load mods, or `None` when it can.
+pub(crate) fn problem_with_fableext(status: &FableExtStatus) -> Option<&'static str> {
     match status.state {
         InstalledState::Installed => None,
         _ if status.other_mod_loader => {

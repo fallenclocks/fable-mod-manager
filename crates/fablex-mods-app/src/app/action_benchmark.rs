@@ -190,7 +190,7 @@ fn how_long_each_action_blocks_the_window() {
         b.time(
             "check my setup",
             |app| app.navigate_to_page(ActivePage::Doctor),
-            |app| app.doctor_report_text.is_some(),
+            |app| app.setup_report.is_some(),
         );
         for page in [
             ActivePage::Mods,
