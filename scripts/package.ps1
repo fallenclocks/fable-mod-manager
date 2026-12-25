@@ -4,6 +4,25 @@ param([switch]$SkipBuild)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+
+# Stops when a file names a folder of the PC it was built on, such as C:\Users\<name>.
+function Assert-NoLocalPath([string[]]$Files, [string[]]$Folders) {
+    $latin1 = [Text.Encoding]::GetEncoding(28591)
+    foreach ($file in $Files) {
+        $content = $latin1.GetString([IO.File]::ReadAllBytes($file))
+        foreach ($folder in $Folders) {
+            foreach ($path in $folder, $folder.Replace('\', '/'), $folder.Replace('\', '\\')) {
+                foreach ($encoding in [Text.Encoding]::UTF8, [Text.Encoding]::Unicode) {
+                    $needle = $latin1.GetString($encoding.GetBytes($path))
+                    if ($content.IndexOf($needle, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+                        throw "$(Split-Path -Leaf $file) contains a folder name of this PC. Package without -SkipBuild, and check the paths this script replaces."
+                    }
+                }
+            }
+        }
+    }
+}
+
 Push-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 try {
     $framework = (Resolve-Path -LiteralPath '../fable-ext').Path
@@ -22,12 +41,32 @@ try {
     $version = ($metadata | ConvertFrom-Json).packages[0].version
     $archive = "fable-mod-manager-v$version-win64.zip"
 
+    # Rust puts the paths of source files into the program, for crash messages. Here they would
+    # name the Windows user, so they are replaced with short names.
+    $sysroot = rustc --print sysroot
+    if ($LASTEXITCODE -ne 0) { throw 'Could not find the Rust toolchain.' }
+    $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
+    $sources = Split-Path -Parent $framework
+    # When more than one fits, rustc uses the last. The narrower folders come later.
+    $renamed = @(@($env:USERPROFILE, 'home'), @($sources, 'src'), @($sysroot, 'rust'), @($cargoHome, 'cargo'))
+
+    # A folder of its own, so that this never replaces the program of a normal build.
+    $target = 'target/package'
     if (-not $SkipBuild) {
-        cargo build --release --locked --offline --bin fable-mod-manager --target-dir target
+        $flags = $renamed | ForEach-Object { ConvertTo-Json "--remap-path-prefix=$($_[0])=$($_[1])" }
+        New-Item -ItemType Directory -Force -Path $target | Out-Null
+        # Cargo adds these to the flags in .cargo/config.toml. RUSTFLAGS would replace those.
+        [IO.File]::WriteAllText((Join-Path (Get-Location) "$target/paths.toml"),
+            "[target.x86_64-pc-windows-msvc]`nrustflags = [$($flags -join ', ')]`n")
+        if ($env:RUSTFLAGS -or $env:CARGO_ENCODED_RUSTFLAGS) { throw 'Clear RUSTFLAGS before packaging.' }
+        cargo build --release --locked --offline --bin fable-mod-manager --target-dir $target --config "$target/paths.toml"
         if ($LASTEXITCODE -ne 0) { throw 'Manager build failed.' }
     }
-    $exe = 'target/release/fable-mod-manager.exe'
-    python "$framework/scripts/release/check_pe_imports.py" --require-pdb --pdb-dir target/release $exe
+    $exe = "$target/release/fable-mod-manager.exe"
+    # Windows PowerShell and Explorer read this too. It catches an old build with -SkipBuild.
+    $built = (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion
+    if ($built -ne $version) { throw "The built program is version $built, not $version. Package without -SkipBuild." }
+    python "$framework/scripts/release/check_pe_imports.py" --require-pdb --pdb-dir "$target/release" $exe
     if ($LASTEXITCODE -ne 0) { throw 'Windows binary or symbol verification failed.' }
 
     $dist = (New-Item -ItemType Directory -Force -Path 'target/dist').FullName
@@ -46,6 +85,7 @@ try {
 
         $zip = Join-Path $work $archive
         $files = (Get-ChildItem -LiteralPath $stage -File).FullName
+        Assert-NoLocalPath $files ($renamed | ForEach-Object { $_[0] })
         Compress-Archive -LiteralPath $files -DestinationPath $zip -CompressionLevel Optimal
         $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
         Set-Content -LiteralPath "$zip.sha256" -Value "$hash  $archive" -Encoding ascii
