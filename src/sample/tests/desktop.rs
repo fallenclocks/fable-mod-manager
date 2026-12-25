@@ -108,6 +108,7 @@ mod gallery {
     use fablex_mods_app::fableext_setup::{CancelFlag, FableExtBackend, FABLEEXT_REPO};
     use fablex_mods_app::updater::{RemoteRelease, UpdateBackend, UpdateCheckOutcome, Version};
     use fablex_mods_app::ThemeMode;
+    use egui_kittest::kittest::NodeT;
     use std::sync::{Arc, Mutex, PoisonError};
 
     static GRAPHICS: Mutex<()> = Mutex::new(());
@@ -238,6 +239,56 @@ mod gallery {
                 self.h.step();
             }
             panic!("'{label}' never showed");
+        }
+
+        /// Clicks with the mouse, where a person would: on something that can be seen.
+        fn point(&mut self, label: &str) {
+            fn find<'a>(g: &'a Gallery, label: &'a str) -> egui_kittest::Node<'a> {
+                let mut all: Vec<_> = g.h.get_all_by_label_contains(label).collect();
+                let named = |n: &egui_kittest::Node<'_>| n.accesskit_node().label().as_deref() == Some(label);
+                let at = all.iter().rposition(named).unwrap_or(all.len() - 1);
+                all.swap_remove(at)
+            }
+            find(self, label).scroll_to_me();
+            for _ in 0..8 {
+                self.h.step();
+            }
+            let at = find(self, label).rect().center();
+            assert!(self.h.ctx.content_rect().contains(at), "{label} is out of the window");
+            self.h.hover_at(at);
+            self.h.step();
+            for pressed in [true, false] {
+                self.h.event(egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                });
+                self.h.step();
+            }
+            self.h.run();
+        }
+
+        fn keys(&mut self, keys: &[egui::Key]) {
+            for key in keys {
+                self.h.key_press(*key);
+                self.h.run();
+            }
+        }
+
+        /// Presses Tab until the control called `label` has the focus.
+        fn tab_to(&mut self, label: &str) {
+            for _ in 0..80 {
+                self.keys(&[egui::Key::Tab]);
+                let there = self
+                    .h
+                    .query_all_by_label_contains(label)
+                    .any(|n| n.accesskit_node().is_focused());
+                if there {
+                    return;
+                }
+            }
+            panic!("Tab never reached {label}");
         }
 
         fn escape(&mut self) {
@@ -781,6 +832,94 @@ mod gallery {
         capture_modpack(&base.0.join("pack"), look);
     }
 
+    /// Whole visits from start to end, with the mouse or the keyboard only.
+    fn capture_walkthrough(look: Look) {
+        use egui::Key;
+        let _turn = GRAPHICS.lock().unwrap_or_else(PoisonError::into_inner);
+
+        // Someone who has no game yet.
+        let base = Scratch::new();
+        let mut app = manager(&base);
+        app.set_update_backend(Arc::new(Unasked));
+        let mut g = Gallery::new(app, look);
+        g.point("No thanks");
+        g.point("Open practice library");
+        g.point("Mods");
+        g.point("Muscle Morph (");
+        g.shot("walk-new-1-switch");
+        g.point("Undo");
+        g.point("Loadouts");
+        g.point("Loadout name");
+        g.h.event(egui::Event::Text("Evening".to_owned()));
+        g.h.run();
+        g.point("Save loadout");
+        g.shot("walk-new-2-loadout");
+        g.point("Fix a problem");
+        g.point("Check my setup");
+        g.wait_for("Check again");
+        g.shot("walk-new-3-check");
+        g.point("Leave practice");
+        g.shot("walk-new-4-left");
+
+        // The keyboard alone.
+        let mut g = Gallery::new(manager(&base), look);
+        g.tab_to("Open practice library");
+        g.keys(&[Key::Enter]);
+        g.keys(&[Key::ArrowDown, Key::ArrowDown, Key::Space]);
+        g.shot("walk-keys-1-switched");
+        g.keys(&[Key::Enter]);
+        g.tab_to("Mod settings");
+        g.keys(&[Key::Enter]);
+        g.shot("walk-keys-2-details");
+        g.tab_to("Loadouts");
+        g.keys(&[Key::Enter]);
+        g.tab_to("Loadout name");
+        g.h.event(egui::Event::Text("By keyboard".to_owned()));
+        g.h.run();
+        g.tab_to("Save loadout");
+        g.keys(&[Key::Space]);
+        g.tab_to("Preview By keyboard");
+        g.keys(&[Key::Enter]);
+        g.shot("walk-keys-3-loadout");
+
+        // Many mods and a crash: from the notice to the mod that crashes.
+        let ids: Vec<(String, String)> =
+            (0..200).map(|i| (format!("mod_{i:03}"), format!("Albion Tweak {i:03}"))).collect();
+        let ids: Vec<(&str, &str)> = ids.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        let game = ready_game(&base.0.join("many"), &ids);
+        let mods = game.join("FableExtMods");
+        std::fs::create_dir_all(mods.join("_runtime/logs")).unwrap();
+        std::fs::write(
+            mods.join("_runtime/logs/fablex.jsonl"),
+            r#"{"timestamp":"2027-02-20T19:04:12Z","level":"error","mod_id":"mod_042","code":"FX-E401","message":"script stopped"}"#,
+        )
+        .unwrap();
+        let mut g = open(&game, look);
+        g.point("Open logs");
+        g.shot("walk-crash-1-logs");
+        g.point("Find a crashing mod");
+        g.shot("walk-crash-2-start");
+        g.point("Start");
+        for _ in 0..12 {
+            if g.h.query_by_label("It crashed").is_none() {
+                break;
+            }
+            let bad_is_on = !fablex_install::load_mods_state(&mods).0.off.contains("mod_137");
+            g.point(if bad_is_on { "It crashed" } else { "It worked" });
+        }
+        g.shot("walk-crash-3-found");
+
+        // Someone who just updated the manager and has old copies.
+        let game = ready_game(&base.0.join("updated"), &[("night_sky", "Night Sky")]);
+        let mut g = open(&game, look);
+        g.h.state_mut().set_whats_new(Some(0), |_| {});
+        g.h.run();
+        g.point("Got it");
+        g.shot("walk-updated-1-home");
+        g.point("Settings");
+        g.shot("walk-updated-2-settings");
+    }
+
     /// A friend's modpack: new mods, another version, missing ones, and one with a program in it.
     fn capture_modpack(base: &Path, look: Look) {
         let theirs = ready_game(&base.join("friend"), &[
@@ -906,6 +1045,18 @@ options = [{ value = "deep", label = "Deep blue" }, { value = "aurora", label = 
                 #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
                 fn capture_extras_light() {
                     capture_extras(Look { size: $size, zoom: $zoom, mode: ThemeMode::Light });
+                }
+
+                #[test]
+                #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
+                fn capture_walkthrough_dark() {
+                    capture_walkthrough(Look { size: $size, zoom: $zoom, mode: ThemeMode::Dark });
+                }
+
+                #[test]
+                #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
+                fn capture_walkthrough_light() {
+                    capture_walkthrough(Look { size: $size, zoom: $zoom, mode: ThemeMode::Light });
                 }
             }
         )*};
