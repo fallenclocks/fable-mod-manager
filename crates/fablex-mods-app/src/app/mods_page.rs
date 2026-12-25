@@ -86,11 +86,13 @@ impl ModsApp {
                 }
 
                 let has_ooo = !self.out_of_order_mods.is_empty();
-                if !game_running && total_count > 1 && (has_ooo || self.explicit_load_order.is_some())
+                if total_count > 1 && (has_ooo || self.explicit_load_order.is_some())
                 {
                     menu(ui, "Load order ▾", "Load order", false, p, |ui| {
+                        // The menu stays while the game runs, so nothing beside it moves.
                         if ui
-                            .button("Fix load order")
+                            .add_enabled(!game_running, egui::Button::new("Fix load order"))
+                            .on_disabled_hover_text("Close the game first.")
                             .on_hover_text("Puts every mod after the mods it needs")
                             .clicked()
                         {
@@ -99,7 +101,7 @@ impl ModsApp {
                         }
                         if ui
                             .add_enabled(
-                                self.explicit_load_order.is_some(),
+                                !game_running && self.explicit_load_order.is_some(),
                                 egui::Button::new("Reset order"),
                             )
                             .on_hover_text("Go back to the automatic order")
@@ -385,7 +387,7 @@ impl ModsApp {
             .filter(|id| drawn.is_empty() || drawn.contains(id))
             .or_else(|| drawn.into_iter().next());
         self.list_keys.has_focus = false;
-        let can_reorder = !game_running && total_count > 1 && self.sort_mode == ModSortMode::LoadOrder;
+        let by_load_order = total_count > 1 && self.sort_mode == ModSortMode::LoadOrder;
 
         let mut toggle_action: Option<(String, bool)> = None;
         let mut favorite_toggle: Option<String> = None;
@@ -528,7 +530,7 @@ impl ModsApp {
                                         p,
                                         *order_idx,
                                         total_count,
-                                        can_reorder,
+                                        by_load_order,
                                         entry,
                                         game_running,
                                         &mut toggle_action,
@@ -565,7 +567,7 @@ impl ModsApp {
                                     p,
                                     *order_idx,
                                     total_count,
-                                    can_reorder,
+                                    by_load_order,
                                     entry,
                                     game_running,
                                     &mut toggle_action,
@@ -588,7 +590,7 @@ impl ModsApp {
                                 p,
                                 *order_idx,
                                 total_count,
-                                can_reorder,
+                                by_load_order,
                                 entry,
                                 game_running,
                                 &mut toggle_action,
@@ -928,7 +930,7 @@ impl ModsApp {
         p: &Palette,
         order_idx: usize,
         total_count: usize,
-        can_reorder: bool,
+        by_load_order: bool,
         entry: &ModListEntry,
         game_running: bool,
         toggle_action: &mut Option<(String, bool)>,
@@ -989,7 +991,7 @@ impl ModsApp {
         }
 
         let row_facts = RowFacts {
-            can_reorder,
+            by_load_order,
             is_first: order_idx == 0,
             is_last: order_idx + 1 >= total_count,
             is_fav,
@@ -1013,7 +1015,7 @@ impl ModsApp {
             // Row 1: Priority + Mod Emblem Avatar + Pill Toggle + Title + Quiet Version | Whisper-Quiet Actions
             ui.horizontal(|ui| {
                 ui.set_min_height(30.0);
-                let number = order_handle(ui, p, entry, order_idx, total_count, can_reorder);
+                let number = order_handle(ui, p, entry, order_idx, total_count, by_load_order && !game_running);
                 number_clicked = number.clicked();
 
                 if self.bulk_select_mode {
@@ -1146,7 +1148,7 @@ impl ModsApp {
                         *select_request = Some((entry.mod_id.clone(), None));
                     }
 
-                    if can_reorder {
+                    if by_load_order {
                         if theme::quiet_icon_button(
                             ui,
                             p,
@@ -1156,7 +1158,7 @@ impl ModsApp {
                             "Move down in load order (higher priority, wins overrides)",
                             false,
                             false,
-                            order_idx + 1 < total_count,
+                            !game_running && order_idx + 1 < total_count,
                             emphasize_actions,
                         )
                         .clicked()
@@ -1172,7 +1174,7 @@ impl ModsApp {
                             "Move up in load order (earlier priority)",
                             false,
                             false,
-                            order_idx > 0,
+                            !game_running && order_idx > 0,
                             emphasize_actions,
                         )
                         .clicked()
@@ -1609,7 +1611,8 @@ enum RowAction {
 
 /// What a row's menu needs to know to enable its entries.
 struct RowFacts {
-    can_reorder: bool,
+    /// The list shows the load order, so mods can move in it while the game is closed.
+    by_load_order: bool,
     is_first: bool,
     is_last: bool,
     is_fav: bool,
@@ -1645,12 +1648,13 @@ fn row_menu(ui: &mut Ui, p: &Palette, entry: &ModListEntry, row: &RowFacts) -> O
         "Add to favorites"
     };
     item(ui, true, favorite, RowAction::Favorite);
-    if row.can_reorder {
+    if row.by_load_order {
+        let still = !row.game_running;
         ui.separator();
-        item(ui, !row.is_first, "Move up", RowAction::Move(-1));
-        item(ui, !row.is_last, "Move down", RowAction::Move(1));
-        item(ui, !row.is_first, "Move to top", RowAction::MoveToEdge(true));
-        item(ui, !row.is_last, "Move to bottom", RowAction::MoveToEdge(false));
+        item(ui, still && !row.is_first, "Move up", RowAction::Move(-1));
+        item(ui, still && !row.is_last, "Move down", RowAction::Move(1));
+        item(ui, still && !row.is_first, "Move to top", RowAction::MoveToEdge(true));
+        item(ui, still && !row.is_last, "Move to bottom", RowAction::MoveToEdge(false));
     }
     ui.separator();
     item(ui, true, "Open mod folder", RowAction::OpenFolder);
