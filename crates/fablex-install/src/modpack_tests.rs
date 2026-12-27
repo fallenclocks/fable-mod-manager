@@ -391,6 +391,26 @@ fn a_whole_setup_survives_the_trip_to_an_empty_pc() {
 }
 
 #[test]
+fn a_backup_brings_back_an_order_that_was_never_changed_by_hand() {
+    let tmp = TempDir::new().unwrap();
+    let old = library(&tmp, "old");
+    add_mod(&old, "alpha", "1.0.0", &[]);
+    add_mod(&old, "bravo", "1.0.0", &[]);
+    let backup = export_setup_backup(&old).unwrap().path;
+
+    let new = library(&tmp, "new");
+    let added = add(open(&new, &backup).unwrap());
+    assert_eq!(added.loadout.load_order, ["alpha", "bravo"]);
+    apply_full_loadout(&new, &added.loadout, &ids(&new)).unwrap();
+    assert!(off(&new).is_empty() && read_load_order_ids(&new).is_none(), "still automatic");
+
+    save_load_order(&old, &["bravo".to_owned(), "alpha".to_owned()], None, None).unwrap();
+    let added = add(open(&old, &backup).unwrap());
+    apply_full_loadout(&old, &added.loadout, &ids(&old)).unwrap();
+    assert_eq!(read_load_order_ids(&old).unwrap(), ["alpha", "bravo"]);
+}
+
+#[test]
 fn restoring_a_backup_never_replaces_a_newer_mod_unasked_and_keeps_other_loadouts() {
     let tmp = TempDir::new().unwrap();
     let backup = export_setup_backup(&whole_setup(&tmp)).unwrap().path;

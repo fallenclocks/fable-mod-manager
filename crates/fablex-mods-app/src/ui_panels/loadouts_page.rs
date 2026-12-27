@@ -276,6 +276,9 @@ impl ModsApp {
                                     );
                                 }
                             }
+                            if preview.without_order {
+                                ui.weak("This loadout has no saved load order, so your order stays as it is.");
+                            }
                             link_action = self.source_links.render_missing_mods(ui, p, preview);
                             if !preview.version_mismatches.is_empty() {
                                 let details: Vec<String> = preview

@@ -6,7 +6,10 @@ use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use fablex_scene::{discover_mods_dir_with_options, LoadOrderFile, ManifestParseOptions};
+use fablex_scene::{
+    discover_mods_dir_with_options, LoadOrderFile, LoadOrderSolver, ManifestParseOptions,
+    ModCandidate, SolveOptions,
+};
 use fablex_sdk::validate_mod_id;
 use serde::{Deserialize, Serialize};
 use zip::write::SimpleFileOptions;
@@ -43,7 +46,8 @@ pub struct Loadout {
     pub name: String,
     /// Sorted set of `mod_id`s that are switched off in this loadout.
     pub off: BTreeSet<String>,
-    /// Optional explicit mod load order (ascending priority; later wins).
+    /// Mod load order (ascending priority; later wins). Empty in loadouts of versions that saved it
+    /// only once the player had changed it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub load_order: Vec<String>,
     /// Optional pinned mod versions captured at save time (`mod_id -> version`).
@@ -105,8 +109,10 @@ pub struct LoadoutPreview {
     pub target_off: BTreeSet<String>,
     /// Target load order (empty means leave load order unchanged).
     pub target_load_order: Vec<String>,
-    /// Whether applying this loadout will change `fablex_load_order.json`.
+    /// Whether applying this loadout will change the load order.
     pub order_changed: bool,
+    /// The loadout does not say in which order its mods load, so the current order stays.
+    pub without_order: bool,
     /// Target per-mod config overrides to apply.
     pub target_configs: BTreeMap<String, String>,
     /// Mod IDs whose `_config/<mod_id>.toml` differs from the loadout snapshot.
@@ -177,12 +183,45 @@ pub fn list_loadouts(mods_dir: &Path) -> Vec<Loadout> {
     loadouts
 }
 
-/// Saves the current switch state, load order (if present), installed versions, and per-mod
+/// The order `candidates` load in without an order file, the same one FableExt picks. Mods that are
+/// switched off have a place in it too.
+fn automatic_order(candidates: &[ModCandidate], off: &BTreeSet<String>) -> Vec<String> {
+    let solve = |excluded: BTreeSet<String>| {
+        let options = SolveOptions { excluded_mods: excluded, ..SolveOptions::default() };
+        LoadOrderSolver::solve(candidates, Vec::new(), &options).load_order_ids
+    };
+    let all = solve(BTreeSet::new());
+    let on = solve(off.clone());
+    if all.iter().filter(|id| !off.contains(*id)).eq(&on) {
+        return all;
+    }
+    // A mod that is off would move the others. What loads now counts.
+    on.into_iter().chain(all.into_iter().filter(|id| off.contains(id))).collect()
+}
+
+/// Whether the mods of `target` load in another order now.
+fn order_differs(
+    mods_dir: &Path,
+    target: &[String],
+    candidates: &[ModCandidate],
+    off: &BTreeSet<String>,
+) -> bool {
+    if target.is_empty() {
+        return false;
+    }
+    if let Some(current) = read_load_order_ids(mods_dir) {
+        return current != target;
+    }
+    let listed: BTreeSet<&String> = target.iter().collect();
+    !automatic_order(candidates, off).iter().filter(|id| listed.contains(id)).eq(target)
+}
+
+/// Saves the current switch state, load order, installed versions, and per-mod
 /// `_config/<mod_id>.toml` overrides as a named full-state loadout.
 pub fn save_loadout(mods_dir: &Path, name: &str) -> Result<Loadout, InstallError> {
     let clean = validate_loadout_name(name)?;
     let (state, _) = load_mods_state(mods_dir);
-    let load_order = read_load_order_ids(mods_dir).unwrap_or_default();
+    let mut load_order = read_load_order_ids(mods_dir);
 
     let mut pinned_versions = BTreeMap::new();
     let mut configs = BTreeMap::new();
@@ -192,6 +231,7 @@ pub fn save_loadout(mods_dir: &Path, name: &str) -> Result<Loadout, InstallError
         let discovered =
             discover_mods_dir_with_options(mods_dir, &ManifestParseOptions::runtime())
                 .unwrap_or_default();
+        load_order.get_or_insert_with(|| automatic_order(&discovered.candidates, &state.off));
         for cand in discovered.candidates {
             let mod_id = cand.manifest.mod_id;
             pinned_versions.insert(mod_id.clone(), cand.manifest.version);
@@ -210,7 +250,7 @@ pub fn save_loadout(mods_dir: &Path, name: &str) -> Result<Loadout, InstallError
         schema_version: LOADOUT_SCHEMA_VERSION,
         name: clean,
         off: state.off,
-        load_order,
+        load_order: load_order.unwrap_or_default(),
         pinned_versions,
         configs,
         mod_names,
@@ -283,14 +323,17 @@ pub fn preview_loadout(
     switch_on.sort();
     switch_off.sort();
 
-    let current_order = read_load_order_ids(mods_dir).unwrap_or_default();
+    let candidates = discover_mods_dir_with_options(mods_dir, &ManifestParseOptions::runtime())
+        .unwrap_or_default()
+        .candidates;
     let effective_target_order: Vec<String> = loadout
         .load_order
         .iter()
         .filter(|id| installed_set.contains(id.as_str()))
         .cloned()
         .collect();
-    let order_changed = !effective_target_order.is_empty() && effective_target_order != current_order;
+    let order_changed =
+        order_differs(mods_dir, &effective_target_order, &candidates, &current.off);
 
     let mut config_changes = Vec::new();
     for (mod_id, desired) in &loadout.configs {
@@ -304,15 +347,8 @@ pub fn preview_loadout(
         }
     }
 
-    let mut installed_versions: BTreeMap<String, String> = BTreeMap::new();
-    if mods_dir.is_dir() {
-        let discovered =
-            discover_mods_dir_with_options(mods_dir, &ManifestParseOptions::runtime())
-                .unwrap_or_default();
-        for cand in discovered.candidates {
-            installed_versions.insert(cand.manifest.mod_id, cand.manifest.version);
-        }
-    }
+    let installed_versions: BTreeMap<String, String> =
+        candidates.into_iter().map(|c| (c.manifest.mod_id, c.manifest.version)).collect();
 
     let mut version_mismatches = Vec::new();
     let mut missing_mods = Vec::new();
@@ -333,6 +369,7 @@ pub fn preview_loadout(
         target_off: loadout.off.clone(),
         target_load_order: effective_target_order,
         order_changed,
+        without_order: loadout.load_order.is_empty() && loadout.pinned_versions.len() > 1,
         target_configs: loadout.configs.clone(),
         config_changes,
         version_mismatches,
@@ -388,13 +425,20 @@ pub fn apply_full_loadout(
             .filter(|id| installed_set.contains(id.as_str()))
             .cloned()
             .collect();
+        // Mods that already load in this order by themselves need no order file. One would keep mods
+        // that are added to the folder later from loading.
+        let candidates = discover_mods_dir_with_options(mods_dir, &ManifestParseOptions::runtime())
+            .unwrap_or_default()
+            .candidates;
+        let already = previous_load_order_json.is_none()
+            && !order_differs(mods_dir, &merged_order, &candidates, &loadout.off);
         let listed: BTreeSet<String> = merged_order.iter().cloned().collect();
         for id in installed_mod_ids {
             if !listed.contains(id) {
                 merged_order.push(id.clone());
             }
         }
-        if !merged_order.is_empty() {
+        if !already {
             save_load_order(mods_dir, &merged_order, None, Some(&loadout.name))?;
         }
     }
@@ -838,10 +882,12 @@ fn write_setup_zip(
     fs::create_dir_all(&backups_dir).map_err(|e| InstallError::io(&backups_dir, e))?;
 
     let (state, _) = load_mods_state(mods_dir);
-    let load_order = read_load_order_ids(mods_dir).unwrap_or_default();
     let discovered =
         discover_mods_dir_with_options(mods_dir, &ManifestParseOptions::runtime())
             .unwrap_or_default();
+    let load_order = read_load_order_ids(mods_dir)
+        .or_else(|| is_backup.then(|| automatic_order(&discovered.candidates, &state.off)))
+        .unwrap_or_default();
 
     let mut pinned_versions = BTreeMap::new();
     let mut configs = BTreeMap::new();
@@ -1206,6 +1252,95 @@ mod tests {
             read_load_order_ids(&mods_dir).unwrap(),
             vec!["mod_a".to_owned(), "mod_b".to_owned()]
         );
+    }
+
+    /// A library of mods, each with the mod it needs, if any.
+    fn library(tmp: &TempDir, name: &str, mods: &[(&str, &str)]) -> PathBuf {
+        let mods_dir = tmp.path().join(name);
+        for (id, needs) in mods {
+            let mut manifest = serde_json::json!({
+                "schema_version": 1, "mod_id": id, "name": id, "version": "1.0.0",
+            });
+            if !needs.is_empty() {
+                manifest["dependencies"] = serde_json::json!({ *needs: "*" });
+            }
+            fs::create_dir_all(mods_dir.join(id)).unwrap();
+            fs::write(mods_dir.join(id).join("manifest.json"), manifest.to_string()).unwrap();
+        }
+        mods_dir
+    }
+
+    fn owned(ids: &[&str]) -> Vec<String> {
+        ids.iter().map(|id| (*id).to_owned()).collect()
+    }
+
+    #[test]
+    fn a_loadout_brings_back_an_order_that_was_never_changed_by_hand() {
+        let tmp = TempDir::new().unwrap();
+        // `alpha` needs `zeta`, so this is not the order of the alphabet.
+        let mods_dir = library(&tmp, "mine", &[("alpha", "zeta"), ("mid", ""), ("zeta", "")]);
+        let ids = owned(&["alpha", "mid", "zeta"]);
+        set_mod_enabled(&mods_dir, "mid", false).unwrap();
+        let saved = save_loadout(&mods_dir, "Start").unwrap();
+        assert_eq!(saved.load_order, ["mid", "zeta", "alpha"], "also the mod that is off");
+        let list = [saved.clone()];
+        assert!(find_matching_loadout(&mods_dir, &list, &ids).is_some(), "in use right away");
+
+        // Only a switch changed. The order stays automatic.
+        set_mod_enabled(&mods_dir, "mid", true).unwrap();
+        let preview = preview_loadout(&mods_dir, &saved, &ids);
+        assert!(!preview.is_empty() && !preview.order_changed && !preview.without_order);
+        apply_full_loadout(&mods_dir, &saved, &ids).unwrap();
+        assert!(read_load_order_ids(&mods_dir).is_none());
+
+        let changed = owned(&["zeta", "alpha", "mid"]);
+        save_load_order(&mods_dir, &changed, None, None).unwrap();
+        assert!(find_matching_loadout(&mods_dir, &list, &ids).is_none());
+        assert!(preview_loadout(&mods_dir, &saved, &ids).order_changed);
+        let undo = apply_full_loadout(&mods_dir, &saved, &ids).unwrap();
+        assert_eq!(read_load_order_ids(&mods_dir).unwrap(), saved.load_order);
+        assert!(find_matching_loadout(&mods_dir, &list, &ids).is_some());
+        restore_full_snapshot(&mods_dir, &undo).unwrap();
+        assert_eq!(read_load_order_ids(&mods_dir).unwrap(), changed);
+    }
+
+    #[test]
+    fn a_mod_that_is_off_does_not_change_the_saved_order_of_the_others() {
+        let tmp = TempDir::new().unwrap();
+        // With `bravo` on, `alpha` has to wait for it and for `zeta`.
+        let mods_dir =
+            library(&tmp, "mine", &[("alpha", "bravo"), ("bravo", "zeta"), ("mid", ""), ("zeta", "")]);
+        set_mod_enabled(&mods_dir, "bravo", false).unwrap();
+        let saved = save_loadout(&mods_dir, "Start").unwrap();
+        assert_eq!(saved.load_order, ["alpha", "mid", "zeta", "bravo"]);
+    }
+
+    #[test]
+    fn share_codes_carry_the_order_and_older_ones_leave_yours_alone() {
+        let tmp = TempDir::new().unwrap();
+        let theirs = library(&tmp, "theirs", &[("alpha", "zeta"), ("zeta", "")]);
+        let sent = save_loadout(&theirs, "Theirs").unwrap();
+        let mine = library(&tmp, "mine", &[("alpha", "zeta"), ("own", ""), ("zeta", "")]);
+        let ids = owned(&["alpha", "own", "zeta"]);
+
+        // The mods load like that here too. A mod the code does not know makes no difference.
+        let code = encode_loadout_code(&sent).unwrap();
+        let got = import_loadout_code(&mine, &code).unwrap().loadout;
+        assert_eq!(got.load_order, ["zeta", "alpha"]);
+        assert!(!preview_loadout(&mine, &got, &ids).order_changed);
+        let changed = owned(&["alpha", "own", "zeta"]);
+        save_load_order(&mine, &changed, None, None).unwrap();
+        assert!(preview_loadout(&mine, &got, &ids).order_changed);
+        apply_full_loadout(&mine, &got, &ids).unwrap();
+        assert_eq!(read_load_order_ids(&mine).unwrap(), ["zeta", "alpha", "own"]);
+
+        let old = Loadout { name: "Old".to_owned(), load_order: Vec::new(), ..sent };
+        let got = import_loadout_code(&mine, &encode_loadout_code(&old).unwrap()).unwrap().loadout;
+        save_load_order(&mine, &changed, None, None).unwrap();
+        let preview = preview_loadout(&mine, &got, &ids);
+        assert!(preview.without_order && !preview.order_changed);
+        apply_full_loadout(&mine, &got, &ids).unwrap();
+        assert_eq!(read_load_order_ids(&mine).unwrap(), changed);
     }
 
     #[test]

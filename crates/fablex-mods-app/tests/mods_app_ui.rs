@@ -2898,6 +2898,34 @@ fn copy_stranded_by_a_crash_is_explained_and_can_be_put_back_or_left() {
 }
 
 #[test]
+fn a_loadout_without_an_order_says_that_yours_stays() {
+    let tmp = TempDir::new().unwrap();
+    let game_dir = tmp.path().join("Fable");
+    let mods_dir = game_dir.join("FableExtMods");
+    fs::create_dir_all(&mods_dir).unwrap();
+    for id in ["mod_a", "mod_b"] {
+        install_managed(tmp.path(), &mods_dir, id, id);
+    }
+    let mut old = save_loadout(&mods_dir, "New").unwrap();
+    old.name = "Old".to_owned();
+    old.load_order.clear();
+    fablex_install::write_loadout_file(&mods_dir, &old).unwrap();
+    let order = ["mod_b".to_owned(), "mod_a".to_owned()];
+    fablex_install::save_load_order(&mods_dir, &order, None, None).unwrap();
+    let mut harness = make_harness(game_dir, MockPlatform::default());
+    harness.run();
+    click(&mut harness, "Loadouts");
+
+    let note = "This loadout has no saved load order, so your order stays as it is.";
+    click(&mut harness, "Preview New");
+    harness.get_by_label("Load order changes (2 mods)");
+    assert!(harness.query_by_label(note).is_none());
+    click(&mut harness, "Preview Old");
+    harness.get_by_label(note);
+    assert!(harness.query_by_label_contains("Load order changes").is_none());
+}
+
+#[test]
 fn link_dialogs_fit_a_small_window_and_escape_opens_nothing() {
     let tmp = TempDir::new().unwrap();
     let game_dir = tmp.path().join("Fable");
