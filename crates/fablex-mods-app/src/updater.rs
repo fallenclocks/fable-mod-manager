@@ -477,10 +477,12 @@ impl Version {
         !self.pre.is_empty()
     }
 
-    /// The version for players and support reports. Says so when it is a test build.
+    /// This version for players and support reports, such as `0.1.0-alpha.1 (pre-alpha)`. The word
+    /// comes from `release-stage.txt`, which the release workflow reads too.
     #[must_use]
     pub fn label(&self) -> String {
-        if self.is_prerelease() { format!("{self} (Test build)") } else { self.to_string() }
+        let stage = include_str!("../../../release-stage.txt").trim();
+        if self.is_prerelease() { format!("{self} ({stage})") } else { self.to_string() }
     }
 
     /// Returns true if `self` is strictly newer than `current`.
@@ -736,7 +738,7 @@ mod tests {
 
     #[test]
     fn only_a_test_build_is_called_one() {
-        assert_eq!(Version::parse("0.1.0-alpha.1").unwrap().label(), "0.1.0-alpha.1 (Test build)");
+        assert_eq!(Version::parse("0.1.0-alpha.1").unwrap().label(), "0.1.0-alpha.1 (pre-alpha)");
         assert_eq!(Version::parse("0.1.0").unwrap().label(), "0.1.0");
         assert_eq!(Version::running().to_string(), env!("CARGO_PKG_VERSION"));
     }

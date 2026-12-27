@@ -25,6 +25,7 @@ jobs:
     runs-on: windows-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      title: ${{ steps.version.outputs.title }}
     steps:
       - name: Checkout fable-mod-manager
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -63,7 +64,9 @@ jobs:
           $metadata = cargo metadata --locked --no-deps --format-version 1
           if ($LASTEXITCODE -ne 0) { throw 'Could not read the version.' }
           $version = ($metadata | ConvertFrom-Json).packages[0].version
-          "version=$version" >> $env:GITHUB_OUTPUT
+          $title = "Fable Mod Manager $version"
+          if ($version.Contains('-')) { $title += " ($((Get-Content -Raw release-stage.txt).Trim()))" }
+          "version=$version", "title=$title" >> $env:GITHUB_OUTPUT
           New-Item -ItemType Directory -Force target/dist | Out-Null
           ./scripts/release-notes.ps1 -Version $version | Set-Content -Encoding utf8NoBOM target/dist/notes.md
 
@@ -139,6 +142,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.build.outputs.version }}
+          TITLE: ${{ needs.build.outputs.title }}
         run: |
           if [[ ! $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "::error::'$VERSION' cannot be released."
@@ -173,6 +177,6 @@ jobs:
             gh release upload "$tag" "$zip" "$zip.sha256" --clobber
           else
             gh release create "$tag" "$zip" "$zip.sha256" --draft --prerelease=$prerelease \
-              --target "$GITHUB_SHA" --title "Fable Mod Manager $VERSION" --notes-file notes.md
+              --target "$GITHUB_SHA" --title "$TITLE" --notes-file notes.md
           fi
           echo "The draft for $tag is under Releases. It is not public until you publish it." >> "$GITHUB_STEP_SUMMARY"

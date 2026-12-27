@@ -4,9 +4,14 @@ The newest version is first. The text under a version becomes the notes of its r
 
 ## 0.1.0-alpha.1
 
-This is a test build, the first one. It has not been tested with the real game yet, only with stand-in files. Back up your saves first, and expect problems.
+**This is a pre-alpha test build, the first one. Expect problems.**
 
-The app is not signed, so Windows may warn you when you start it.
+- Fable is not out yet, so the app has never run with the real game, only with stand-in files.
+- The app is not signed, so Windows may warn you when you start it.
+- Back up anything you care about first, such as your saves and your mods.
+- Report problems at https://github.com/fallenclocks/fable-mod-manager/issues. The support report under **Fix a problem** helps. Read it before you post it.
+
+What it can do:
 
 - Install, update and remove mods from zip, 7z and rar files. You see what will change before anything is written.
 - Switch mods on and off, change their order, and save sets of them as loadouts.

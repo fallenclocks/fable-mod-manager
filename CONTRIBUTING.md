@@ -37,6 +37,8 @@ A release is built on GitHub and stays a draft until somebody publishes it. Push
 
 Versions are `0.2.0` for everybody, or `0.2.0-alpha.1`, `0.2.0-beta.1` and `0.2.0-rc.1` for testers. The app offers test builds only to people who already use one. The part after the `-` sorts by number, so write `alpha.10`, not `alpha10`.
 
+`release-stage.txt` holds the word shown after the number of a test build, in the app and in the title of the release. It is `pre-alpha` now. A finished version shows no word. When the stage changes, also change the word in `README.md` and in the test in `updater.rs`.
+
 1. Set `version` under `[workspace.package]` in `Cargo.toml`, and run `cargo check --offline` so that `Cargo.lock` follows.
 2. Write what changed under `## <version>` in `CHANGELOG.md`. It becomes the text of the release. Say in a test build that it is one, what was not tested, and that Windows may warn because the app is not signed.
 3. Run the tests, `cargo clippy` and `.\scripts\package.ps1`. Unzip the package into a new folder, start it, and look at the version in **Settings**.

@@ -4,7 +4,9 @@
 
 # Fable Mod Manager
 
-A Windows x64 desktop app for local, single-player FableExt installations. It installs FableExt, adds and switches mods, and helps when something goes wrong. It has not been tested with the real game yet.
+A Windows x64 desktop app for local, single-player FableExt installations. It installs FableExt, adds and switches mods, and helps when something goes wrong.
+
+**This is a pre-alpha.** Fable is not out yet, so the app has never run with the real game. Back up anything you care about, and [report problems here](https://github.com/fallenclocks/fable-mod-manager/issues).
 
 ## Try it without the game
 
@@ -125,7 +127,7 @@ Extract the zip into a folder of your choice and launch `fable-mod-manager.exe`.
 
 ## Updates and troubleshooting
 
-- **Updating the app** — On the first start the app asks whether it may look for app updates. It does not contact GitHub until you say yes, and you can change the answer in **Settings**. **Settings > Updates** installs a new version. Test builds, such as `0.1.0-alpha.1`, say so in **Settings**. Only people who use a test build are offered newer ones. To check a file you downloaded yourself against its checksum, open **Advanced** there. Updating the game runtime and address library is separate. For source builds, update both checkouts and rebuild. Cargo reads the adjacent framework source directly. If its dependencies change, review any resulting changes to this repository's lockfile.
+- **Updating the app** — On the first start the app asks whether it may look for app updates. It does not contact GitHub until you say yes, and you can change the answer in **Settings**. **Settings > Updates** installs a new version. Test builds say so in **Settings**, for example `0.1.0-alpha.1 (pre-alpha)`. Only people who use a test build are offered newer ones. To check a file you downloaded yourself against its checksum, open **Advanced** there. Updating the game runtime and address library is separate. For source builds, update both checkouts and rebuild. Cargo reads the adjacent framework source directly. If its dependencies change, review any resulting changes to this repository's lockfile.
 - **Wrong installation** — The app opens the first of these it finds: the folder given with `--game-dir`, the game folder the app itself is in, the last folder you picked, and only then a copy found by searching your game stores and drives. The app stores the folder you picked in `%LOCALAPPDATA%\FableModManager\game-folder.txt`. Remove that file to forget the choice. Missing, invalid or inaccessible settings do not prevent startup.
 - **No new window** — Check for an existing manager window. For testing, `--allow-multiple-instances` opens a separate instance.
 - **Missing build tools** — If resource compilation fails, set `RC` to the absolute path of the Windows SDK's x64 `rc.exe`.
