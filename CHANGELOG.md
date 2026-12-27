@@ -2,6 +2,10 @@
 
 The newest version is first. The text under a version becomes the notes of its release on GitHub.
 
+## 0.1.0-alpha.2
+
+- Mods are numbered in the order FableExt loads them, also when you never changed it. A mod is marked "Wrong order" only when it really loads before a mod it needs.
+
 ## 0.1.0-alpha.1
 
 **This is a pre-alpha test build, the first one. Expect problems.**

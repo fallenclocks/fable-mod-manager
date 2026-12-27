@@ -271,12 +271,13 @@ fn detect_formats(ordered: &[ModListEntry]) -> BTreeMap<String, Vec<ModFormatTag
         .collect()
 }
 
-/// Mods placed before something they need.
+/// Mods that load before something they need. One that is switched off does not load at all.
 pub(crate) fn out_of_order_mods(
     ordered: &[ModListEntry],
     graph: &DependencyGraph,
 ) -> BTreeMap<String, Vec<String>> {
-    let ids: Vec<String> = ordered.iter().map(|m| m.mod_id.clone()).collect();
+    let ids: Vec<String> =
+        ordered.iter().filter(|m| !m.player_off).map(|m| m.mod_id.clone()).collect();
     graph.out_of_order_mods(&ids)
 }
 
@@ -303,7 +304,8 @@ fn read_library_details(
     }
 }
 
-/// Mods in the player's saved order, followed by the ones that order does not name.
+/// Mods in the player's saved order, followed by the ones that order does not name. Without a saved
+/// order, the order FableExt picks itself.
 pub(crate) fn order_entries(report: &ModListReport, order: Option<&[String]>) -> Vec<ModListEntry> {
     let Some(order) = order else {
         return report.mods.clone();
