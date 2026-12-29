@@ -1,12 +1,48 @@
 <p align="center">
-  <img src="docs/assets/fable-mod-manager-banner.jpg" alt="Fable Mod Manager — Powered by FableExt" width="760">
+  <img src="docs/assets/banner.svg" alt="Fable Mod Manager. Install, switch and order your mods for Fable (2027) on PC. Powered by FableExt." width="100%">
+</p>
+
+<p align="center">
+  <a href="https://github.com/fallenclocks/fable-mod-manager/releases"><img src="https://img.shields.io/github/v/release/fallenclocks/fable-mod-manager?include_prereleases&label=download&color=1f8f83" alt="Newest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MPL--2.0-b07d2b" alt="License: MPL-2.0"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%20x64-24405c" alt="Platform: Windows x64">
+</p>
+
+<p align="center">
+  <a href="https://github.com/fallenclocks/fable-mod-manager/releases">Download</a> ·
+  <a href="https://fablex.dev/mod-manager/">Guide</a> ·
+  <a href="CHANGELOG.md">What changed</a> ·
+  <a href="https://github.com/fallenclocks/fable-mod-manager/issues">Report a problem</a> ·
+  <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
 # Fable Mod Manager
 
-A Windows x64 desktop app for local, single-player FableExt installations. It installs FableExt, adds and switches mods, and helps when something goes wrong.
+Fable Mod Manager is a Windows app for modding *Fable* (2027) in single player. It installs [FableExt](https://github.com/fallenclocks/fable-ext), the framework that Fable mods run on, then adds your mods and lets you switch them on and off. If something breaks, it helps you find the mod that did it.
 
-**This is a pre-alpha.** Fable is not out yet, so the app has never run with the real game. Back up anything you care about, and [report problems here](https://github.com/fallenclocks/fable-mod-manager/issues).
+> [!WARNING]
+> **This is a pre-alpha.** Fable is not out yet, so the app has never run with the real game. Back up anything you care about, and [report problems here](https://github.com/fallenclocks/fable-mod-manager/issues).
+
+<p align="center">
+  <img src="docs/assets/mods-page.png" alt="The Mods page with four mods switched on, and the settings of the selected mod beside them" width="760">
+</p>
+
+## What it does
+
+| Page | What you can do there |
+| :--- | :--- |
+| **Home** | Follow the setup checklist and see your mods. |
+| **Mods** | Switch mods on and off, search, and change the load order. The **…** button on each row has more actions. |
+| **Loadouts** | Save and share sets of mods. |
+| **Fix a problem** | Check your setup, find the mod that crashes the game, read game logs, see file conflicts, look after saves, and make a support report. |
+| **Settings** | Change the theme, text size, game folder and launch options, get updates, and make a private backup of your whole setup. |
+
+**Ctrl+K** searches all of it. The bar along the bottom says what the app is doing and what needs your attention.
+
+## Install the app
+
+1. Download the zip from [Releases](https://github.com/fallenclocks/fable-mod-manager/releases) and extract it into a folder of your choice.
+2. Open **fable-mod-manager.exe**. The app isn't signed, so Windows may warn you the first time.
 
 ## Try it without the game
 
@@ -14,7 +50,7 @@ Choose **Open practice library** on the welcome screen. The first click creates 
 
 Reopening the practice library keeps your edits, installed mods and switches. It never replaces your remembered game folder. If its folder is damaged or unrecognized, close the manager and move that folder aside before trying again.
 
-## Use your game installation
+## Set up your game
 
 Close the game and open **fable-mod-manager.exe**. A checklist on **Home** shows what is done and what comes next. It disappears when setup is complete.
 
@@ -25,13 +61,27 @@ Close the game and open **fable-mod-manager.exe**. A checklist on **Home** shows
 
 Switches, load order and loadouts apply the next time you start the game. If MO2 or Vortex manages your installation, keep managing its files there.
 
-The app has five pages. **Home** has the checklist and your mods. **Mods** has the switches, search and load order, with more actions behind each row's **…** button. **Loadouts** saves and shares sets of mods. **Fix a problem** has the setup check, crash finder, game logs, file conflicts, saves, change history and support report. **Settings** has the theme, text size, game folder, launch options, updates, and a private backup of your whole setup. **Ctrl+K** searches all of it. The bar along the bottom says what the app is doing and what needs your attention. It is always there, so nothing on the page moves when a message comes or goes.
-
 To open a specific installation and preview an archive from PowerShell, run
 
 ```powershell
 .\fable-mod-manager.exe --game-dir "D:\Games\Fable" "D:\Downloads\My Mod.zip"
 ```
+
+## Install or update FableExt
+
+**Install FableExt…** is offered while setup is incomplete. Later, use the button under **Settings > Updates** or search with **Ctrl+K**. The window can
+
+- look for a release on GitHub, download it and check it against the checksum published there. A release without a checksum is not installed. GitHub is only contacted when you click a button that says so.
+- install a runtime zip you already have. The app says plainly when that zip was not compared with GitHub.
+- go back to the previous FableExt version.
+
+You see the version, source, size, destination and the files to be replaced before anything is written to the game folder. Mods, settings, saves and loadouts are not replaced. If a step fails, the previous files are put back. If the PC loses power in the middle, open the window again and choose **Put the previous files back**. The rollback copy is in `FableExtMods\_fableext`.
+
+If `version.dll` belongs to another mod, the app asks what to do and keeps a copy. FableExt's fallback `winhttp.dll` is never placed automatically, and a folder that already uses it is not changed.
+
+Close the game first. The app recognises a running game by files Windows has locked (`fablex_core.dll`, `version.dll`, `Fable.exe`). A game started without FableExt can be missed if its program has another name or the folder is write-protected. Files that are in use then make the install fail and roll back.
+
+This has been tested with stand-in files only, not with the real game.
 
 ## Download mods from a link
 
@@ -50,21 +100,13 @@ cargo run --locked --features nexus-testing
 
 The key or sign-in is kept in Windows Credential Manager and nowhere else. **Sign out** removes it. **Open Mod Manager Download links here** is off until you turn it on. The app names the program that opens these links now, passes on links for other games, and gives all of them back when you turn it off.
 
-## Install or update FableExt
+## Updates and troubleshooting
 
-**Install FableExt…** is offered while setup is incomplete. Later, use the button under **Settings > Updates** or search with **Ctrl+K**. The window can
-
-- look for a release on GitHub, download it and check it against the checksum published there. A release without a checksum is not installed. GitHub is only contacted when you click a button that says so.
-- install a runtime zip you already have. The app says plainly when that zip was not compared with GitHub.
-- go back to the previous FableExt version.
-
-You see the version, source, size, destination and the files to be replaced before anything is written to the game folder. Mods, settings, saves and loadouts are not replaced. If a step fails, the previous files are put back. If the PC loses power in the middle, open the window again and choose **Put the previous files back**. The rollback copy is in `FableExtMods\_fableext`.
-
-If `version.dll` belongs to another mod, the app asks what to do and keeps a copy. FableExt's fallback `winhttp.dll` is never placed automatically, and a folder that already uses it is not changed.
-
-Close the game first. The app recognises a running game by files Windows has locked (`fablex_core.dll`, `version.dll`, `Fable.exe`). A game started without FableExt can be missed if its program has another name or the folder is write-protected. Files that are in use then make the install fail and roll back.
-
-This has been tested with stand-in files only, not with the real game.
+- **Updating the app.** On the first start the app asks whether it may look for app updates. It does not contact GitHub until you say yes, and you can change the answer in **Settings**. **Settings > Updates** installs a new version. Test builds say so in **Settings**, for example `0.1.0-alpha.1 (pre-alpha)`. Only people who use a test build are offered newer ones. To check a file you downloaded yourself against its checksum, open **Advanced** there. Updating the game runtime and address library is separate. For source builds, update both checkouts and rebuild. Cargo reads the adjacent framework source directly. If its dependencies change, review any resulting changes to this repository's lockfile.
+- **Wrong installation.** The app opens the first of these it finds: the folder given with `--game-dir`, the game folder the app itself is in, the last folder you picked, and only then a copy found by searching your game stores and drives. The app stores the folder you picked in `%LOCALAPPDATA%\FableModManager\game-folder.txt`. Remove that file to forget the choice. Missing, invalid or inaccessible settings do not prevent startup.
+- **No new window.** Check for an existing manager window. For testing, `--allow-multiple-instances` opens a separate instance.
+- **Missing build tools.** If resource compilation fails, set `RC` to the absolute path of the Windows SDK's x64 `rc.exe`.
+- **A mod will not load.** Open **Fix a problem** and choose **Check my setup**. Review needed mods, game version support and any mods switched off in the in-game menu (F10) before changing files.
 
 ## Build
 
@@ -123,16 +165,10 @@ The script builds the release executable, verifies x64, static Visual C++ runtim
 
 How a release is made is in [CONTRIBUTING.md](CONTRIBUTING.md#make-a-release), and what changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
-Extract the zip into a folder of your choice and launch `fable-mod-manager.exe`. The source repositories are only needed to build the app.
-
-## Updates and troubleshooting
-
-- **Updating the app** — On the first start the app asks whether it may look for app updates. It does not contact GitHub until you say yes, and you can change the answer in **Settings**. **Settings > Updates** installs a new version. Test builds say so in **Settings**, for example `0.1.0-alpha.1 (pre-alpha)`. Only people who use a test build are offered newer ones. To check a file you downloaded yourself against its checksum, open **Advanced** there. Updating the game runtime and address library is separate. For source builds, update both checkouts and rebuild. Cargo reads the adjacent framework source directly. If its dependencies change, review any resulting changes to this repository's lockfile.
-- **Wrong installation** — The app opens the first of these it finds: the folder given with `--game-dir`, the game folder the app itself is in, the last folder you picked, and only then a copy found by searching your game stores and drives. The app stores the folder you picked in `%LOCALAPPDATA%\FableModManager\game-folder.txt`. Remove that file to forget the choice. Missing, invalid or inaccessible settings do not prevent startup.
-- **No new window** — Check for an existing manager window. For testing, `--allow-multiple-instances` opens a separate instance.
-- **Missing build tools** — If resource compilation fails, set `RC` to the absolute path of the Windows SDK's x64 `rc.exe`.
-- **A mod will not load** — Open **Fix a problem** and choose **Check my setup**. Review needed mods, game version support and any mods switched off in the in-game menu (F10) before changing files.
-
 ## License
 
-[MPL-2.0](LICENSE). Fable Mod Manager is an unofficial fan project.
+[MPL-2.0](LICENSE).
+
+## Unofficial project
+
+Fable Mod Manager is a fan-made project. It is not affiliated with, endorsed by or sponsored by Microsoft, Xbox Game Studios or Playground Games. *Fable* is a trademark of the Microsoft group of companies.
