@@ -12,7 +12,7 @@
   <a href="https://github.com/fallenclocks/fable-mod-manager/releases">Download</a> ·
   <a href="https://fablex.dev/mod-manager/">Guide</a> ·
   <a href="CHANGELOG.md">What changed</a> ·
-  <a href="https://github.com/fallenclocks/fable-mod-manager/issues">Report a problem</a> ·
+  <a href="https://github.com/fallenclocks/fable-mod-manager/issues/new/choose">Report a problem</a> ·
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
@@ -21,7 +21,7 @@
 Fable Mod Manager is a Windows app for modding *Fable* (2027) in single player. It installs [FableExt](https://github.com/fallenclocks/fable-ext), the framework that Fable mods run on, then adds your mods and lets you switch them on and off. If something breaks, it helps you find the mod that did it.
 
 > [!WARNING]
-> **This is a pre-alpha.** Fable is not out yet, so the app has never run with the real game. Back up anything you care about, and [report problems here](https://github.com/fallenclocks/fable-mod-manager/issues).
+> **This is a pre-alpha.** Fable is not out yet, so the app has never run with the real game. Back up anything you care about, and [report problems here](https://github.com/fallenclocks/fable-mod-manager/issues/new/choose).
 
 <p align="center">
   <img src="docs/assets/mods-page.png" alt="The Mods page with four mods switched on, and the settings of the selected mod beside them" width="760">
