@@ -22,6 +22,10 @@
 - Tests use temporary folders. They never touch a real game, the `nxm` links or the saved sign-in of the PC they run on, and never contact a site. `online/mock.rs` stands in for Nexus Mods and GitHub.
 - Never put keys, tokens, email addresses or paths of a real PC into code, tests, pictures or commits.
 
+## The logo
+
+`docs/assets/logo.svg` is the logo. The app uses `crates/fablex-mods-app/src/assets/logo_256.rgba`, which is the same picture at 256x256 as plain RGBA bytes, and makes every smaller size from it. After changing the SVG, draw that file again. In the app, gold marks warnings and things to do next, so do not use it as decoration.
+
 ## Before you send a change
 
 ```powershell

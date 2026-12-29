@@ -1518,11 +1518,11 @@ fn power_wave_history_global_config_diff_preview_security_downloads_and_scale() 
 
 #[test]
 fn performance_self_benchmark_runs_and_brand_icon_is_valid() {
-    // 1. Verify embedded official Fable-Ext FX window icon is intact (128x128 RGBA)
+    // 1. The window icon is whole (256x256 RGBA)
     let icon = fablex_mods_app::app_window_icon();
-    assert_eq!(icon.width, 128);
-    assert_eq!(icon.height, 128);
-    assert_eq!(icon.rgba.len(), 128 * 128 * 4);
+    assert_eq!(icon.width, 256);
+    assert_eq!(icon.height, 256);
+    assert_eq!(icon.rgba.len(), 256 * 256 * 4);
 
     // 2. Build a 2-mod library (1 Lua mod with on_tick hook + 1 tiny patch mod)
     let tmp = tempfile::tempdir().unwrap();

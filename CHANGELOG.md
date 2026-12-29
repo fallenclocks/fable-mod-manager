@@ -2,6 +2,10 @@
 
 The newest version is first. The text under a version becomes the notes of its release on GitHub.
 
+## Next version
+
+- A new logo that belongs with FableExt's, and stays sharp in the title bar and on the taskbar. The app's green is a little closer to the logo's teal.
+
 ## 0.1.0-alpha.1
 
 **This is a pre-alpha test build, the first one. Expect problems.**

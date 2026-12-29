@@ -15,43 +15,52 @@ struct Notes {
 
 /// Newest first. Add an entry with the next number when an update changes something players
 /// notice.
-const NOTES: &[Notes] = &[Notes {
-    number: 1,
-    changes: &[
-        (
-            "Your saves are safer",
-            "If restoring a save backup is cut off, the app puts your saves back the next time it starts.",
-        ),
-        (
-            "Download from a link",
-            "Paste the link of a mod's GitHub release under Add mod > Downloads. You still confirm the install.",
-        ),
-        (
-            "Easier mod settings",
-            "Settings have readable names, and changes you did not save are kept when you close the app.",
-        ),
-        (
-            "Larger text",
-            "Text size goes up to 150%, and everything fits in small windows.",
-        ),
-        (
-            "Move to a new PC",
-            "Settings can back up your whole setup, mods included, and restore it. The file is private.",
-        ),
-        (
-            "Works with the keyboard",
-            "Tab goes through the window in order, and the arrow keys and Space work in the mod list.",
-        ),
-        (
-            "More kinds of files",
-            "Mods in .7z and .rar files can be added like zips. A large file shows how far it is.",
-        ),
-        (
-            "Old copies",
-            "Settings shows how much space old mod versions take, and can move them to the Recycle Bin.",
-        ),
-    ],
-}];
+const NOTES: &[Notes] = &[
+    Notes {
+        number: 2,
+        changes: &[(
+            "A new logo",
+            "It belongs with FableExt's and stays sharp in the title bar. The green is a little closer to its teal.",
+        )],
+    },
+    Notes {
+        number: 1,
+        changes: &[
+            (
+                "Your saves are safer",
+                "If restoring a save backup is cut off, the app puts your saves back the next time it starts.",
+            ),
+            (
+                "Download from a link",
+                "Paste the link of a mod's GitHub release under Add mod > Downloads. You still confirm the install.",
+            ),
+            (
+                "Easier mod settings",
+                "Settings have readable names, and changes you did not save are kept when you close the app.",
+            ),
+            (
+                "Larger text",
+                "Text size goes up to 150%, and everything fits in small windows.",
+            ),
+            (
+                "Move to a new PC",
+                "Settings can back up your whole setup, mods included, and restore it. The file is private.",
+            ),
+            (
+                "Works with the keyboard",
+                "Tab goes through the window in order, and the arrow keys and Space work in the mod list.",
+            ),
+            (
+                "More kinds of files",
+                "Mods in .7z and .rar files can be added like zips. A large file shows how far it is.",
+            ),
+            (
+                "Old copies",
+                "Settings shows how much space old mod versions take, and can move them to the Recycle Bin.",
+            ),
+        ],
+    },
+];
 
 /// Whether there is something to show, and to whom to say that it was shown.
 #[derive(Default)]

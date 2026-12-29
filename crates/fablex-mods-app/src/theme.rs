@@ -8,6 +8,7 @@ use egui::{
     WidgetInfo,
 };
 
+use crate::logo::{logo_rgba, LOGO_RGBA, LOGO_SIZE};
 use crate::mod_formats::ModFormatTag;
 
 /// Selectable list row density for the mod library.
@@ -233,7 +234,7 @@ impl AccentColor {
     #[must_use]
     pub const fn swatch(self) -> Color32 {
         match self {
-            Self::Emerald => Color32::from_rgb(24, 178, 138),
+            Self::Emerald => Color32::from_rgb(30, 178, 158),
             Self::Gold => Color32::from_rgb(224, 166, 52),
             Self::Sapphire => Color32::from_rgb(56, 138, 240),
             Self::Amethyst => Color32::from_rgb(154, 108, 238),
@@ -281,11 +282,11 @@ pub(crate) fn palette(mode: ThemeMode, accent: AccentColor) -> Palette {
         ThemeMode::Dark => {
             let (acc, acc_hov, acc_hi, acc_soft, card_sel) = match accent {
                 AccentColor::Emerald => (
-                    Color32::from_rgb(22, 168, 132),
-                    Color32::from_rgb(32, 190, 150),
-                    Color32::from_rgb(94, 234, 194),
-                    Color32::from_rgba_unmultiplied(22, 168, 132, 36),
-                    Color32::from_rgb(22, 37, 39),
+                    Color32::from_rgb(28, 168, 149),
+                    Color32::from_rgb(38, 190, 169),
+                    Color32::from_rgb(96, 232, 213),
+                    Color32::from_rgba_unmultiplied(28, 168, 149, 36),
+                    Color32::from_rgb(22, 37, 41),
                 ),
                 AccentColor::Gold => (
                     Color32::from_rgb(206, 152, 42),
@@ -348,11 +349,11 @@ pub(crate) fn palette(mode: ThemeMode, accent: AccentColor) -> Palette {
         ThemeMode::Light => {
             let (acc, acc_hov, acc_hi, acc_soft, card_sel) = match accent {
                 AccentColor::Emerald => (
-                    Color32::from_rgb(11, 126, 98),
-                    Color32::from_rgb(9, 108, 84),
-                    Color32::from_rgb(10, 118, 90),
-                    Color32::from_rgb(224, 245, 238),
-                    Color32::from_rgb(238, 249, 245),
+                    Color32::from_rgb(12, 124, 109),
+                    Color32::from_rgb(10, 106, 93),
+                    Color32::from_rgb(11, 116, 102),
+                    Color32::from_rgb(223, 245, 241),
+                    Color32::from_rgb(237, 249, 247),
                 ),
                 AccentColor::Gold => (
                     Color32::from_rgb(152, 98, 10),
@@ -982,8 +983,8 @@ pub(crate) fn paint_drop_overlay(ctx: &Context, p: &Palette, count: usize) {
             painter.rect(
                 inner,
                 CornerRadius::same(16),
-                Color32::from_rgba_unmultiplied(34, 152, 128, 36),
-                Stroke::new(2.0, Color32::from_rgb(144, 228, 198)),
+                Color32::from_rgba_unmultiplied(34, 152, 135, 36),
+                Stroke::new(2.0, Color32::from_rgb(144, 228, 214)),
                 StrokeKind::Inside,
             );
             let title = if count == 1 {
@@ -1003,7 +1004,7 @@ pub(crate) fn paint_drop_overlay(ctx: &Context, p: &Palette, count: usize) {
                 Align2::CENTER_CENTER,
                 "Supports mod .zip archives, unpacked folders, and fablex-ids.json tables",
                 FontId::new(13.5, FontFamily::Proportional),
-                Color32::from_rgb(190, 238, 222),
+                Color32::from_rgb(190, 238, 230),
             );
         });
 }
@@ -1494,40 +1495,37 @@ pub(crate) fn primary_button(
     .inner
 }
 
-/// Embedded `128×128` RGBA pixels for the official Fable Mod Manager `FM` brand emblem.
-const BRAND_LOGO_SIZE: usize = 128;
-const BRAND_LOGO_RGBA: &[u8] = include_bytes!("assets/fm_logo_128.rgba");
-
-/// Returns the official Fable Mod Manager `FM` window & taskbar icon for
-/// `eframe::egui::ViewportBuilder`.
+/// The window and taskbar icon for `eframe::egui::ViewportBuilder`.
 #[must_use]
 pub fn app_window_icon() -> egui::IconData {
     egui::IconData {
-        rgba: BRAND_LOGO_RGBA.to_vec(),
-        width: BRAND_LOGO_SIZE as u32,
-        height: BRAND_LOGO_SIZE as u32,
+        rgba: LOGO_RGBA.to_vec(),
+        width: LOGO_SIZE as u32,
+        height: LOGO_SIZE as u32,
     }
 }
 
-/// Paints the official Fable Mod Manager `FM` brand emblem inside `rect`, caching the GPU
-/// texture per [`egui::Context`].
+/// Paints the logo inside the square `rect`. The texture has exactly as many pixels as the screen
+/// shows, because the graphics card blurs a larger one. It is kept per [`egui::Context`].
 pub(crate) fn draw_brand_logo(ui: &mut Ui, rect: Rect) {
-    let tex_id = egui::Id::unique("fmm_fm_brand_logo_texture");
+    use egui::emath::GuiRounding as _;
+
     let ctx = ui.ctx().clone();
-    let handle: egui::TextureHandle =
-        if let Some(existing) = ctx.data(|data| data.get_temp::<egui::TextureHandle>(tex_id)) {
-            existing
-        } else {
-            let image = egui::ColorImage::from_rgba_unmultiplied(
-                [BRAND_LOGO_SIZE, BRAND_LOGO_SIZE],
-                BRAND_LOGO_RGBA,
-            );
-            let loaded = ctx.load_texture("fmm_fm_brand_logo", image, egui::TextureOptions::LINEAR);
-            ctx.data_mut(|data| data.insert_temp(tex_id, loaded.clone()));
-            loaded
-        };
+    let pixels_per_point = ctx.pixels_per_point();
+    let rect = rect.round_to_pixels(pixels_per_point);
+    let size = ((rect.width() * pixels_per_point).round() as usize).clamp(1, LOGO_SIZE);
+    let id = egui::Id::unique("fmm_logo_texture");
+    let kept = ctx
+        .data(|data| data.get_temp::<egui::TextureHandle>(id))
+        .filter(|texture| texture.resolution() == [size, size]);
+    let texture = kept.unwrap_or_else(|| {
+        let image = egui::ColorImage::from_rgba_unmultiplied([size, size], &logo_rgba(size));
+        let loaded = ctx.load_texture("fmm_logo", image, egui::TextureOptions::LINEAR);
+        ctx.data_mut(|data| data.insert_temp(id, loaded.clone()));
+        loaded
+    });
     ui.painter().image(
-        handle.id(),
+        texture.id(),
         rect,
         Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
         Color32::WHITE,
