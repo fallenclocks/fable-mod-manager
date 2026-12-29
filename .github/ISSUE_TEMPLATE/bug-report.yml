@@ -1,0 +1,70 @@
+name: Problem with Fable Mod Manager
+description: The app doesn't start, shows an error, or does something you didn't expect.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. The **support report** answers most of our questions. In the app, open **Fix a problem > Support report**, choose **Create report**, then **Copy report**, and paste it below.
+
+        The app replaces your Windows user name in it with `<USER>`, but it still lists your mods and your game folder. Read it before you post, because everything here is public. Please don't post API keys or sign-in details either.
+
+        Does the game crash, or is it FableExt or a mod that misbehaves? **Fix a problem > Find a crashing mod** can find the mod that does it. Problems with FableExt itself belong in [its own repository](https://github.com/fallenclocks/fable-ext/issues/new/choose).
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: It's in Settings, and near the top of the support report.
+      placeholder: "0.1.0-alpha.1 (pre-alpha)"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: What were you doing?
+      options:
+        - Starting the app or finding the game
+        - Installing or updating FableExt
+        - Adding, updating or removing a mod
+        - Switching mods or changing the load order
+        - Loadouts or sharing
+        - Downloading a mod from a link
+        - Fix a problem (setup check, crash finder, logs)
+        - Saves or backups
+        - Updating the app
+        - Something else
+    validations:
+      required: true
+  - type: dropdown
+    id: library
+    attributes:
+      label: Where did it happen?
+      options:
+        - With my game
+        - In the practice library
+        - Both
+        - Before I could open either
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Tell us what you did, what you expected and what you got. Copy the words of any error message.
+      placeholder: |
+        1. I dropped a .7z file into the window.
+        2. I pressed Install.
+        3. The app said "..." and the mod wasn't in the list.
+    validations:
+      required: true
+  - type: textarea
+    id: support-report
+    attributes:
+      label: Support report
+      description: Paste it here. If the app doesn't start, leave this empty and tell us your Windows version above.
+      render: text
+  - type: textarea
+    id: extra
+    attributes:
+      label: Pictures or files
+      description: Drag them here. A screenshot helps when something looks wrong. If the support report is too long to paste, choose Save report and add the file here instead.

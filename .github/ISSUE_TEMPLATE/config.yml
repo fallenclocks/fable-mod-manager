@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: The game crashes, or FableExt doesn't work
+    url: https://github.com/fallenclocks/fable-ext/issues/new/choose
+    about: Report problems with FableExt, the framework that mods run on, in its own repository.
+  - name: How do I use the app?
+    url: https://fablex.dev/mod-manager/
+    about: The guide covers installing mods, loadouts and fixing problems.
