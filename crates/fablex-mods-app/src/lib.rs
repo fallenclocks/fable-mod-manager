@@ -55,6 +55,8 @@ pub mod install_diff;
 #[cfg(windows)]
 mod kept_copies_ui;
 #[cfg(windows)]
+mod logo;
+#[cfg(windows)]
 pub mod mod_formats;
 #[cfg(windows)]
 pub mod mod_insights;
