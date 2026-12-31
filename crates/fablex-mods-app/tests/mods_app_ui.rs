@@ -915,7 +915,7 @@ fn p2_tools_hub_cosave_guard_mo2_import_f10_and_support_bundle() {
 
     // 3. The F10 page has the menu of the game. Mods are switched on the Mods page alone.
     open_fix(&mut harness, "In-game menu (F10)");
-    harness.get_by_label("Show the FableExt menu in the game when you press F10");
+    harness.get_by_label("Show FableExt in the game: menu, console and warnings");
     assert!(harness.query_by_label_contains("is off").is_none());
 
     // 4. Support Bundle generates & exports scrubbed bundle.
@@ -1834,7 +1834,7 @@ fn every_feature_is_reachable_from_five_destinations_in_both_window_sizes() {
             (&["Fix a problem", "Change history"], "What changed"),
             (&["Fix a problem", "Mod safety"], "Remember current files"),
             (&["Fix a problem", "Load times"], "Measured on this PC"),
-            (&["Fix a problem", "In-game menu (F10)"], "Show the FableExt menu in the game when you press F10"),
+            (&["Fix a problem", "In-game menu (F10)"], "Show FableExt in the game: menu, console and warnings"),
             (&["Fix a problem", "Support report"], "Create report"),
             (&["Add mod", "Downloads"], "Downloaded mods"),
             (&["Add mod", "Create a mod"], "Your new mod"),

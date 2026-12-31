@@ -18,10 +18,16 @@ struct Notes {
 const NOTES: &[Notes] = &[
     Notes {
         number: 2,
-        changes: &[(
-            "A new logo",
-            "It belongs with FableExt's and stays sharp in the title bar. The green is a little closer to its teal.",
-        )],
+        changes: &[
+            (
+                "A new logo",
+                "It belongs with FableExt's and stays sharp in the title bar. The green is a little closer to its teal.",
+            ),
+            (
+                "Change the in-game menu",
+                "Settings can change the key, controller buttons and size of the FableExt menu.",
+            ),
+        ],
     },
     Notes {
         number: 1,

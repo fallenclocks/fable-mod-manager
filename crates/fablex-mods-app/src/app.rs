@@ -33,6 +33,7 @@ use crate::cosave_guard;
 use crate::data_explorer::DataExplorerState;
 use crate::diff_view::{self, FileDiffResult, TextPreview};
 use crate::discovery::{self, DiscoveredInstall};
+use crate::game_menu_ui::GameMenuDialog;
 use crate::global_config::GlobalConfigHit;
 use crate::history::{self, HistoryEntry, HistoryKind};
 use crate::inspector::InspectorTab;
@@ -73,6 +74,8 @@ mod background;
 mod fableext_dialog;
 mod downloads;
 mod file_check;
+#[cfg(test)]
+mod game_menu_tests;
 mod game_search;
 #[cfg(test)]
 mod game_search_tests;
@@ -402,6 +405,8 @@ pub struct ModsApp {
     pub(crate) import_share_code_input: String,
     pub(crate) source_links: SourceLinksState,
     pub(crate) kept_copies: KeptCopiesState,
+    /// Dialog for the keys, buttons and size of the in-game menu.
+    pub(crate) game_menu: GameMenuDialog,
     /// Dialog for clearing old mod versions and backups.
     pub(crate) old_copies: OldCopiesState,
     // P1: Crash Bisector
@@ -573,6 +578,7 @@ impl ModsApp {
             import_share_code_input: String::new(),
             source_links: SourceLinksState::default(),
             kept_copies: KeptCopiesState::default(),
+            game_menu: GameMenuDialog::default(),
             old_copies: OldCopiesState::default(),
             bisect_session: None,
             game_update_status: GameUpdateStatus::NoExecutable,
@@ -1366,6 +1372,7 @@ impl ModsApp {
         self.source_links = SourceLinksState::default();
         self.kept_copies.rescan();
         self.tools.save_backups.check_again();
+        self.game_menu = GameMenuDialog::default();
         self.old_copies = OldCopiesState::default();
         self.selected_mod_id = None;
         self.discard_unsaved_configs();
@@ -1642,6 +1649,7 @@ impl ModsApp {
             || self.shortcuts_overlay_open
             || self.whats_new.open
             || self.tools.save_backups.dialog_open()
+            || self.game_menu.is_open()
             || self.old_copies.dialog_open()
             || self.fableext.open
             || self.online.confirm_take.is_some()

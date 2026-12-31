@@ -5,6 +5,7 @@ The newest version is first. The text under a version becomes the notes of its r
 ## Next version
 
 - A new logo that belongs with FableExt's, and stays sharp in the title bar and on the taskbar. The app's green is a little closer to the logo's teal.
+- **Settings > In-game menu** changes FableExt's menu, console and object explorer keys, the controller buttons that open the menu, and its text and menu size. The rest of `fablex.toml` stays as it is.
 
 ## 0.1.0-alpha.1
 
