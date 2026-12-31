@@ -799,6 +799,11 @@ impl ModsApp {
                     *select_request = overview;
                 }
             }
+            _ if self.was_kept_off(entry) => {
+                if chip(ui, "Did not load last time".to_owned(), p.gold, p.gold_soft) {
+                    *select_request = overview;
+                }
+            }
             _ => {
                 if overridden > 0
                     && chip(ui, format!("Overridden by {overridden}"), p.gold, p.gold_soft)
@@ -1363,6 +1368,20 @@ impl ModsApp {
                             {
                                 *enable_deps_mod = Some(entry.mod_id.clone());
                             }
+                        }
+                    }
+
+                    if self.was_kept_off(entry) {
+                        let chip = egui::Button::new(
+                            RichText::new("Did not load last time").size(12.0).strong().color(p.gold),
+                        )
+                        .fill(p.gold_soft)
+                        .stroke(Stroke::NONE)
+                        .corner_radius(CornerRadius::same(11))
+                        .sense(theme::click_sense(ui));
+                        if ui.add(chip).on_hover_text("See why").clicked() {
+                            *select_request =
+                                Some((entry.mod_id.clone(), Some(InspectorTab::Overview)));
                         }
                     }
 

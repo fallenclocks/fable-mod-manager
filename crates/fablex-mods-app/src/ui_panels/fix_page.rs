@@ -10,6 +10,7 @@ enum FixLink {
     Tool(ToolsTab),
     /// How the mods fit the game's files.
     GameFit,
+    LastSession,
 }
 
 /// Title, short description and target of one row.
@@ -110,6 +111,15 @@ impl ModsApp {
                                 FixLink::Page(ActivePage::Bisector),
                             ),
                             (
+                                "Last time you played",
+                                if self.last_session.is_some() {
+                                    "Which mods loaded, and why others did not."
+                                } else {
+                                    "Shows which mods loaded, once you have played with mods."
+                                },
+                                FixLink::LastSession,
+                            ),
+                            (
                                 "Game logs",
                                 "Errors and warnings from the last time you played.",
                                 FixLink::Page(ActivePage::Logs),
@@ -148,8 +158,11 @@ impl ModsApp {
                             .color(p.text_primary),
                     );
                     for (name, detail, link) in links {
-                        let enabled =
-                            ready || matches!(link, FixLink::Page(ActivePage::Doctor));
+                        let enabled = match link {
+                            FixLink::Page(ActivePage::Doctor) => true,
+                            FixLink::LastSession => self.last_session.is_some(),
+                            _ => ready,
+                        };
                         if theme::list_row(ui, p, None, name, detail, None, enabled).clicked() {
                             open = Some(link);
                         }
@@ -165,6 +178,7 @@ impl ModsApp {
             Some(FixLink::Page(page)) => self.navigate_to_page(page),
             Some(FixLink::Tool(tab)) => self.open_tool(tab),
             Some(FixLink::GameFit) => self.open_game_fit(),
+            Some(FixLink::LastSession) => self.last_session_open = true,
             None => {}
         }
     }

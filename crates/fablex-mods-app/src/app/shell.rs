@@ -337,6 +337,7 @@ impl ModsApp {
         self.render_full_message(&ctx);
         self.render_take_links_dialog(&ctx);
         self.render_old_copies_dialog(&ctx, &p);
+        self.render_last_session_dialog(&ctx, &p);
         self.render_fableext_dialog(&ctx, &p);
         self.render_game_support_dialog(&ctx, &p);
         self.render_game_fit_dialog(&ctx, &p);
