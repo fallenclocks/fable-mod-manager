@@ -769,6 +769,33 @@ fn id_table_zip_validated_and_installed_and_invalid_refused() {
 }
 
 #[test]
+fn id_table_from_a_later_fableext_installs_with_its_own_signature_only() {
+    let tmp = TempDir::new().unwrap();
+    let mods_dir = tmp.path().join("FableExtMods");
+    let bin = mods_dir.join("_bin");
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(bin.join("fablex-ids.json.sig"), "of the table before").unwrap();
+    let table = fablex_addrlib::testing::sample_table_json().replacen('{', r#"{"later": 1,"#, 1);
+
+    let install = |files: &[(&str, &[u8], Option<u32>)]| {
+        let zip = tmp.path().join("ids.zip");
+        build_zip(&zip, files);
+        let plan = prepare_install(&mods_dir, &zip, &ArchiveLimits::default()).unwrap();
+        commit_install(plan, CommitOptions::default()).unwrap();
+    };
+    let json = "FableExtMods/_bin/fablex-ids.json";
+    install(&[(json, table.as_bytes(), None)]);
+    assert_eq!(fs::read_to_string(bin.join("fablex-ids.json")).unwrap(), table);
+    assert!(!bin.join("fablex-ids.json.sig").exists(), "the old signature is not kept");
+
+    install(&[
+        (json, table.as_bytes(), None),
+        ("FableExtMods/_bin/fablex-ids.json.sig", b"its own", None),
+    ]);
+    assert_eq!(fs::read(bin.join("fablex-ids.json.sig")).unwrap(), b"its own");
+}
+
+#[test]
 fn mods_state_unknown_keys_and_truncated_file_handled_gracefully() {
     let tmp = TempDir::new().unwrap();
     let mods_dir = tmp.path().join("FableExtMods");

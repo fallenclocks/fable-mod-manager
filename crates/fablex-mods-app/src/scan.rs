@@ -38,6 +38,7 @@ use crate::bootstrap::{self, InstallStatus};
 use crate::conflicts::{self, ConflictReport, ConflictScanMod};
 use crate::global_config::{self, GlobalConfigHit};
 use crate::fableext_setup::{self, CancelFlag, FableExtStatus};
+use crate::game_support::installed_support;
 use crate::hash_cache::{HashCache, HashMode, HashSession};
 use crate::history::{self, HistoryEntry};
 use crate::launcher;
@@ -290,7 +291,10 @@ fn read_library_details(
         Some(game_dir) => update_shield::inspect_game_exe(game_dir, mods_dir, &mut |path| {
             hashes.sha256_hex(path)
         })
-        .unwrap_or_default(),
+        .unwrap_or_default()
+        .accept_if_supported(game_dir, |sha| {
+            installed_support(mods_dir, Some(sha)).is_some_and(|i| i.knows_game)
+        }),
         None => GameHashCheck::default(),
     };
     LibraryDetails {

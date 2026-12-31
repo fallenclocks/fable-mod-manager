@@ -74,6 +74,7 @@ mod fableext_dialog;
 mod downloads;
 mod file_check;
 mod game_search;
+mod game_support_dialog;
 #[cfg(test)]
 mod game_search_tests;
 mod header;
@@ -415,6 +416,7 @@ pub struct ModsApp {
     /// `None` until the player has answered the update question.
     pub(crate) auto_check_updates: Option<bool>,
     fableext: fableext_dialog::FableExtUi,
+    game_support: game_support_dialog::GameSupportUi,
     online: downloads::OnlineState,
     startup_update_check_started: bool,
     update_events_rx: Option<mpsc::Receiver<UpdateWorkerEvent>>,
@@ -581,6 +583,7 @@ impl ModsApp {
             update_backend: None,
             auto_check_updates: None,
             fableext: fableext_dialog::FableExtUi::default(),
+            game_support: game_support_dialog::GameSupportUi::default(),
             online: downloads::OnlineState::default(),
             startup_update_check_started: false,
             update_events_rx: None,
@@ -1644,6 +1647,7 @@ impl ModsApp {
             || self.tools.save_backups.dialog_open()
             || self.old_copies.dialog_open()
             || self.fableext.open
+            || self.game_support.open
             || self.online.confirm_take.is_some()
             || self.source_links.dialog_open()
             || self.kept_copies.open

@@ -32,7 +32,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use fablex_addrlib::{IdTable, ID_TABLE_FILE};
+use fablex_addrlib::{signature_path_for, IdTable, ID_TABLE_FILE};
 use fablex_scene::{
     check_mods_dir, discover_mods_dir_with_options, CheckReport, Diagnostic, LoadOrderFile,
     LoadOrderSolver, ManifestParseOptions, ModCandidate, ModManifest, ModTrustLevel,
@@ -169,6 +169,8 @@ pub struct PlannedModInstall {
 pub struct PlannedIdTableInstall {
     /// Staged path to the validated `fablex-ids.json`.
     pub staged_file: PathBuf,
+    /// Staged signature that came with it, if any.
+    pub staged_signature: Option<PathBuf>,
     /// Target path (`FableExtMods/_bin/fablex-ids.json`).
     pub target_file: PathBuf,
     /// Original archive or file name.
@@ -347,7 +349,8 @@ pub fn prepare_install_with(
     match payload_kind {
         archive::DiscoveredPayload::IdTable(id_file) => {
             let raw = fs::read_to_string(&id_file).map_err(|e| InstallError::io(&id_file, e))?;
-            let table = IdTable::from_json(&raw).map_err(|e| InstallError::InvalidIdTable {
+            // Read like FableExt does, so a table with parts for a later one still installs.
+            let (table, _) = IdTable::from_json_tolerant(&raw).map_err(|e| InstallError::InvalidIdTable {
                 path: id_file.clone(),
                 reason: e.to_string(),
             })?;
@@ -357,6 +360,7 @@ pub fn prepare_install_with(
                 source_path: source.to_path_buf(),
                 _staging: staging,
                 payload: PlannedPayload::IdTable(PlannedIdTableInstall {
+                    staged_signature: Some(signature_path_for(&id_file)).filter(|s| s.is_file()),
                     staged_file: id_file,
                     target_file,
                     archive_name: staged_source.archive_name,
@@ -562,7 +566,24 @@ fn commit_install_with(
             }
             let bytes = fs::read(&id_plan.staged_file)
                 .map_err(|e| InstallError::io(&id_plan.staged_file, e))?;
+            let signature = id_plan
+                .staged_signature
+                .as_ref()
+                .map(|path| fs::read(path).map_err(|e| InstallError::io(path, e)))
+                .transpose()?;
+            // FableExt warns about a signature that belongs to another table, so the old one goes
+            // first. A table without one is fine.
+            let target_signature = signature_path_for(&id_plan.target_file);
+            match fs::remove_file(&target_signature) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(InstallError::io(&target_signature, e));
+                }
+                _ => {}
+            }
             state::atomic_write(&id_plan.target_file, &bytes)?;
+            if let Some(signature) = signature {
+                state::atomic_write(&target_signature, &signature)?;
+            }
             Ok(InstallOutcome::IdTable {
                 target_file: id_plan.target_file.clone(),
                 table_version: id_plan.table_version,

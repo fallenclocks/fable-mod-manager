@@ -73,6 +73,11 @@ impl ModsApp {
         self.fableext.backend = Some(backend);
     }
 
+    /// The network access of [`Self::set_fableext_backend`].
+    pub(super) fn fableext_backend(&self) -> Option<Arc<dyn FableExtBackend>> {
+        self.fableext.backend.clone()
+    }
+
     /// Opens the window that installs, updates or goes back to an earlier FableExt. This alone
     /// changes nothing and contacts nobody.
     pub fn open_fableext_setup(&mut self) {

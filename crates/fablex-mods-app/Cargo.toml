@@ -14,6 +14,7 @@ name = "fablex-mods"
 path = "src/main.rs"
 
 [target.'cfg(windows)'.dependencies]
+fablex-addrlib.workspace = true
 fablex-install.workspace = true
 fablex-scene.workspace = true
 fablex-sdk.workspace = true

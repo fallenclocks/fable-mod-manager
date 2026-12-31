@@ -16,6 +16,7 @@ pub(crate) enum AttentionAction {
     SwitchOnNeededMods,
     FixLoadOrder,
     AddSupportFile,
+    GetGameSupport,
     PlayWithoutMods,
     AcceptGameUpdate,
     ShowUnsavedSettings,
@@ -185,12 +186,12 @@ impl ModsApp {
                 "folders" => vec![("Create them", AttentionAction::CreateFolders)],
                 "proxy" => vec![(self.fableext_button_label(), AttentionAction::InstallFableExt)],
                 "id_table" if check.state == CheckState::Warn => vec![
-                    ("Add support file…", AttentionAction::AddSupportFile),
+                    ("Get game support…", AttentionAction::GetGameSupport),
                     ("Launch without mods", AttentionAction::PlayWithoutMods),
                     ("Hide this until the next update", AttentionAction::AcceptGameUpdate),
                 ],
                 "id_table" => vec![
-                    ("Add support file…", AttentionAction::AddSupportFile),
+                    ("Get game support…", AttentionAction::GetGameSupport),
                     ("Check my setup", AttentionAction::Open(ActivePage::Doctor)),
                 ],
                 "deps" => vec![("Switch them on", AttentionAction::SwitchOnNeededMods)],
@@ -229,6 +230,7 @@ impl ModsApp {
             AttentionAction::ChooseGameFolder => self.pick_and_open_game_folder(),
             AttentionAction::SwitchOnNeededMods => self.fix_all_disabled_deps(),
             AttentionAction::FixLoadOrder => self.auto_sort_load_order(),
+            AttentionAction::GetGameSupport => self.open_game_support(),
             AttentionAction::AddSupportFile => {
                 if let Some(path) = self.platform.pick_mod_archive() {
                     self.queue_install_path(path);

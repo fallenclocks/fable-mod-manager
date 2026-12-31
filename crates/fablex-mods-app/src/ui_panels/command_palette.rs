@@ -23,6 +23,7 @@ enum PaletteCommand {
     RemountModded,
     CheckForUpdates,
     FableExtSetup,
+    GameSupport,
     InspectMod(String, Option<InspectorTab>),
     OpenConfigSetting(String, String),
     ToggleMod(String, bool),
@@ -210,6 +211,12 @@ impl ModsApp {
             "Updates",
             Icon::Updates,
             PaletteCommand::FableExtSetup,
+        ));
+        items.push((
+            "Get game support after a Fable update…".to_owned(),
+            "Updates",
+            Icon::Updates,
+            PaletteCommand::GameSupport,
         ));
         if self.update_backend.is_some() {
             items.push((
@@ -606,6 +613,7 @@ impl ModsApp {
                     self.start_remote_update_check(ctx, false);
                 }
                 PaletteCommand::FableExtSetup => self.open_fableext_setup(),
+                PaletteCommand::GameSupport => self.open_game_support(),
                 PaletteCommand::InspectMod(mod_id, tab) => {
                     self.active_page = ActivePage::Mods;
                     self.select_mod(mod_id, tab);

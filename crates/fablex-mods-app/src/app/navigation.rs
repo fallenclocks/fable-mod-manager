@@ -192,6 +192,8 @@ impl ModsApp {
             self.tools.save_backups.close_dialog();
         } else if self.old_copies.dialog_open() {
             self.close_old_copies();
+        } else if self.game_support.open {
+            self.close_game_support();
         } else if self.fableext.open {
             // The setup window handles Escape itself: it stays open while files are replaced.
         } else {

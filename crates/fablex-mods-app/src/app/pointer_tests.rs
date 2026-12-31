@@ -874,11 +874,12 @@ fn a_small_window_plays_without_mods_from_launch_options() {
 #[test]
 fn tab_stays_inside_every_open_dialog() {
     let mut w = window(&["alpha", "bravo"], ViewDensity::Compact, [1024.0, 680.0]);
-    let dialogs: [fn(&mut ModsApp); 5] = [
+    let dialogs: [fn(&mut ModsApp); 6] = [
         |app| app.launch_options_open = true,
         |app| app.shortcuts_overlay_open = true,
         |app| app.command_palette_open = true,
         ModsApp::open_fableext_setup,
+        ModsApp::open_game_support,
         ModsApp::open_old_copies,
     ];
     for (n, open) in dialogs.into_iter().enumerate() {

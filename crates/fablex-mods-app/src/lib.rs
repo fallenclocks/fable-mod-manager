@@ -39,6 +39,8 @@ pub mod f10_bridge;
 #[cfg(windows)]
 pub mod fableext_setup;
 #[cfg(windows)]
+pub mod game_support;
+#[cfg(windows)]
 pub mod global_config;
 #[cfg(windows)]
 pub mod hash_cache;

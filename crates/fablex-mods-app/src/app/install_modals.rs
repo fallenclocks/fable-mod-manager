@@ -321,7 +321,7 @@ impl ModsApp {
 }
 
 /// Records an install that has ended and says how it went (`true` for a problem).
-fn describe_install(
+pub(super) fn describe_install(
     mods_dir: &Path,
     result: Result<InstallOutcome, InstallError>,
 ) -> (bool, String) {

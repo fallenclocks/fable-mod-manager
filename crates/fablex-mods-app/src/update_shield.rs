@@ -122,6 +122,35 @@ pub fn inspect_game_exe(
     })
 }
 
+impl GameHashCheck {
+    /// Accepts an update by itself when FableExt already supports the new version, so that the
+    /// player is only told about one that can break mods.
+    #[must_use]
+    pub fn accept_if_supported(
+        self,
+        game_dir: &Path,
+        supported: impl FnOnce(&str) -> bool,
+    ) -> Self {
+        match self.status {
+            GameUpdateStatus::GameUpdated {
+                exe_name,
+                current_sha256,
+                ..
+            } if supported(&current_sha256) => Self {
+                new_baseline: Some(GameHashRecord {
+                    size_bytes: fs::metadata(game_dir.join(&exe_name)).map_or(0, |m| m.len()),
+                    exe_name,
+                    sha256: current_sha256.clone(),
+                }),
+                status: GameUpdateStatus::Unchanged {
+                    sha256: current_sha256,
+                },
+            },
+            _ => self,
+        }
+    }
+}
+
 /// Stores `record` as the executable the player last accepted.
 pub fn save_baseline(mods_dir: &Path, record: &GameHashRecord) -> io::Result<()> {
     write_record(&hash_record_path(mods_dir), record)
@@ -170,7 +199,7 @@ pub fn acknowledge_status(
     })
 }
 
-fn find_game_exe(game_dir: &Path) -> Option<(String, PathBuf)> {
+pub(crate) fn find_game_exe(game_dir: &Path) -> Option<(String, PathBuf)> {
     for exe in GAME_EXES {
         let p = game_dir.join(exe);
         if p.is_file() {

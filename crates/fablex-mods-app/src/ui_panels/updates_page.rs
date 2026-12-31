@@ -244,6 +244,10 @@ impl ModsApp {
                     if ui.button(self.fableext_button_label()).clicked() {
                         self.open_fableext_setup();
                     }
+                    if status.state == crate::fableext_setup::InstalledState::Installed
+                        && ui.button("Game support…").clicked() {
+                        self.open_game_support();
+                    }
                 });
                 ui.add_space(12.0);
                 self.render_mod_updates(ui, p);
