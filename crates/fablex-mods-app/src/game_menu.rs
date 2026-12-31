@@ -218,11 +218,14 @@ fn pad_text(
     pressed.map(|(_, button)| name(*button)).collect::<Vec<_>>().join(between)
 }
 
-/// The buttons in the player's words.
-pub(crate) fn pad_label(pad: u16) -> String {
+/// The buttons in the player's words, with the names from `name`.
+pub(crate) fn pad_label(
+    pad: u16,
+    name: impl Fn((&'static str, &'static str)) -> &'static str,
+) -> String {
     match pad {
         0 => "No buttons".to_owned(),
-        _ => pad_text(pad, |(_, label)| label, " + "),
+        _ => pad_text(pad, name, " + "),
     }
 }
 

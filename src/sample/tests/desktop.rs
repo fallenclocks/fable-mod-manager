@@ -1,6 +1,8 @@
 use super::{open_in, Scratch};
 use egui_kittest::kittest::Queryable;
 use egui_kittest::Harness;
+#[cfg(feature = "preview")]
+use fablex_mods_app::{pretend_controller, Connected, ControllerKind, Held};
 use fablex_mods_app::{install_windows_fonts, AppPlatform, ModsApp};
 use std::path::{Path, PathBuf};
 
@@ -486,6 +488,24 @@ mod gallery {
                 g.shot("game-menu-dialog");
                 g.click("Controller");
                 g.shot("game-menu-controller");
+                for (kind, name) in [
+                    (ControllerKind::Xbox, "game-menu-controller-xbox"),
+                    (ControllerKind::Ps5, "game-menu-controller-ps5"),
+                    (ControllerKind::SteamController, "game-menu-controller-steam"),
+                ] {
+                    // LB, the left stick, D-pad right and A.
+                    let held = if name.ends_with("steam") {
+                        Held::default()
+                    } else {
+                        Held {
+                            buttons: 0b110_0000_0001,
+                            sticks: [egui::vec2(0.7, -0.7), egui::Vec2::ZERO],
+                            triggers: [0.0, 0.6],
+                        }
+                    };
+                    pretend_controller(&g.h.ctx, Some(Connected { kind, held }));
+                    g.shot(name);
+                }
                 g.escape();
             }
         }

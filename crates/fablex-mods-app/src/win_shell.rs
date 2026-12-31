@@ -34,6 +34,10 @@ use windows::Win32::System::Registry::{
     REG_VALUE_TYPE, RRF_NOEXPAND, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ,
 };
 use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::UI::Input::{
+    GetRawInputDeviceInfoW, GetRawInputDeviceList, RAWINPUTDEVICELIST, RIDI_DEVICEINFO,
+    RID_DEVICE_INFO, RIM_TYPEHID,
+};
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
     FileOpenDialog, IFileOpenDialog, IShellItem, ShellExecuteW, FOS_FILEMUSTEXIST,
@@ -80,6 +84,43 @@ impl Drop for SingleInstanceGuard {
             let _ = unsafe { CloseHandle(self.handle) };
         }
     }
+}
+
+/// Maker and model number of every input device that is neither a mouse nor a keyboard. Empty when
+/// Windows doesn't say.
+#[allow(unsafe_code)]
+pub(crate) fn input_devices() -> Vec<(u16, u16)> {
+    let each = size_of::<RAWINPUTDEVICELIST>() as u32;
+    let mut count = 0;
+    // SAFETY: without a list, only the number of devices is written to `count`.
+    if unsafe { GetRawInputDeviceList(None, &mut count, each) } != 0 {
+        return Vec::new();
+    }
+    let mut list = vec![RAWINPUTDEVICELIST::default(); count as usize];
+    // SAFETY: `list` has room for `count` entries of the size given. Fails when there are more now.
+    let filled = unsafe { GetRawInputDeviceList(Some(list.as_mut_ptr()), &mut count, each) };
+    if filled == u32::MAX {
+        return Vec::new();
+    }
+    list.truncate(filled as usize);
+    list.iter()
+        .filter(|device| device.dwType == RIM_TYPEHID)
+        .filter_map(|device| {
+            let mut size = size_of::<RID_DEVICE_INFO>() as u32;
+            let mut info = RID_DEVICE_INFO { cbSize: size, ..Default::default() };
+            let to = std::ptr::from_mut(&mut info).cast();
+            // SAFETY: `info` is as large as `size` says and has its own size filled in.
+            let read = unsafe {
+                GetRawInputDeviceInfoW(Some(device.hDevice), RIDI_DEVICEINFO, Some(to), &mut size)
+            };
+            if read == u32::MAX || read == 0 {
+                return None;
+            }
+            // SAFETY: Windows filled in the part for this type, and all of it is plain numbers.
+            let hid = unsafe { info.Anonymous.hid };
+            Some((u16::try_from(hid.dwVendorId).ok()?, u16::try_from(hid.dwProductId).ok()?))
+        })
+        .collect()
 }
 
 /// Attempts to restore and foreground an already-running manager window.

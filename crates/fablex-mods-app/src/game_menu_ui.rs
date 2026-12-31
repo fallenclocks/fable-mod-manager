@@ -4,6 +4,7 @@
 use egui::{vec2, RichText, Ui};
 
 use crate::app::ModsApp;
+use crate::controllers::{Connected, Held, Kind, Seen, Watch};
 use crate::game_menu::{
     chord_from_press, key_label, pad_label, GameMenuSettings, FONT_SIZES,
 };
@@ -40,6 +41,8 @@ struct Editing {
     refused: bool,
     /// Why saving failed.
     error: Option<String>,
+    /// Reads the controller while its page is open.
+    controllers: Option<Watch>,
 }
 
 /// The dialog, while it is open.
@@ -117,6 +120,7 @@ impl ModsApp {
                     waiting: None,
                     refused: false,
                     error: None,
+                    controllers: None,
                 });
             }
             Err(err) => {
@@ -160,10 +164,12 @@ impl ModsApp {
                 }
                 ui.add_space(8.0);
                 if editing.tab == Tab::Controller {
-                    let on = editing.now.overlay && editing.now.menu;
-                    ui.add_enabled_ui(on, |ui| controller(ui, p, &mut editing.now));
+                    let watch = editing.controllers.get_or_insert_with(|| Watch::start(ctx));
+                    let seen = watch.seen(ctx);
+                    controller(ui, p, &mut editing.now, &seen);
                     return;
                 }
+                editing.controllers = None;
                 theme::list_group(ui, p, |ui| {
                     let mut shown = editing.now.overlay && editing.now.menu;
                     let name = "Show the menu in the game";
@@ -310,16 +316,89 @@ fn keys(ui: &mut Ui, p: &Palette, editing: &mut Editing) {
     ui.label(note.size(12.0));
 }
 
-fn controller(ui: &mut Ui, p: &Palette, now: &mut GameMenuSettings) {
+const LOOKING: (&str, &str) = ("Looking for a controller…", "");
+const NOTHING: (&str, &str) =
+    ("No controller found", "Connect one to see its buttons light up here.");
+const LIGHTS_UP: &str = "Press a button to see it light up here.";
+const STEAM_INPUT: &str = "To open the menu with it, turn on Steam Input for Fable in Steam.";
+const NOT_READABLE: &str =
+    "Its buttons can't light up here. To use it, turn on Steam Input for Fable in Steam.";
+
+/// Which controller is connected. Always as high as the longest text needs, so that nothing below
+/// moves when one is connected.
+fn connected(ui: &mut Ui, p: &Palette, seen: &Seen) {
+    const TILE: f32 = 32.0;
+    let (name, detail) = match seen {
+        Seen::Looking => LOOKING,
+        Seen::Nothing => NOTHING,
+        Seen::One(Connected { kind, .. }) if !kind.lights_up() => (kind.name(), NOT_READABLE),
+        Seen::One(Connected { kind, .. }) if kind.needs_steam_input() => (kind.name(), STEAM_INPUT),
+        Seen::One(Connected { kind, .. }) => (kind.name(), LIGHTS_UP),
+    };
+    let (tile, mark) = match seen {
+        Seen::One(one) if one.kind.needs_steam_input() => (p.gold_soft, p.gold),
+        Seen::One(_) => (p.accent_soft, p.accent_highlight),
+        Seen::Looking | Seen::Nothing => (p.bg_input, p.text_muted),
+    };
+    let room = ui.available_width() - TILE - 12.0;
+    let small = egui::FontId::proportional(12.0);
+    let high = |text: &str| {
+        ui.painter().layout(text.to_owned(), small.clone(), p.text_muted, room).size().y
+    };
+    let details = [NOTHING.1, LIGHTS_UP, STEAM_INPUT, NOT_READABLE].map(high);
+    let bold = egui::FontId::new(14.0, theme::semibold_family());
+    let title = ui.painter().layout_no_wrap("A".to_owned(), bold, p.text_primary);
+    let height = title.size().y + 2.0 + details.into_iter().fold(0.0, f32::max);
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 12.0;
+        let (place, _) =
+            ui.allocate_exact_size(vec2(TILE, height.max(TILE)), egui::Sense::hover());
+        let square = egui::Rect::from_center_size(place.center(), vec2(TILE, TILE));
+        ui.painter().rect_filled(square, 8, tile);
+        draw_icon(ui.painter(), square.shrink(7.0), Icon::Gamepad, mark);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            let name = RichText::new(name).size(14.0).semibold().color(p.text_primary);
+            ui.add(egui::Label::new(name).truncate());
+            ui.label(RichText::new(detail).size(12.0).color(p.text_secondary));
+        });
+    });
+}
+
+fn controller(ui: &mut Ui, p: &Palette, now: &mut GameMenuSettings, seen: &Seen) {
+    let (kind, held) = match seen {
+        Seen::One(one) => (&one.kind, one.held),
+        Seen::Looking | Seen::Nothing => (&Kind::Xbox, Held::default()),
+    };
+    let on = now.overlay && now.menu;
     theme::card_frame(p, false, 12).inner_margin(egui::Margin::same(14)).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        let text = format!("Press together to open the menu: {}", pad_label(now.pad));
-        ui.label(RichText::new(text).size(14.0).semibold().color(p.text_primary));
-        let text = "Click the buttons you want to use.";
-        ui.label(RichText::new(text).size(12.0).color(p.text_muted));
+        if ui.available_width() >= 620.0 {
+            ui.columns(2, |columns| {
+                columns[0].add_enabled_ui(on, |ui| combination(ui, p, now.pad, kind, &held));
+                connected(&mut columns[1], p, seen);
+            });
+        } else {
+            connected(ui, p, seen);
+            ui.add_space(8.0);
+            ui.add_enabled_ui(on, |ui| combination(ui, p, now.pad, kind, &held));
+        }
         ui.add_space(4.0);
-        gamepad_picture::show(ui, p, &mut now.pad);
+        ui.add_enabled_ui(on, |ui| gamepad_picture::show(ui, p, &mut now.pad, kind, &held));
     });
+}
+
+/// The chosen buttons. One line each, so that the picture stays where it is.
+fn combination(ui: &mut Ui, p: &Palette, pad: u16, kind: &Kind, held: &Held) {
+    let text = pad_label(pad, |names| kind.button(names));
+    let text = RichText::new(text).size(14.0).semibold().color(p.text_primary);
+    ui.add(egui::Label::new(text).truncate());
+    let (text, color) = if pad != 0 && held.buttons & pad == pad {
+        ("That's it. This opens the menu.", p.accent_highlight)
+    } else {
+        ("Click the buttons that open the menu together.", p.text_muted)
+    };
+    ui.add(egui::Label::new(RichText::new(text).size(12.0).color(color)).truncate());
 }
 
 fn size(ui: &mut Ui, p: &Palette, now: &mut GameMenuSettings) {

@@ -8,6 +8,7 @@ use tempfile::TempDir;
 
 use super::pointer_tests::{many, window_on, Window};
 use super::*;
+use crate::controllers::{pretend, Connected, Held, Kind};
 
 fn open(size: [f32; 2]) -> Window {
     let game = TempDir::new().unwrap();
@@ -52,7 +53,7 @@ fn a_player_changes_the_key_the_buttons_and_the_size() {
     click(&mut w, "Controller");
     click(&mut w, "View");
     click(&mut w, "Menu");
-    w.h.get_by_label("Press together to open the menu: LB + RB + Menu");
+    w.h.get_by_label("LB + RB + Menu");
     assert_eq!(file(&w), before, "nothing is written before Save");
     click(&mut w, "Save");
     assert!(!w.app().game_menu.is_open());
@@ -102,4 +103,60 @@ fn a_broken_file_is_named_and_left_alone() {
     click(&mut w, "In-game menu");
     assert!(!w.app().game_menu.is_open());
     assert_eq!(file(&w), "[ui\n");
+}
+
+fn connect(w: &mut Window, kind: Kind, held: Held) {
+    pretend(&w.h.ctx, Some(Connected { kind, held }));
+    w.h.run();
+}
+
+#[test]
+fn the_connected_controller_is_named_and_nothing_moves() {
+    for size in [[1024.0, 680.0], [640.0, 400.0], [427.0, 267.0]] {
+        let mut w = open(size);
+        click(&mut w, "Controller");
+        w.h.get_by_label("No controller found");
+        let places = |w: &Window| [w.rect("Save"), w.rect("Left stick"), w.rect("D-pad up")];
+        let before = places(&w);
+        for (kind, name, detail) in [
+            (Kind::Xbox, "Xbox controller", "Press a button"),
+            (Kind::Ps5, "PS5 controller", "turn on Steam Input"),
+            (Kind::SteamController, "Steam Controller", "can't light up here"),
+        ] {
+            connect(&mut w, kind, Held::default());
+            w.h.get_by_label(name);
+            assert!(w.h.query_by_label_contains(detail).is_some(), "{name}");
+            assert_eq!(places(&w), before, "{name} at {size:?}");
+        }
+        pretend(&w.h.ctx, None);
+        w.h.run();
+        w.h.get_by_label("No controller found");
+    }
+}
+
+#[test]
+fn pressing_on_the_controller_shows_but_chooses_nothing() {
+    let mut w = open([1024.0, 680.0]);
+    click(&mut w, "Controller");
+    // LB, RB and Back, which open the menu, and A.
+    let held = Held { buttons: 0b100_0000_0111, ..Held::default() };
+    connect(&mut w, Kind::Xbox, held);
+    w.h.get_by_label("That's it. This opens the menu.");
+    w.h.get_by_label("LB + RB + View");
+    connect(&mut w, Kind::Xbox, Held { buttons: 0b11, ..held });
+    w.h.get_by_label("Click the buttons that open the menu together.");
+}
+
+#[test]
+fn a_playstation_controller_has_its_own_names() {
+    let mut w = open([1024.0, 680.0]);
+    click(&mut w, "Controller");
+    connect(&mut w, Kind::Ps5, Held::default());
+    w.h.get_by_label("L1 + R1 + Create");
+    click(&mut w, "Create");
+    click(&mut w, "Triangle");
+    w.h.get_by_label("L1 + R1 + Triangle");
+    click(&mut w, "Save");
+    // FableExt gets the names it always had.
+    assert!(file(&w).contains("\"LB+RB+Y\""), "{}", file(&w));
 }

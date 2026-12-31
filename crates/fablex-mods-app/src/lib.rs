@@ -46,6 +46,8 @@ mod game_menu_ui;
 #[cfg(windows)]
 mod gamepad_picture;
 #[cfg(windows)]
+mod controllers;
+#[cfg(windows)]
 mod game_fit;
 #[cfg(windows)]
 pub mod game_support;
@@ -115,6 +117,8 @@ pub const CRATE_NAME: &str = "fablex-mods-app";
 
 #[cfg(windows)]
 pub use app::{AppPlatform, GameFinder, KnownFolder, ModsApp, OnlineSetup, WinShellPlatform};
+#[cfg(all(windows, feature = "test-support"))]
+pub use controllers::{pretend as pretend_controller, Connected, Held, Kind as ControllerKind};
 #[cfg(windows)]
 pub use theme::{app_window_icon, AccentColor, ThemeMode, UiScale, ViewDensity};
 #[cfg(windows)]

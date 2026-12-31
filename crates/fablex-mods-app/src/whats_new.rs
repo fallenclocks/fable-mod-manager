@@ -46,7 +46,7 @@ const NOTES: &[Notes] = &[
             ),
             (
                 "Change the in-game menu",
-                "Settings can change its keys and size, and you pick the controller buttons on a picture.",
+                "Settings can change its keys and size, and the picture of your controller lights up when you press a button.",
             ),
         ],
     },
