@@ -12,6 +12,7 @@ The newest version is first. The text under a version becomes the notes of its r
 - When two mods can't be used together, only the one that loads later is shown as not loaded, as in the game. Before, both were shown as on.
 - **File conflicts** and the details of a mod also show mods that set the same value or use the same key.
 - Two mods that each have a patch or settings file with the same name are no longer shown as a file conflict. FableExt uses both files.
+- Mods that let you pick options during the install work now. The app shows the author's options with their pictures, fills in the suggested ones, and remembers your choices for the next update.
 
 ## 0.1.0-alpha.1
 

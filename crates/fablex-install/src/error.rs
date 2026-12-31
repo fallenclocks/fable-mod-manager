@@ -73,8 +73,27 @@ pub enum InstallError {
     #[error("'{0}' is the FableExt runtime archive, not a mod. Unpack it directly into your game folder (next to the game's .exe), not with `fablex install`.")]
     RuntimeArchive(PathBuf),
     /// Archive contains an interactive FOMOD installer with choices.
-    #[error("'{0}' contains a FOMOD installer with choices that FableExt's built-in installer cannot run. Use Mod Organizer 2, or unpack the archive and install the specific mod folder you want.")]
+    #[error("'{0}' lets you pick options during the install, and this way of installing cannot ask. Add it with the Add mod button.")]
     FomodWithChoices(PathBuf),
+    /// The options of an archive cannot be read, or name files that it does not have.
+    #[error("The install options in '{path}' are broken: {reason}. Tell the mod's author.")]
+    BrokenOptions {
+        /// Archive path.
+        path: PathBuf,
+        /// Explanation.
+        reason: String,
+    },
+    /// The picked options do not include a `manifest.json`.
+    #[error("With these options, '{0}' installs no mod: no manifest.json is among the files. Pick other options, or tell the mod's author.")]
+    OptionsWithoutMod(PathBuf),
+    /// The archive needs files that are not in the library.
+    #[error("'{path}' can't be installed yet. It needs something that is missing or switched off in your library: {needs}")]
+    OptionsNeedFiles {
+        /// Archive path.
+        path: PathBuf,
+        /// The files, separated by commas.
+        needs: String,
+    },
     /// No valid `manifest.json` or `fablex-ids.json` was found in the archive or folder.
     #[error("No FableExt mod (manifest.json) or ID table (fablex-ids.json) found in '{0}'.")]
     NoModFound(PathBuf),

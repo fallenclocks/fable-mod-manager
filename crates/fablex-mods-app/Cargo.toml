@@ -28,6 +28,7 @@ egui.workspace = true
 wgpu.workspace = true
 md-5.workspace = true
 getrandom.workspace = true
+image.workspace = true
 windows = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Security_Credentials",
