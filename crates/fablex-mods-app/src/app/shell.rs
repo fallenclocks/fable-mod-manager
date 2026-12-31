@@ -42,6 +42,8 @@ pub(super) struct ListKeys {
 #[derive(Debug, Default)]
 pub(super) struct FocusInView {
     last: Option<egui::Id>,
+    /// Frames in which it is still checked. Getting the focus can move a control by a little.
+    check: u8,
     scroll_to: Option<egui::Id>,
     /// Frames that have to follow until the scrolled place is shown.
     settle: u8,
@@ -71,10 +73,14 @@ impl FocusInView {
     /// The mod list scrolls to whole rows itself; `list` is the name of its row.
     fn after_drawing(&mut self, ctx: &egui::Context, list: Option<egui::Id>) {
         let focused = ctx.memory(|m| m.focused());
-        if focused == self.last {
+        if focused != self.last {
+            self.last = focused;
+            self.check = 3;
+        }
+        if self.check == 0 {
             return;
         }
-        self.last = focused;
+        self.check -= 1;
         let Some(id) = focused.filter(|_| focused != list) else {
             return;
         };
@@ -82,7 +88,10 @@ impl FocusInView {
             .read_response(id)
             .is_some_and(|r| !r.interact_rect.expand(1.0).contains_rect(r.rect));
         if hidden {
+            self.check = 0;
             self.scroll_to = Some(id);
+            ctx.request_repaint();
+        } else if self.check > 0 {
             ctx.request_repaint();
         }
     }
@@ -466,5 +475,38 @@ impl ModsApp {
                 self.pending_remove = Some((entry.mod_id.clone(), entry.name.clone()));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_control_that_moves_when_it_gets_the_focus_is_still_scrolled_to() {
+        let mut h = egui_kittest::Harness::builder().with_size([200.0, 100.0]).build_ui_state(
+            |ui, view: &mut FocusInView| {
+                let ctx = ui.ctx().clone();
+                view.before_drawing(&ctx);
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    let room = ui.available_height();
+                    let id = egui::Id::unique("row");
+                    // Fits exactly, until it has the focus.
+                    let had_focus = view.last == Some(id);
+                    ui.add_space(room - 20.0 + if had_focus { 4.0 } else { 0.0 });
+                    let (_, place) = ui.allocate_space(vec2(100.0, 20.0));
+                    ui.interact(place, id, egui::Sense::click());
+                    ui.add_space(200.0);
+                });
+                view.after_drawing(&ctx, None);
+            },
+            FocusInView::default(),
+        );
+        h.run();
+        h.key_press(egui::Key::Tab);
+        h.run_steps(6);
+        let id = h.ctx.memory(|m| m.focused()).expect("the row has the focus");
+        let row = h.ctx.read_response(id).unwrap();
+        assert!(row.interact_rect.expand(1.0).contains_rect(row.rect), "{row:?}");
     }
 }
