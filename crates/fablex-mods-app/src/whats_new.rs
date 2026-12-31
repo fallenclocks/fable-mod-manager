@@ -29,6 +29,10 @@ const NOTES: &[Notes] = &[
                 "Clearer titles, new icons and more mods on the screen at once. The green is kept for what matters.",
             ),
             (
+                "Mods with options",
+                "Some mods let you pick parts while you install them. An update starts with what you picked last time.",
+            ),
+            (
                 "A new logo",
                 "It belongs with FableExt's and stays sharp in the title bar. The green is a little closer to its teal.",
             ),

@@ -9,6 +9,7 @@
 
 pub mod archive;
 pub mod error;
+mod install_options;
 mod kept_copies;
 pub mod load_order;
 pub mod loadouts;
@@ -48,6 +49,10 @@ pub use archive::{
     DEFAULT_RATIO_MIN_BYTES,
 };
 pub use error::{InstallError, UnrestoredMod};
+pub use install_options::{
+    prepare_install_or_ask, ChosenGroup, ChosenOptions, GroupKind, InstallOption, OptionGroup,
+    OptionKind, OptionStep, OptionsPlan, Prepared,
+};
 pub use kept_copies::{forget_copy, interrupted_copies, put_back_kept_copy, InterruptedCopy};
 pub use load_order::{
     clear_load_order, compute_dependency_graph, enable_with_dependencies, inspect_mod_dependencies,
@@ -213,6 +218,8 @@ pub struct InstallPlan {
     _staging: StagingDirGuard,
     /// Staged payload and preview check results.
     pub payload: PlannedPayload,
+    /// What the player picked in the installer of the archive, for the install record.
+    options: Option<ChosenOptions>,
 }
 
 impl InstallPlan {
@@ -232,6 +239,7 @@ impl InstallPlan {
                 check_report: CheckReport::from_parts(Vec::new(), Vec::new(), false),
                 existing_problems: Vec::new(),
             },
+            options: None,
         }
     }
 
@@ -329,22 +337,29 @@ pub fn prepare_install(
 /// Unpacks/copies `source` (`.zip`, `.7z`, `.rar`, directory, or `fablex-ids.json`) into
 /// `FableExtMods/_incoming/<random>/`, runs safety validation, parses manifests, and simulates
 /// the scene check alongside existing mods without modifying `FableExtMods/`.
+///
+/// Refuses an archive that asks the player to pick options. [`prepare_install_or_ask`] does not.
 pub fn prepare_install_with(
     mods_dir: &Path,
     source: &Path,
     limits: &ArchiveLimits,
     progress: &UnpackProgress,
 ) -> Result<InstallPlan, InstallError> {
-    if is_game_running(mods_dir) {
-        return Err(InstallError::GameRunning);
+    match prepare_install_or_ask(mods_dir, source, limits, progress)? {
+        Prepared::Plan(plan) => Ok(*plan),
+        Prepared::Options(_) => Err(InstallError::FomodWithChoices(source.to_path_buf())),
     }
+}
 
-    let staging = StagingDirGuard::create(mods_dir)?;
-    let extract_dir = staging.path().join("extract");
-    let staged_source = archive::stage_input(source, &extract_dir, limits, progress)?;
-    let payload_kind = archive::discover_staged_payload(source, &staged_source.extract_dir)?;
-
-    match payload_kind {
+/// Makes the plan for what was found in the unpacked files.
+fn plan_payload(
+    mods_dir: &Path,
+    source: &Path,
+    staging: StagingDirGuard,
+    staged_source: archive::StagedSource,
+    found: archive::DiscoveredPayload,
+) -> Result<InstallPlan, InstallError> {
+    match found {
         archive::DiscoveredPayload::IdTable(id_file) => {
             let raw = fs::read_to_string(&id_file).map_err(|e| InstallError::io(&id_file, e))?;
             let table = IdTable::from_json(&raw).map_err(|e| InstallError::InvalidIdTable {
@@ -366,6 +381,7 @@ pub fn prepare_install_with(
                     id_count: table.ids.len(),
                     build_count: table.builds.len(),
                 }),
+                options: None,
             })
         }
         archive::DiscoveredPayload::Mods(mod_dirs) => {
@@ -394,6 +410,7 @@ pub fn prepare_install_with(
                     check_report,
                     existing_problems,
                 },
+                options: None,
             })
         }
     }
@@ -594,6 +611,7 @@ fn commit_install_with(
                     InstallMarker::new(&item.manifest.mod_id, &item.archive_name, &item.sha256);
                 marker.source_url.clone_from(&item.source_url);
                 marker.origin.clone_from(&item.origin);
+                marker.options.clone_from(&plan.options);
                 write_install_marker(&item.staged_dir, &marker)?;
             }
 

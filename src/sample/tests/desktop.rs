@@ -1240,6 +1240,85 @@ options = [{ value = "deep", label = "Deep blue" }, { value = "aurora", label = 
         g.shot("online-queue-end");
     }
 
+    /// A mod that offers options, as `fablex pack` makes it.
+    fn capture_options(look: Look) {
+        const SPEC: &str = r#"
+[info]
+name = "Guild HUD"
+[[required_files]]
+source = "manifest.json"
+[[steps]]
+name = "Look"
+[[steps.groups]]
+name = "Theme"
+[[steps.groups.options]]
+name = "Parchment"
+type = "Recommended"
+description = "Dark letters on old paper, like the quest book."
+image = "picture.png"
+[[steps.groups.options]]
+name = "Slate"
+description = "Bright letters on dark stone. Easier to read at night."
+flags = { theme = "slate" }
+[[steps.groups]]
+name = "Extras"
+type = "SelectAny"
+[[steps.groups.options]]
+name = "Compass"
+type = "Recommended"
+description = "Shows the way to your quest at the top of the screen."
+[[steps.groups.options]]
+name = "Controller icons"
+type = "CouldBeUsable"
+[[steps.groups.options]]
+name = "Core files"
+type = "Required"
+[[steps]]
+name = "Bounties"
+[[steps.groups]]
+name = "Guild bounty rewards"
+type = "SelectAtLeastOne"
+[[steps.groups.options]]
+name = "Higher rewards"
+description = "Raises guild bounty rewards."
+[[steps.groups.options]]
+name = "More bounties"
+"#;
+        let _turn = GRAPHICS.lock().unwrap_or_else(PoisonError::into_inner);
+        let base = Scratch::new();
+        let source = base.0.join("hud");
+        std::fs::create_dir_all(&source).unwrap();
+        let manifest = r#"{"schema_version":1,"mod_id":"guild_hud","name":"Guild HUD","version":"1.2.0"}"#;
+        let picture = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/assets/mods-page.png")).unwrap();
+        std::fs::write(source.join("manifest.json"), manifest).unwrap();
+        std::fs::write(source.join("picture.png"), picture).unwrap();
+        std::fs::write(source.join("fomod.toml"), SPEC).unwrap();
+        let zip = base.0.join("guild_hud.zip");
+        let _exit_code = fablex_cli::commands::pack::execute(&fablex_cli::cli::PackArgs {
+            mod_dir: source,
+            out: Some(zip.clone()),
+            fomod: false,
+            json: false,
+        })
+        .unwrap();
+
+        let game = ready_game(&base.0, &[("night_sky", "Night Sky")]);
+        let mut g = open(&game, look);
+        g.h.state_mut().queue_install_path(zip);
+        g.wait_for("Pick your options");
+        g.shot("options-first");
+        g.h.get_by_label("Core files").scroll_to_me();
+        g.h.run();
+        g.shot("options-more");
+        g.click("Next");
+        g.click("Higher rewards");
+        g.shot("options-unanswered");
+        g.click("More bounties");
+        g.click("Continue");
+        g.wait_for("Install this mod?");
+        g.shot("options-question");
+    }
+
     /// One test per theme for each window size and zoom.
     macro_rules! gallery {
         ($($name:ident: $size:expr, $zoom:expr;)*) => {$(
@@ -1304,6 +1383,18 @@ options = [{ value = "deep", label = "Deep blue" }, { value = "aurora", label = 
                 #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
                 fn capture_extras_light() {
                     capture_extras(Look { size: $size, zoom: $zoom, mode: ThemeMode::Light });
+                }
+
+                #[test]
+                #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
+                fn capture_options_dark() {
+                    capture_options(Look { size: $size, zoom: $zoom, mode: ThemeMode::Dark });
+                }
+
+                #[test]
+                #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
+                fn capture_options_light() {
+                    capture_options(Look { size: $size, zoom: $zoom, mode: ThemeMode::Light });
                 }
 
                 #[test]

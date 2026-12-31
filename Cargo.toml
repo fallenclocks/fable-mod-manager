@@ -31,6 +31,8 @@ serde_json = "1.0"
 sha2 = "0.11"
 thiserror = "2.0"
 toml = "1"
+# Reads the installers of mods that offer options. It refuses DTDs, so there are no entities to expand.
+roxmltree = "0.21"
 zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 # Mod archives other than zips. Neither builds or links C code. 7z leaves out bzip2 (its licence is
 # not on the release list), zstd (C code) and passwords.
@@ -40,6 +42,8 @@ sevenz-rust2 = { version = "0.30", default-features = false, features = ["deflat
 # Nexus Mods publishes MD5 fingerprints and nothing better.
 md-5 = "0.11"
 getrandom = "0.4"
+# Pictures that mods show next to their install options. Both decoders are pure Rust.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 tempfile = "3"
 windows = "0.62"
 

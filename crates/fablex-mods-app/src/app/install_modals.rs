@@ -13,6 +13,7 @@ impl ModsApp {
         // Dropping the plan deletes its unpacked files.
         self.release_library_files();
         self.active_install_plan = None;
+        self.install_options = None;
         self.active_install_diffs.clear();
         self.advance_install_queue();
     }
@@ -23,6 +24,7 @@ impl ModsApp {
         }
         let mut do_confirm = false;
         let mut do_cancel = false;
+        let mut change_options = false;
         // Names of the mods in the library and of the new ones.
         let mut known: BTreeMap<String, String> = self
             .report
@@ -51,6 +53,7 @@ impl ModsApp {
                             .size(12.0)
                             .color(p.text_muted),
                     );
+                    install_options_dialog::render_picked(ui, p, self.install_options.as_ref());
                     ui.separator();
 
                     match &plan.payload {
@@ -195,6 +198,8 @@ impl ModsApp {
                         {
                             do_confirm = true;
                         }
+                        change_options =
+                            self.install_options.is_some() && ui.button("Change options").clicked();
                         if ui.button("Cancel").clicked() {
                             do_cancel = true;
                         }
@@ -204,6 +209,8 @@ impl ModsApp {
 
         if do_cancel {
             self.cancel_install_plan();
+        } else if change_options {
+            self.change_install_options();
         } else if do_confirm {
             self.install_confirmed_plan();
         }
@@ -212,6 +219,7 @@ impl ModsApp {
     /// Installs what the player has just agreed to.
     pub(super) fn install_confirmed_plan(&mut self) {
         self.active_install_diffs.clear();
+        self.install_options = None;
         if let Some(mut plan) = self.active_install_plan.take() {
             self.source_links.finish_install(&mut plan.payload);
             let label = match &plan.payload {
