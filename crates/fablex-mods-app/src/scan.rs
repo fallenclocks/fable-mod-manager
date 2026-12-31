@@ -40,6 +40,7 @@ use crate::global_config::{self, GlobalConfigHit};
 use crate::fableext_setup::{self, CancelFlag, FableExtStatus};
 use crate::hash_cache::{HashCache, HashMode, HashSession};
 use crate::history::{self, HistoryEntry};
+use crate::last_session::{self, LastSession};
 use crate::launcher;
 use crate::log_viewer::{self, LogEntry};
 use crate::mod_formats::{self, ModFormatTag};
@@ -72,6 +73,7 @@ pub(crate) struct LibraryState {
     pub(crate) disabled_deps: BTreeMap<String, Vec<String>>,
     pub(crate) history_entries: Vec<HistoryEntry>,
     pub(crate) log_entries: Vec<LogEntry>,
+    pub(crate) last_session: Option<LastSession>,
     pub(crate) global_config_index: Vec<GlobalConfigHit>,
     pub(crate) storage_summary: StorageSummary,
     pub(crate) conflict_report: ConflictReport,
@@ -237,7 +239,9 @@ pub(crate) fn read_library_state(mods_dir: &Path) -> Result<LibraryState, String
             (join(config), join(storage), join(conflicts), formats)
         });
 
+    let history_entries = history::load_history(mods_dir);
     Ok(LibraryState {
+        last_session: last_session::read(mods_dir, &report.mods, &history_entries),
         out_of_order_mods: out_of_order_mods(&ordered, &dependency_graph),
         disabled_deps: disabled_dependencies(&report, &dependency_graph),
         global_config_index,
@@ -248,7 +252,7 @@ pub(crate) fn read_library_state(mods_dir: &Path) -> Result<LibraryState, String
         loadouts: list_loadouts(mods_dir),
         bisect_session: bisector::load_session(mods_dir),
         vanilla_unmounted: vanilla_restore::is_unmounted(mods_dir),
-        history_entries: history::load_history(mods_dir),
+        history_entries,
         log_entries: log_viewer::read_recent_entries(mods_dir, 500),
         dependency_graph,
         explicit_load_order,

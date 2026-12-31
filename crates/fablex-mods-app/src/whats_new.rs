@@ -24,6 +24,10 @@ const NOTES: &[Notes] = &[
                 "The list shows which of the two FableExt leaves out. File conflicts also finds mods that set the same value or use the same key.",
             ),
             (
+                "See what happened last time",
+                "If a mod did not load the last time you played, the list says so and its details say why.",
+            ),
+            (
                 "A new logo",
                 "It belongs with FableExt's and stays sharp in the title bar. The green is a little closer to its teal.",
             ),

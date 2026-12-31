@@ -21,6 +21,7 @@ pub(crate) enum AttentionAction {
     ShowUnsavedSettings,
     ReviewOldCopies,
     ShowKeptCopies,
+    ShowLastSession,
     OpenModsFolder,
     OpenGameFolder,
     OpenTool(ToolsTab),
@@ -155,6 +156,14 @@ impl ModsApp {
                 vec![("Get it back…", AttentionAction::ShowKeptCopies)],
             );
         }
+        if let Some(text) = self.last_session_summary() {
+            push(
+                rank::MOD_PROBLEM,
+                text,
+                false,
+                vec![("See why", AttentionAction::ShowLastSession)],
+            );
+        }
         match self.unsaved_from_last_time().as_slice() {
             [] => {}
             [first, rest @ ..] => {
@@ -239,6 +248,7 @@ impl ModsApp {
             AttentionAction::ShowUnsavedSettings => self.show_unsaved_settings(),
             AttentionAction::ReviewOldCopies => self.open_old_copies(),
             AttentionAction::ShowKeptCopies => self.kept_copies.open = true,
+            AttentionAction::ShowLastSession => self.last_session_open = true,
             AttentionAction::OpenModsFolder => self.open_mods_folder(),
             AttentionAction::OpenGameFolder => self.open_game_folder(),
             AttentionAction::OpenTool(tab) => self.open_tool(tab),

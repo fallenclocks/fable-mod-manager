@@ -450,6 +450,7 @@ impl ModsApp {
                         }
                     });
 
+                self.render_last_session_card(ui, p, entry);
                 link_action = self.source_links.render_inspector_card(ui, p, entry);
                 if let Some(new) = self.new_version(entry) {
                     let text = format!("Update available: {}", new.version);

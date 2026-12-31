@@ -4,6 +4,7 @@ The newest version is first. The text under a version becomes the notes of its r
 
 ## Next version
 
+- See what happened the last time you played. A mod that FableExt kept off says so in the list, and its details say why. **Fix a problem > Last time you played** shows all mods at once.
 - A new logo that belongs with FableExt's, and stays sharp in the title bar and on the taskbar. The app's green is a little closer to the logo's teal.
 - Mods are numbered in the order FableExt loads them, also when you never changed it. A mod is marked "Wrong order" only when it really loads before a mod it needs.
 - When two mods can't be used together, only the one that loads later is shown as not loaded, as in the game. Before, both were shown as on.

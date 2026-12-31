@@ -47,6 +47,7 @@ use crate::mod_insights::{
     UndoEntry,
 };
 use crate::hash_cache::HashMode;
+use crate::last_session::LastSession;
 use crate::old_copies_ui::OldCopiesState;
 use crate::power_tools;
 use crate::scan::{self, GameFiles, Scanner};
@@ -407,6 +408,9 @@ pub struct ModsApp {
     pub(crate) kept_copies: KeptCopiesState,
     /// Dialog for clearing old mod versions and backups.
     pub(crate) old_copies: OldCopiesState,
+    /// What FableExt recorded about the last start of the game.
+    pub(crate) last_session: Option<LastSession>,
+    pub(crate) last_session_open: bool,
     // P1: Crash Bisector
     pub(crate) bisect_session: Option<BisectSessionState>,
     // P2: Game-Update Shield & Offline Tools Hub
@@ -578,6 +582,8 @@ impl ModsApp {
             source_links: SourceLinksState::default(),
             kept_copies: KeptCopiesState::default(),
             old_copies: OldCopiesState::default(),
+            last_session: None,
+            last_session_open: false,
             bisect_session: None,
             game_update_status: GameUpdateStatus::NoExecutable,
             tools: ToolsModalState::default(),
@@ -1647,6 +1653,7 @@ impl ModsApp {
             || self.whats_new.open
             || self.tools.save_backups.dialog_open()
             || self.old_copies.dialog_open()
+            || self.last_session_open
             || self.fableext.open
             || self.online.confirm_take.is_some()
             || self.source_links.dialog_open()
