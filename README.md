@@ -34,15 +34,15 @@ Fable Mod Manager is a Windows app for modding *Fable* (2027) in single player. 
 | **Home** | Follow the setup checklist and see your mods. |
 | **Mods** | Switch mods on and off, search, and change the load order. The **…** button on each row has more actions. |
 | **Loadouts** | Save and share sets of mods. |
-| **Fix a problem** | Check your setup, find the mod that crashes the game, read game logs, see file conflicts, look after saves, and make a support report. |
-| **Settings** | Change the theme, text size, game folder and launch options, get updates, and make a private backup of your whole setup. |
+| **Fix a problem** | Check your setup, see which mods loaded last time, find the mod that crashes the game, read game logs, see file conflicts, check mods after a game update, look after saves, and make a support report. |
+| **Settings** | Change the theme, text size, game folder and launch options, change the keys, controller buttons and size of FableExt's in-game menu, get updates, and make a private backup of your whole setup. |
 
 **Ctrl+K** searches all of it. The bar along the bottom says what the app is doing and what needs your attention.
 
 ## Install the app
 
-1. Download **fable-mod-manager.exe** from [Releases](https://github.com/fallenclocks/fable-mod-manager/releases) and move it to a folder of your choice. It needs no other files. The zip there holds the same program with its licenses, and is what the app updates itself from.
-2. Open it. The app isn't signed, so Windows may warn you the first time.
+1. Download **fable-mod-manager.exe** from [Releases](https://github.com/fallenclocks/fable-mod-manager/releases) and move it to a folder of your choice. It needs no other files. The zip there holds the same program with its licenses, and is what the app updates itself from. If the newest release has only the zip, download that and extract it first.
+2. Open the program. The app isn't signed, so Windows may warn you the first time.
 
 ## Try it without the game
 
