@@ -11,6 +11,7 @@ use crate::bisector;
 use crate::conflicts;
 use crate::global_config;
 use crate::hash_cache::HashMode;
+use crate::shared_changes::SharedChanges;
 use crate::scan::{
     self, FolderRead, GameRead, LibraryDetails, LibraryScan, LibraryState, ScanInputs,
     ScanOutcome, ScanResult,
@@ -129,6 +130,17 @@ impl ModsApp {
             self.global_config_index =
                 global_config::build_global_config_index(mods_dir, &self.ordered_mod_entries());
         }
+    }
+
+    /// Values and keys that more than one of the mods that load changes.
+    pub(crate) fn shared_changes(&self) -> SharedChanges {
+        let loading: Vec<String> = self
+            .ordered_mod_entries()
+            .into_iter()
+            .filter(|m| m.state == ModLoadState::On)
+            .map(|m| m.mod_id)
+            .collect();
+        self.all_shared_changes.between(&loading)
     }
 
     /// Works out winners again for the current switches and order from the files already listed.
@@ -373,6 +385,7 @@ impl ModsApp {
         self.tools.save_snapshots = details.save_snapshots;
         self.tools.security_audits = details.security_audits;
         self.id_table_status = details.id_table_status;
+        self.all_shared_changes = details.shared_changes;
         self.game_update_status = details.game_hash.status;
         if let (Some(baseline), Some(mods_dir)) = (details.game_hash.new_baseline, &self.mods_dir) {
             if update_shield::save_baseline(mods_dir, &baseline).is_err() {
@@ -386,6 +399,7 @@ impl ModsApp {
     pub(super) fn clear_library_details(&mut self) {
         self.tools.save_snapshots.clear();
         self.tools.security_audits.clear();
+        self.all_shared_changes = SharedChanges::default();
         self.log_entries.clear();
         self.game_update_status = GameUpdateStatus::NoExecutable;
         self.id_table_status = "Checking...".to_owned();

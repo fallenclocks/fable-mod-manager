@@ -24,6 +24,10 @@ const NOTES: &[Notes] = &[
                 "Get game support looks on GitHub for support for the new game version and installs it when you agree.",
             ),
             (
+                "Mods that don't work together",
+                "The list shows which of the two FableExt leaves out. File conflicts also finds mods that set the same value or use the same key.",
+            ),
+            (
                 "A new logo",
                 "It belongs with FableExt's and stays sharp in the title bar. The green is a little closer to its teal.",
             ),

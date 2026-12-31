@@ -9,10 +9,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use fablex_install::{load_mods_state, save_mods_state, ModsState, MODS_STATE_SCHEMA_VERSION};
+use fablex_install::{check_next_start, load_mods_state, save_mods_state, ModsState, MODS_STATE_SCHEMA_VERSION};
 use fablex_scene::{
-    check_mods_dir, BisectOutcome, BisectSessionState, BisectVerdict, SceneCheckOptions,
-    BISECT_STATE_SCHEMA,
+    BisectOutcome, BisectSessionState, BisectVerdict, BISECT_STATE_SCHEMA,
 };
 
 use crate::config_editor::atomic_write_text;
@@ -38,13 +37,8 @@ pub fn load_session(mods_dir: &Path) -> Option<BisectSessionState> {
 /// player's original switches, and applies the baseline probe to `disabled_mods.toml`.
 pub fn start_session(mods_dir: &Path) -> Result<BisectSessionState, String> {
     let (mods_state, _) = load_mods_state(mods_dir);
-    let check_opts = SceneCheckOptions {
-        excluded_mods: mods_state.off.clone(),
-        runtime_manifest_mode: true,
-        ..SceneCheckOptions::default()
-    };
-    let outcome = check_mods_dir(mods_dir, &check_opts);
-    if outcome.resolved_mods.is_empty() {
+    let next = check_next_start(mods_dir, &mods_state.off);
+    if next.loaded.is_empty() {
         return Err(
             "No mods are on. Switch on the mods you had when the game crashed, then start again."
                 .to_owned(),
@@ -56,7 +50,7 @@ pub fn start_session(mods_dir: &Path) -> Result<BisectSessionState, String> {
     let had_state_file = fablex_install::mods_state_path(mods_dir).is_file();
 
     let session = BisectSessionState::start(
-        &outcome.resolved_mods,
+        &next.loaded,
         original_off,
         had_state_file,
         &extra_evidence,

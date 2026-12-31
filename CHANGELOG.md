@@ -6,6 +6,10 @@ The newest version is first. The text under a version becomes the notes of its r
 
 - After a Fable update, **Get game support…** looks on GitHub for support for the new game version, checks it and installs it after you confirm. The notice about the update goes away by itself once your version is supported.
 - A new logo that belongs with FableExt's, and stays sharp in the title bar and on the taskbar. The app's green is a little closer to the logo's teal.
+- Mods are numbered in the order FableExt loads them, also when you never changed it. A mod is marked "Wrong order" only when it really loads before a mod it needs.
+- When two mods can't be used together, only the one that loads later is shown as not loaded, as in the game. Before, both were shown as on.
+- **File conflicts** and the details of a mod also show mods that set the same value or use the same key.
+- Two mods that each have a patch or settings file with the same name are no longer shown as a file conflict. FableExt uses both files.
 
 ## 0.1.0-alpha.1
 

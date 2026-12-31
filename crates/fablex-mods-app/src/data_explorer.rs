@@ -1,6 +1,7 @@
 //! The **File conflicts** page (`ActivePage::DataConflicts`):
 //! - **Global Conflicts Matrix:** inspect every overlapping file across all enabled mods and
 //!   promote any participant to winner or hide individual files in one click.
+//! - **Values and keys:** see [`crate::shared_changes`].
 //! - **Virtual Data Tree:** browse the merged virtual filesystem (`assets/`, `character/`,
 //!   `world/`, `patches/`, `scripts/`, etc.) with winning mod attribution and file sizes.
 
@@ -12,6 +13,7 @@ use crate::app::{ActivePage, ModsApp, Section};
 use crate::conflicts;
 use crate::inspector::InspectorTab;
 use crate::mod_insights::format_bytes;
+use crate::shared_changes::{self, SharedAction, SharedChanges};
 use crate::theme::{self, Palette};
 
 /// Active sub-tab inside the Data & Conflicts Explorer workspace.
@@ -19,6 +21,7 @@ use crate::theme::{self, Palette};
 pub(crate) enum DataExplorerTab {
     #[default]
     GlobalConflicts,
+    ValuesAndKeys,
     VirtualDataTree,
 }
 
@@ -44,12 +47,13 @@ impl ModsApp {
             ui,
             p,
             "File conflicts",
-            "When two mods change the same file, the one lower in the load order wins.",
+            "When two mods change the same thing, the one lower in the load order wins.",
             Some(Section::Fix.label()),
         );
 
         let total_conflicts = self.conflict_report.all_conflicts.len();
         let game_running = self.is_game_running();
+        let shared = self.shared_changes();
 
         // Apple-style Segmented Tab Switcher + Search row
         ui.horizontal_wrapped(|ui| {
@@ -65,8 +69,13 @@ impl ModsApp {
                         } else {
                             "Conflicts".to_owned()
                         };
+                        let shared_lbl = match shared.problems() {
+                            0 => "Values and keys".to_owned(),
+                            n => format!("Values and keys ({n})"),
+                        };
                         for (tab, label) in [
                             (DataExplorerTab::GlobalConflicts, conf_lbl),
+                            (DataExplorerTab::ValuesAndKeys, shared_lbl),
                             (DataExplorerTab::VirtualDataTree, "All mod files".to_owned()),
                         ] {
                             let active = self.data_explorer.tab == tab;
@@ -252,6 +261,25 @@ impl ModsApp {
                                 ui.add_space(6.0);
                             }
                         });
+                }
+            }
+            DataExplorerTab::ValuesAndKeys => {
+                let matching = shared.matching(&needle, &names);
+                if matching == SharedChanges::default() {
+                    let text = if needle.is_empty() {
+                        "No two active mods change the same value or use the same key."
+                    } else {
+                        "No values or keys match your search."
+                    };
+                    ui.label(RichText::new(text).color(p.text_muted));
+                } else {
+                    theme::page_scroll(ui, "shared_changes_scroll", 0.0, |ui| {
+                        match shared_changes::render(ui, p, &matching, &names, None, !game_running) {
+                            Some(SharedAction::Prefer(id, winner)) => promote_winner = Some((id, winner)),
+                            Some(SharedAction::Show(id, tab)) => jump_to_mod = Some((id, tab)),
+                            None => {}
+                        }
+                    });
                 }
             }
             DataExplorerTab::VirtualDataTree => {

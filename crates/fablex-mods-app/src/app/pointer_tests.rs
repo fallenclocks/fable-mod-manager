@@ -1442,3 +1442,54 @@ fn a_message_does_not_take_the_focus_from_a_control() {
     w.h.run();
     assert_eq!(w.focused().id, before);
 }
+
+/// Two mods that set the same value and use the same key, and a third that is not on.
+#[test]
+fn a_shared_value_can_be_taken_from_the_other_mod_in_the_smallest_window() {
+    let game = TempDir::new().unwrap();
+    make_library(game.path(), &["mod_a", "mod_b", "mod_c"]);
+    let mods_dir = game.path().join("FableExtMods");
+    for id in ["mod_a", "mod_b", "mod_c"] {
+        let dir = mods_dir.join(id);
+        fs::create_dir_all(dir.join("patches")).unwrap();
+        let manifest = serde_json::json!({
+            "schema_version": 1, "mod_id": id, "name": id, "version": "1.0.0",
+            "keybinds": [{ "id": "go", "label": "Go", "default_key": "F6" }],
+            "tiers": { "patches": ["patches/p.patch.json"] },
+        });
+        fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap();
+        let patch = serde_json::json!({
+            "schema_version": 1, "target": "Media/Data/Shop.bxml",
+            "operations": [{
+                "op": "set", "path": "Shop/Item[@id='potion']/@price", "value": 2, "value_type": "i32",
+            }],
+        });
+        fs::write(dir.join("patches/p.patch.json"), patch.to_string()).unwrap();
+    }
+    fablex_install::set_mod_enabled(&mods_dir, "mod_c", false).unwrap();
+    let mut w = window_on(game, ViewDensity::Compact, [640.0, 400.0]);
+    let shared = w.app().shared_changes();
+    assert_eq!(shared.keys[0].owners, ["mod_a", "mod_b"], "mod_c is off");
+
+    w.h.state_mut().active_page = ActivePage::DataConflicts;
+    w.h.run();
+    w.h.get_by_label("Values and keys (2)").click();
+    w.h.run();
+    w.h.get_by_label("In use: mod_b");
+    w.h.get_by_label("Use the value from mod_a").scroll_to_me();
+    w.h.run();
+    let button = w.h.get_by_label("Use the value from mod_a").rect();
+    assert!(button.right() <= 640.0 && button.bottom() <= 400.0, "{button:?}");
+    w.h.get_by_label("Use the value from mod_a").click();
+    w.h.run();
+    w.h.get_by_label("In use: mod_a");
+    w.h.get_by_label("Use the value from mod_b");
+
+    // The details of the mod that lost say the same.
+    w.h.state_mut().active_page = ActivePage::Mods;
+    w.h.state_mut().select_mod("mod_b".to_owned(), Some(InspectorTab::Conflicts));
+    w.h.state_mut().compact_inspector_open = true;
+    w.h.run();
+    w.h.get_by_label("In use: mod_a");
+    w.h.get_by_label("Settings of mod_b");
+}

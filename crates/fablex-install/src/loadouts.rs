@@ -185,7 +185,7 @@ pub fn list_loadouts(mods_dir: &Path) -> Vec<Loadout> {
 
 /// The order `candidates` load in without an order file, the same one FableExt picks. Mods that are
 /// switched off have a place in it too.
-fn automatic_order(candidates: &[ModCandidate], off: &BTreeSet<String>) -> Vec<String> {
+pub(crate) fn automatic_order(candidates: &[ModCandidate], off: &BTreeSet<String>) -> Vec<String> {
     let solve = |excluded: BTreeSet<String>| {
         let options = SolveOptions { excluded_mods: excluded, ..SolveOptions::default() };
         LoadOrderSolver::solve(candidates, Vec::new(), &options).load_order_ids
