@@ -34,6 +34,11 @@ impl Weight for RichText {
     }
 }
 
+/// The words that matter, on a line of their own or before others.
+pub(crate) fn stressed(ui: &mut Ui, text: impl Into<String>) -> Response {
+    ui.label(RichText::new(text).semibold())
+}
+
 /// The title of a part of a page.
 pub(crate) fn section_title(ui: &mut Ui, p: &Palette, text: &str) -> Response {
     ui.label(RichText::new(text).size(14.0).semibold().color(p.text_primary))
@@ -273,6 +278,28 @@ pub(crate) fn empty_state(
     });
 }
 
+/// A round mark at the start of a line: a check when all is `good`, or else a gold "!".
+fn mark(ui: &mut Ui, p: &Palette, good: bool) {
+    let (place, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+    let (color, soft) = if good { (p.accent, p.accent_soft) } else { (p.gold, p.gold_soft) };
+    let painter = ui.painter();
+    painter.circle(place.center(), 9.5, soft, Stroke::new(1.0, color));
+    if good {
+        draw_icon(painter, place.shrink(5.0), Icon::Check, color);
+    } else {
+        let font = FontId::new(13.0, semibold_family());
+        painter.text(place.center(), Align2::CENTER_CENTER, "!", font, color);
+    }
+}
+
+/// How something turned out, in one sentence with a mark.
+pub(crate) fn outcome(ui: &mut Ui, p: &Palette, good: bool, text: impl Into<String>) {
+    ui.horizontal_top(|ui| {
+        mark(ui, p, good);
+        ui.add(egui::Label::new(RichText::new(text).semibold().color(p.text_primary)).wrap());
+    });
+}
+
 /// Something that needs the player: what is wrong as the title, and below it why and what to do.
 /// Only the mark is gold, so several of these can stand below each other. A solved one keeps its
 /// place, crossed out and switched off.
@@ -286,16 +313,7 @@ pub(crate) fn attention_card(
     card_frame(p, false, 10).inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal_top(|ui| {
-            let (mark, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
-            let (color, soft) = if solved { (p.accent, p.accent_soft) } else { (p.gold, p.gold_soft) };
-            let painter = ui.painter();
-            painter.circle(mark.center(), 9.5, soft, Stroke::new(1.0, color));
-            if solved {
-                draw_icon(painter, mark.shrink(5.0), Icon::Check, color);
-            } else {
-                let font = FontId::new(13.0, semibold_family());
-                painter.text(mark.center(), Align2::CENTER_CENTER, "!", font, color);
-            }
+            mark(ui, p, solved);
             ui.add_space(4.0);
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 4.0;

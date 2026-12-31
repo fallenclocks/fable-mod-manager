@@ -1,5 +1,6 @@
 //! Comprehensive test suite for `fablex-install` covering every `#286` requirement.
 
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -769,6 +770,33 @@ fn id_table_zip_validated_and_installed_and_invalid_refused() {
 }
 
 #[test]
+fn id_table_from_a_later_fableext_installs_with_its_own_signature_only() {
+    let tmp = TempDir::new().unwrap();
+    let mods_dir = tmp.path().join("FableExtMods");
+    let bin = mods_dir.join("_bin");
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(bin.join("fablex-ids.json.sig"), "of the table before").unwrap();
+    let table = fablex_addrlib::testing::sample_table_json().replacen('{', r#"{"later": 1,"#, 1);
+
+    let install = |files: &[(&str, &[u8], Option<u32>)]| {
+        let zip = tmp.path().join("ids.zip");
+        build_zip(&zip, files);
+        let plan = prepare_install(&mods_dir, &zip, &ArchiveLimits::default()).unwrap();
+        commit_install(plan, CommitOptions::default()).unwrap();
+    };
+    let json = "FableExtMods/_bin/fablex-ids.json";
+    install(&[(json, table.as_bytes(), None)]);
+    assert_eq!(fs::read_to_string(bin.join("fablex-ids.json")).unwrap(), table);
+    assert!(!bin.join("fablex-ids.json.sig").exists(), "the old signature is not kept");
+
+    install(&[
+        (json, table.as_bytes(), None),
+        ("FableExtMods/_bin/fablex-ids.json.sig", b"its own", None),
+    ]);
+    assert_eq!(fs::read(bin.join("fablex-ids.json.sig")).unwrap(), b"its own");
+}
+
+#[test]
 fn mods_state_unknown_keys_and_truncated_file_handled_gracefully() {
     let tmp = TempDir::new().unwrap();
     let mods_dir = tmp.path().join("FableExtMods");
@@ -881,4 +909,48 @@ fn motw_propagated_from_zip_to_extracted_dll_on_windows() {
     ads_dst.push(":Zone.Identifier");
     let propagated = fs::read(PathBuf::from(ads_dst)).expect("Zone.Identifier on extracted DLL");
     assert_eq!(propagated, zone_bytes);
+}
+
+/// Writes a mod whose manifest has `extra` in it, such as `"conflicts":{"b":"*"}`.
+fn write_mod(mods_dir: &Path, id: &str, extra: &str) {
+    let dir = mods_dir.join(id);
+    fs::create_dir_all(&dir).unwrap();
+    let manifest =
+        format!(r#"{{"schema_version":1,"mod_id":"{id}","name":"{id}","version":"1.0.0"{extra}}}"#);
+    fs::write(dir.join("manifest.json"), manifest).unwrap();
+}
+
+/// FableExt keeps the first of two mods that cannot be used together, so the list must too.
+#[test]
+fn of_two_mods_that_do_not_work_together_only_the_later_is_left_out() {
+    let tmp = TempDir::new().unwrap();
+    let mods_dir = tmp.path().join("FableExtMods");
+    write_mod(&mods_dir, "summer", r#","conflicts":{"winter":"*"}"#);
+    write_mod(&mods_dir, "winter", "");
+    write_mod(&mods_dir, "needs_winter", r#","dependencies":{"winter":"*"}"#);
+    let states = || -> BTreeMap<String, String> {
+        let mods = list_mods(&mods_dir).unwrap().mods;
+        mods.into_iter()
+            .map(|m| match m.state {
+                ModLoadState::NotLoaded { code, .. } => (m.mod_id, code),
+                other => (m.mod_id, other.short_label().to_owned()),
+            })
+            .collect()
+    };
+    let expect = |all: [(&str, &str); 3]| all.map(|(a, b)| (a.to_owned(), b.to_owned())).into();
+
+    assert_eq!(states(), expect([("needs_winter", "FX-E102"), ("summer", "on"), ("winter", "FX-E209")]));
+    let mods = list_mods(&mods_dir).unwrap().mods;
+    let summer = mods.iter().find(|m| m.mod_id == "summer").unwrap();
+    assert_eq!(summer.diagnostics[0].severity, "warning", "it still says what it does not work with");
+
+    // The order decides which one stays.
+    let order: Vec<String> = ["winter", "needs_winter", "summer"].map(str::to_owned).to_vec();
+    fablex_install::save_load_order(&mods_dir, &order, None, None).unwrap();
+    assert_eq!(states(), expect([("needs_winter", "on"), ("summer", "FX-E209"), ("winter", "on")]));
+
+    // Without the first, the other one loads.
+    set_mod_enabled(&mods_dir, "winter", false).unwrap();
+    set_mod_enabled(&mods_dir, "needs_winter", false).unwrap();
+    assert_eq!(states()["summer"], "on");
 }

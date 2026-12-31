@@ -38,6 +38,7 @@ use crate::bootstrap::{self, InstallStatus};
 use crate::conflicts::{self, ConflictReport, ConflictScanMod};
 use crate::global_config::{self, GlobalConfigHit};
 use crate::fableext_setup::{self, CancelFlag, FableExtStatus};
+use crate::game_support::installed_support;
 use crate::hash_cache::{HashCache, HashMode, HashSession};
 use crate::history::{self, HistoryEntry};
 use crate::last_session::{self, LastSession};
@@ -46,6 +47,7 @@ use crate::log_viewer::{self, LogEntry};
 use crate::mod_formats::{self, ModFormatTag};
 use crate::mod_insights::{self, StorageSummary};
 use crate::power_tools::{self, ModSecurityAudit, SaveSnapshotInfo};
+use crate::shared_changes::SharedChanges;
 use crate::update_shield::{self, GameHashCheck};
 use crate::vanilla_restore;
 
@@ -86,6 +88,8 @@ pub(crate) struct LibraryDetails {
     pub(crate) security_audits: Vec<ModSecurityAudit>,
     pub(crate) game_hash: GameHashCheck,
     pub(crate) id_table_status: String,
+    /// Values and keys that more than one mod changes, for all mods in the library.
+    pub(crate) shared_changes: SharedChanges,
 }
 
 /// What is on disk in the game folder. Read with every scan, so that drawing a frame or showing a
@@ -275,12 +279,13 @@ fn detect_formats(ordered: &[ModListEntry]) -> BTreeMap<String, Vec<ModFormatTag
         .collect()
 }
 
-/// Mods placed before something they need.
+/// Mods that load before something they need. One that is switched off does not load at all.
 pub(crate) fn out_of_order_mods(
     ordered: &[ModListEntry],
     graph: &DependencyGraph,
 ) -> BTreeMap<String, Vec<String>> {
-    let ids: Vec<String> = ordered.iter().map(|m| m.mod_id.clone()).collect();
+    let ids: Vec<String> =
+        ordered.iter().filter(|m| !m.player_off).map(|m| m.mod_id.clone()).collect();
     graph.out_of_order_mods(&ids)
 }
 
@@ -294,7 +299,10 @@ fn read_library_details(
         Some(game_dir) => update_shield::inspect_game_exe(game_dir, mods_dir, &mut |path| {
             hashes.sha256_hex(path)
         })
-        .unwrap_or_default(),
+        .unwrap_or_default()
+        .accept_if_supported(game_dir, |sha| {
+            installed_support(mods_dir, Some(sha)).is_some_and(|i| i.knows_game)
+        }),
         None => GameHashCheck::default(),
     };
     LibraryDetails {
@@ -304,10 +312,12 @@ fn read_library_details(
         }),
         game_hash,
         id_table_status: id_table_status(inputs),
+        shared_changes: SharedChanges::read(mods_dir),
     }
 }
 
-/// Mods in the player's saved order, followed by the ones that order does not name.
+/// Mods in the player's saved order, followed by the ones that order does not name. Without a saved
+/// order, the order FableExt picks itself.
 pub(crate) fn order_entries(report: &ModListReport, order: Option<&[String]>) -> Vec<ModListEntry> {
     let Some(order) = order else {
         return report.mods.clone();

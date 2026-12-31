@@ -119,6 +119,7 @@ impl ModsApp {
         self.poll_update_jobs(&ctx);
         self.poll_save_jobs(&ctx);
         self.poll_fableext_job(&ctx);
+        self.poll_game_support();
         self.poll_downloads(&ctx);
 
         self.collect_folder_opening();
@@ -363,6 +364,8 @@ impl ModsApp {
         self.render_last_session_dialog(&ctx, &p);
         self.render_game_menu_dialog(&ctx, &p);
         self.render_fableext_dialog(&ctx, &p);
+        self.render_game_support_dialog(&ctx, &p);
+        self.render_game_fit_dialog(&ctx, &p);
         self.render_share_links_modal(&ctx, &p);
         self.render_open_link_modal(&ctx, &p);
         self.render_job_progress(&ctx, &p);

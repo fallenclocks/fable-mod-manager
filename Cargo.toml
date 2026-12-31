@@ -20,6 +20,7 @@ fablex-mods-app = { path = "crates/fablex-mods-app" }
 # These paths use whatever ../fable-ext has checked out. `fable-ext.rev` names the commit that
 # releases are built from; see "The fable-ext version" in README.md before moving it.
 fablex-addrlib = { path = "../fable-ext/crates/fablex-addrlib" }
+fablex-bxml = { path = "../fable-ext/crates/fablex-bxml" }
 fablex-bridge-api = { path = "../fable-ext/crates/fablex-bridge-api" }
 fablex-scene = { path = "../fable-ext/crates/fablex-scene" }
 fablex-sdk = { path = "../fable-ext/crates/fablex-sdk" }

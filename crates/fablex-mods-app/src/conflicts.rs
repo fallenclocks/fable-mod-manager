@@ -198,10 +198,9 @@ pub fn restore_mod_file(mod_dir: &Path, rel_path: &str) -> io::Result<PathBuf> {
 }
 
 fn is_mod_private_path(rel_path: &str) -> bool {
-    let lower = rel_path.to_ascii_lowercase();
-    // Each mod's Lua VM (`scripts/`) and native plugin folder (`plugins/`) load in isolated
-    // per-mod namespaces and do not overwrite other mods' files in the VFS.
-    lower.starts_with("scripts/") || lower.starts_with("plugins/")
+    // Only `assets/` replaces files that mods share. FableExt reads patches, scripts, plugins and
+    // settings from each mod's own folder, so the same name in two mods means nothing there.
+    !rel_path.get(..7).is_some_and(|start| start.eq_ignore_ascii_case("assets/"))
 }
 
 fn append_hidden_suffix(path: &Path) -> PathBuf {
@@ -334,6 +333,13 @@ mod tests {
         fs::write(mod_b.join("manifest.json"), "{}").unwrap();
         fs::write(mod_a.join("assets/textures/hero.dds"), b"a").unwrap();
         fs::write(mod_b.join("assets/Textures/Hero.dds"), b"b").unwrap();
+
+        // These belong to each mod alone, so they are no conflict.
+        for dir in [&mod_a, &mod_b] {
+            fs::create_dir_all(dir.join("patches")).unwrap();
+            fs::write(dir.join("patches/main.patch.json"), "{}").unwrap();
+            fs::write(dir.join("config.ui.toml"), "").unwrap();
+        }
 
         let mods = vec![
             ConflictScanMod {

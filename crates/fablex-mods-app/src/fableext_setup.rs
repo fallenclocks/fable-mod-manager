@@ -212,7 +212,7 @@ impl CancelFlag {
         self.0.load(Ordering::Relaxed)
     }
 
-    fn check(&self) -> Result<(), String> {
+    pub(crate) fn check(&self) -> Result<(), String> {
         if self.is_cancelled() {
             Err("Cancelled. Nothing was changed.".to_owned())
         } else {
@@ -283,7 +283,7 @@ pub fn pick_release<'a>(
 }
 
 /// Reads `sha256sum` output into path → hash. Repeated paths and malformed lines are errors.
-fn parse_sums(text: &str) -> Result<BTreeMap<String, String>, String> {
+pub(crate) fn parse_sums(text: &str) -> Result<BTreeMap<String, String>, String> {
     let mut sums = BTreeMap::new();
     for line in text.trim_start_matches('\u{feff}').lines() {
         let line = line.trim();
@@ -829,10 +829,15 @@ impl fmt::Debug for JobControl<'_> {
 }
 
 /// A private folder in the user's temp directory, removed on drop.
-struct TempFolder(PathBuf);
+#[derive(Debug)]
+pub(crate) struct TempFolder(PathBuf);
 
 impl TempFolder {
-    fn create() -> Result<Self, String> {
+    pub(crate) fn path(&self) -> &Path {
+        &self.0
+    }
+
+    pub(crate) fn create() -> Result<Self, String> {
         static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)

@@ -8,6 +8,8 @@ use crate::app::{AttentionAction, AttentionItem, FrameFacts};
 enum FixLink {
     Page(ActivePage),
     Tool(ToolsTab),
+    /// How the mods fit the game's files.
+    GameFit,
     LastSession,
 }
 
@@ -24,8 +26,12 @@ impl ModsApp {
     pub(crate) fn render_fix_page(&mut self, ui: &mut Ui, p: &Palette, frame: &FrameFacts) {
         let ready = self.has_ready_mods_dir();
         let conflicts = self.conflict_report.all_conflicts.len();
-        let conflicts_text = if conflicts == 0 {
-            "No two active mods change the same file.".to_owned()
+        let shared = self.shared_changes().problems();
+        let conflicts_text = if conflicts == 0 && shared > 0 {
+            let what = crate::wording::count(shared, "value or key is", "values or keys are");
+            format!("{what} used by more than one mod. Often this is fine.")
+        } else if conflicts == 0 {
+            "No two active mods change the same thing.".to_owned()
         } else if conflicts == 1 {
             "1 file is changed by more than one mod. Often this is fine.".to_owned()
         } else {
@@ -76,6 +82,12 @@ impl ModsApp {
                                 "Check my setup",
                                 "Looks at the game, FableExt and every mod, and explains what is wrong.",
                                 FixLink::Page(ActivePage::Doctor),
+                            ),
+                            (
+                                Icon::Gauge,
+                                "Check mods after a game update",
+                                "Finds mods with changes that no longer fit the game's files.",
+                                FixLink::GameFit,
                             ),
                             (
                                 Icon::Bisector,
@@ -151,6 +163,7 @@ impl ModsApp {
         match open {
             Some(FixLink::Page(page)) => self.navigate_to_page(page),
             Some(FixLink::Tool(tab)) => self.open_tool(tab),
+            Some(FixLink::GameFit) => self.open_game_fit(),
             Some(FixLink::LastSession) => self.last_session_open = true,
             None => {}
         }

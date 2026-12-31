@@ -1427,15 +1427,15 @@ fn power_wave_history_global_config_diff_preview_security_downloads_and_scale() 
     let game_dir = tmp.path().join("Fable");
     let mods_dir = game_dir.join("FableExtMods");
 
-    // Two mods sharing a JSON patch file + config defaults
+    // Two mods sharing a JSON file + config defaults
     let mod_a = mods_dir.join("mod_a");
     let mod_b = mods_dir.join("mod_b");
-    fs::create_dir_all(mod_a.join("patches")).unwrap();
-    fs::create_dir_all(mod_b.join("patches")).unwrap();
+    fs::create_dir_all(mod_a.join("assets")).unwrap();
+    fs::create_dir_all(mod_b.join("assets")).unwrap();
     fs::write(mod_a.join("manifest.json"), sample_manifest("mod_a", "Mod A", "1.0.0")).unwrap();
     fs::write(mod_b.join("manifest.json"), sample_manifest("mod_b", "Mod B", "1.0.0")).unwrap();
-    fs::write(mod_a.join("patches/shared.json"), "{\n  \"mode\": \"a\"\n}\n").unwrap();
-    fs::write(mod_b.join("patches/shared.json"), "{\n  \"mode\": \"b\"\n}\n").unwrap();
+    fs::write(mod_a.join("assets/shared.json"), "{\n  \"mode\": \"a\"\n}\n").unwrap();
+    fs::write(mod_b.join("assets/shared.json"), "{\n  \"mode\": \"b\"\n}\n").unwrap();
     fs::write(mod_a.join("config.defaults.toml"), "stamina_cost = 0.75\n").unwrap();
 
     // Place a downloadable mod zip in FableExtMods/_downloads/
@@ -1475,13 +1475,13 @@ fn power_wave_history_global_config_diff_preview_security_downloads_and_scale() 
 
     // 2. Read-only File Preview inside Inspector -> Files & Logs
     click(&mut harness, "Files and logs");
-    click(&mut harness, "Preview patches/shared.json");
+    click(&mut harness, "Preview assets/shared.json");
     harness.get_by_label_contains("\"mode\": \"a\"");
     click(&mut harness, "Close");
 
     // 3. Built-in Conflict Diff Viewer in Data & Conflicts
     open_fix(&mut harness, "File conflicts");
-    click(&mut harness, "Compare patches/shared.json");
+    click(&mut harness, "Compare assets/shared.json");
     harness.get_by_label_contains("only in the file in use");
     click(&mut harness, "Close");
 

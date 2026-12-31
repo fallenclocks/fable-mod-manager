@@ -211,6 +211,10 @@ impl ModsApp {
             self.game_menu.close();
         } else if self.old_copies.dialog_open() {
             self.close_old_copies();
+        } else if self.game_fit.open {
+            self.game_fit = game_fit_dialog::GameFitUi::default();
+        } else if self.game_support.open {
+            self.close_game_support();
         } else if self.last_session_open {
             self.last_session_open = false;
         } else if self.fableext.open {

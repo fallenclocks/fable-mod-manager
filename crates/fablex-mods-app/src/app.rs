@@ -54,6 +54,7 @@ use crate::power_tools;
 use crate::scan::{self, GameFiles, Scanner};
 use crate::setting_drafts::SettingDrafts;
 use crate::source_links_ui::SourceLinksState;
+use crate::shared_changes::SharedChanges;
 use crate::theme::{
     self, AccentColor, Icon, Palette, ThemeMode, ToastItem, UiScale, ViewDensity,
 };
@@ -78,6 +79,8 @@ mod file_check;
 #[cfg(test)]
 mod game_menu_tests;
 mod game_search;
+mod game_fit_dialog;
+mod game_support_dialog;
 #[cfg(test)]
 mod game_search_tests;
 mod header;
@@ -383,6 +386,8 @@ pub struct ModsApp {
     pub(crate) compact_inspector_open: bool,
     pub(crate) selected_mod_config: Option<ModConfigDocument>,
     pub(crate) conflict_report: ConflictReport,
+    /// For every mod in the library. [`ModsApp::shared_changes`] is what counts now.
+    all_shared_changes: SharedChanges,
     mod_disabled_deps: BTreeMap<String, Vec<String>>,
     explicit_load_order: Option<Vec<String>>,
     pub(crate) mod_layout: ModLayout,
@@ -427,6 +432,8 @@ pub struct ModsApp {
     /// `None` until the player has answered the update question.
     pub(crate) auto_check_updates: Option<bool>,
     fableext: fableext_dialog::FableExtUi,
+    game_support: game_support_dialog::GameSupportUi,
+    game_fit: game_fit_dialog::GameFitUi,
     online: downloads::OnlineState,
     startup_update_check_started: bool,
     update_events_rx: Option<mpsc::Receiver<UpdateWorkerEvent>>,
@@ -564,6 +571,7 @@ impl ModsApp {
             compact_inspector_open: false,
             selected_mod_config: None,
             conflict_report: ConflictReport::default(),
+            all_shared_changes: SharedChanges::default(),
             mod_disabled_deps: BTreeMap::new(),
             explicit_load_order: None,
             mod_layout: ModLayout::default(),
@@ -597,6 +605,8 @@ impl ModsApp {
             update_backend: None,
             auto_check_updates: None,
             fableext: fableext_dialog::FableExtUi::default(),
+            game_support: game_support_dialog::GameSupportUi::default(),
+            game_fit: game_fit_dialog::GameFitUi::default(),
             online: downloads::OnlineState::default(),
             startup_update_check_started: false,
             update_events_rx: None,
@@ -1652,6 +1662,8 @@ impl ModsApp {
             || self.old_copies.dialog_open()
             || self.last_session_open
             || self.fableext.open
+            || self.game_support.open
+            || self.game_fit.open
             || self.online.confirm_take.is_some()
             || self.source_links.dialog_open()
             || self.kept_copies.open

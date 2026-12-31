@@ -110,7 +110,7 @@ impl ModsApp {
                                             .corner_radius(CornerRadius::same(8))
                                             .inner_margin(Margin::same(8))
                                             .show(ui, |ui| {
-                                                ui.strong("What changes");
+                                                theme::stressed(ui, "What changes");
                                                 ui.label(format!(
                                                     "{} added, {} changed, {} removed",
                                                     count(diff.added_files.len(), "file", "files"),
@@ -330,7 +330,7 @@ impl ModsApp {
 }
 
 /// Records an install that has ended and says how it went (`true` for a problem).
-fn describe_install(
+pub(super) fn describe_install(
     mods_dir: &Path,
     result: Result<InstallOutcome, InstallError>,
 ) -> (bool, String) {

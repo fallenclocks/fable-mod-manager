@@ -73,6 +73,11 @@ impl ModsApp {
         self.fableext.backend = Some(backend);
     }
 
+    /// The network access of [`Self::set_fableext_backend`].
+    pub(super) fn fableext_backend(&self) -> Option<Arc<dyn FableExtBackend>> {
+        self.fableext.backend.clone()
+    }
+
     /// Opens the window that installs, updates or goes back to an earlier FableExt. This alone
     /// changes nothing and contacts nobody.
     pub fn open_fableext_setup(&mut self) {
@@ -336,7 +341,7 @@ impl ModsApp {
             }
             Screen::ReviewGoBack => {
                 let name = previous_label(self.fableext.previous.as_ref());
-                ui.strong(format!("Go back to {name}?"));
+                theme::stressed(ui, format!("Go back to {name}?"));
                 fact(ui, p, "Game folder", &root.display().to_string());
                 ui.label("The current FableExt files are swapped for the ones kept from before. The current ones are kept in turn, so you can switch again. Your mods, settings, saves and loadouts stay as they are.");
                 ui.label("Close Fable before you continue.");
@@ -362,7 +367,7 @@ impl ModsApp {
             .version
             .as_ref()
             .map_or_else(|| "(unknown version)".to_owned(), ToString::to_string);
-        ui.strong(match status.state {
+        theme::stressed(ui, match status.state {
             InstalledState::NotInstalled => "FableExt is not installed.".to_owned(),
             InstalledState::Incomplete => "Some FableExt files are missing.".to_owned(),
             InstalledState::Interrupted => "The last FableExt install was interrupted.".to_owned(),
@@ -595,7 +600,7 @@ fn review_text(
             z.size,
         ),
     };
-    ui.strong(format!("Install FableExt {version}?"));
+    theme::stressed(ui, format!("Install FableExt {version}?"));
     if prerelease {
         ui.colored_label(
             p.gold,

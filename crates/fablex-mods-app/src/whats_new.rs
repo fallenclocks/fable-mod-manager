@@ -21,6 +21,14 @@ const NOTES: &[Notes] = &[
         number: 2,
         changes: &[
             (
+                "Help after a Fable update",
+                "The app can get support for the new game version from GitHub, and list mods that no longer fit it.",
+            ),
+            (
+                "Mods that don't work together",
+                "The list shows which of the two FableExt leaves out. File conflicts also finds mods that set the same value or use the same key.",
+            ),
+            (
                 "See what happened last time",
                 "If a mod did not load the last time you played, the list says so and its details say why.",
             ),

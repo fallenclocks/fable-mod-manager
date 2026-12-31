@@ -631,7 +631,7 @@ impl ModsApp {
                     if snap.game_save_files > 0 && dialog.game_saves {
                         match &dialog.destination {
                             Some(to) => {
-                                ui.strong(format!("They will be restored to: {}", to.display()));
+                                theme::stressed(ui, format!("They will be restored to: {}", to.display()));
                                 let differs = snap.game_saves_folder.as_ref().is_some_and(|from| {
                                     !from.eq_ignore_ascii_case(&to.display().to_string())
                                 });

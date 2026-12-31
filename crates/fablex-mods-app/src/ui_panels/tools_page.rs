@@ -104,7 +104,7 @@ impl ModsApp {
                                 .show(ui, |ui| {
                                     ui.set_width(ui.available_width());
                                     ui.horizontal_wrapped(|ui| {
-                                        ui.strong(&rep.file_name);
+                                        theme::stressed(ui, &rep.file_name);
                                         ui.weak(format!("checkpoint {}", rep.checkpoint));
                                         if rep.is_clean() {
                                             ui.colored_label(
@@ -268,7 +268,7 @@ impl ModsApp {
                                 ui.add_space(8.0);
                                 ui.separator();
                                 ui.add_space(6.0);
-                                ui.strong(&prev.source_kind);
+                                theme::stressed(ui, &prev.source_kind);
                                 ui.label(format!(
                                     "Found {} on, {} off, {} in order, {}",
                                     prev.matched_enabled.len(),

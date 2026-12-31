@@ -8,6 +8,7 @@
 #![deny(missing_docs)]
 
 pub mod archive;
+mod boot_check;
 pub mod error;
 mod install_options;
 mod kept_copies;
@@ -33,11 +34,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use fablex_addrlib::{IdTable, ID_TABLE_FILE};
+use fablex_addrlib::{signature_path_for, IdTable, ID_TABLE_FILE};
 use fablex_scene::{
-    check_mods_dir, discover_mods_dir_with_options, CheckReport, Diagnostic, LoadOrderFile,
+    discover_mods_dir_with_options, CheckReport, Diagnostic, LoadOrderFile,
     LoadOrderSolver, ManifestParseOptions, ModCandidate, ModManifest, ModTrustLevel,
-    SceneCheckOptions, Severity, SolveOptions,
+    Severity, SolveOptions,
 };
 use fablex_sdk::validate_mod_id;
 use serde::{Deserialize, Serialize};
@@ -48,6 +49,7 @@ pub use archive::{
     ArchiveLimits, DEFAULT_MAX_COMPRESSION_RATIO, DEFAULT_MAX_ENTRIES, DEFAULT_MAX_UNPACKED_BYTES,
     DEFAULT_RATIO_MIN_BYTES,
 };
+pub use boot_check::{check_next_start, LeftOut, NextStart};
 pub use error::{InstallError, UnrestoredMod};
 pub use install_options::{
     prepare_install_or_ask, ChosenGroup, ChosenOptions, GroupKind, InstallOption, OptionGroup,
@@ -174,6 +176,8 @@ pub struct PlannedModInstall {
 pub struct PlannedIdTableInstall {
     /// Staged path to the validated `fablex-ids.json`.
     pub staged_file: PathBuf,
+    /// Staged signature that came with it, if any.
+    pub staged_signature: Option<PathBuf>,
     /// Target path (`FableExtMods/_bin/fablex-ids.json`).
     pub target_file: PathBuf,
     /// Original archive or file name.
@@ -362,7 +366,8 @@ fn plan_payload(
     match found {
         archive::DiscoveredPayload::IdTable(id_file) => {
             let raw = fs::read_to_string(&id_file).map_err(|e| InstallError::io(&id_file, e))?;
-            let table = IdTable::from_json(&raw).map_err(|e| InstallError::InvalidIdTable {
+            // Read like FableExt does, so a table with parts for a later one still installs.
+            let (table, _) = IdTable::from_json_tolerant(&raw).map_err(|e| InstallError::InvalidIdTable {
                 path: id_file.clone(),
                 reason: e.to_string(),
             })?;
@@ -372,6 +377,7 @@ fn plan_payload(
                 source_path: source.to_path_buf(),
                 _staging: staging,
                 payload: PlannedPayload::IdTable(PlannedIdTableInstall {
+                    staged_signature: Some(signature_path_for(&id_file)).filter(|s| s.is_file()),
                     staged_file: id_file,
                     target_file,
                     archive_name: staged_source.archive_name,
@@ -579,7 +585,24 @@ fn commit_install_with(
             }
             let bytes = fs::read(&id_plan.staged_file)
                 .map_err(|e| InstallError::io(&id_plan.staged_file, e))?;
+            let signature = id_plan
+                .staged_signature
+                .as_ref()
+                .map(|path| fs::read(path).map_err(|e| InstallError::io(path, e)))
+                .transpose()?;
+            // FableExt warns about a signature that belongs to another table, so the old one goes
+            // first. A table without one is fine.
+            let target_signature = signature_path_for(&id_plan.target_file);
+            match fs::remove_file(&target_signature) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(InstallError::io(&target_signature, e));
+                }
+                _ => {}
+            }
             state::atomic_write(&id_plan.target_file, &bytes)?;
+            if let Some(signature) = signature {
+                state::atomic_write(&target_signature, &signature)?;
+            }
             Ok(InstallOutcome::IdTable {
                 target_file: id_plan.target_file.clone(),
                 table_version: id_plan.table_version,
@@ -742,7 +765,7 @@ pub struct ModListReport {
     /// Warning emitted if `_config/disabled_mods.toml` was corrupt or unreadable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state_warning: Option<String>,
-    /// Sorted list of all discovered mods.
+    /// All discovered mods in the order they load without an order file. Broken ones come last.
     pub mods: Vec<ModListEntry>,
 }
 
@@ -773,20 +796,11 @@ pub fn list_mods(mods_dir: &Path) -> Result<ModListReport, InstallError> {
     let parse_opts = ManifestParseOptions::runtime();
     let discovered = discover_mods_dir_with_options(mods_dir, &parse_opts).unwrap_or_default();
 
-    let check_opts = SceneCheckOptions {
-        excluded_mods: mods_state.off.clone(),
-        runtime_manifest_mode: true,
-        ..SceneCheckOptions::default()
-    };
-    let outcome = check_mods_dir(mods_dir, &check_opts);
-    let loaded_ids: BTreeSet<&str> = outcome
-        .resolved_mods
-        .iter()
-        .map(|m| m.mod_id.as_str())
-        .collect();
+    let next = check_next_start(mods_dir, &mods_state.off);
+    let loaded_ids: BTreeSet<&str> = next.loaded.iter().map(|m| m.mod_id.as_str()).collect();
 
     let mut diags_by_mod: BTreeMap<String, Vec<ModDiagnosticSummary>> = BTreeMap::new();
-    for d in &outcome.report.diagnostics {
+    for d in &next.diagnostics {
         let summary = ModDiagnosticSummary {
             code: d.code.as_str().to_owned(),
             severity: match d.severity {
@@ -800,10 +814,20 @@ pub fn list_mods(mods_dir: &Path) -> Result<ModListReport, InstallError> {
             how_to_fix: d.how_to_fix.clone(),
         };
         for m in &d.mods {
-            diags_by_mod
-                .entry(m.clone())
-                .or_default()
-                .push(summary.clone());
+            let mut summary = summary.clone();
+            let own = diags_by_mod.entry(m.clone()).or_default();
+            match next.left_out.get(m) {
+                // The reason a mod is left out comes first.
+                Some(why) if why.diagnostic.code == d.code && why.diagnostic.what == d.what => {
+                    own.insert(0, summary);
+                }
+                // The mod that stays on of two that cannot be used together.
+                None if summary.code == "FX-E209" && loaded_ids.contains(m.as_str()) => {
+                    summary.severity = "warning".to_owned();
+                    own.push(summary);
+                }
+                _ => own.push(summary),
+            }
         }
     }
 
@@ -889,12 +913,18 @@ pub fn list_mods(mods_dir: &Path) -> Result<ModListReport, InstallError> {
         );
     }
 
+    let mut mods: Vec<ModListEntry> = loadouts::automatic_order(&discovered.candidates, &mods_state.off)
+        .iter()
+        .filter_map(|id| entries_by_id.remove(id))
+        .collect();
+    mods.extend(entries_by_id.into_values());
+
     Ok(ModListReport {
         mods_dir: mods_dir.to_path_buf(),
         game_running,
         load_order_present,
         state_warning,
-        mods: entries_by_id.into_values().collect(),
+        mods,
     })
 }
 

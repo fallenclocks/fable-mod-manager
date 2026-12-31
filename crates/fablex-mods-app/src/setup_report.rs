@@ -234,8 +234,8 @@ fn read(check: &DoctorCheck, facts: SetupFacts<'_>, mods: &ModNames) -> Option<S
         "id_table" if title.contains("does not know") || title.contains("newer") => {
             line(Attention, "FableExt does not know this version of the game yet.")
                 .say("Most mods keep working. The ones that need code FableExt cannot find are switched off in the game.")
-                .button("Add support file…", AttentionAction::AddSupportFile)
-                .button("Look for updates", AttentionAction::InstallFableExt)
+                .button("Get game support…", AttentionAction::GetGameSupport)
+                .button("Look for a new FableExt", AttentionAction::InstallFableExt)
         }
         "id_table" if bad => repair(
             line(Attention, "FableExt's list of supported game versions is missing or damaged.")

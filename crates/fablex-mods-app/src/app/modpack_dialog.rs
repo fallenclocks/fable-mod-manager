@@ -273,7 +273,7 @@ impl ModsApp {
                 let setup = setup_lines(plan, own_mods);
                 if !setup.is_empty() {
                     ui.add_space(4.0);
-                    ui.strong("When you apply the loadout");
+                    theme::stressed(ui, "When you apply the loadout");
                     for line in setup {
                         ui.label(format!("• {line}"));
                     }

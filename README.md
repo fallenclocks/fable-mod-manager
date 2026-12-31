@@ -83,6 +83,12 @@ Close the game first. The app recognises a running game by files Windows has loc
 
 This has been tested with stand-in files only, not with the real game.
 
+## After a Fable update
+
+A game update can move things that mods need. FableExt publishes a small file with support for the new version, often before its next full release. When the app says that the game was updated, choose **Get game support…** and then **Look on GitHub**. If there is a newer file, the app downloads it, checks it against the published checksum and says whether it supports your version of the game. It is installed when you confirm. The same window is under **Settings > Updates** and in **Ctrl+K**, and it also takes a file you already have.
+
+Mods can also change something that an update renamed or removed. FableExt skips such a change. **Fix a problem > Check mods after a game update** lists the mods it concerns, without starting the game. It compares changes to the game's data files. It can't check scripts, DLLs or changes to `.slt` databases.
+
 ## Download mods from a link
 
 **Add mod > Downloads** takes the link of a GitHub release and downloads the mod. No account is needed. The app checks the size of the file, and its fingerprint when GitHub has one. A finished download is only announced. It is installed after the same preview and question as any other file. The app remembers the release, and **Settings > Updates** can look for a newer one when you click **Check mods for updates**.

@@ -1,18 +1,21 @@
 //! The **File conflicts** page (`ActivePage::DataConflicts`):
 //! - **Global Conflicts Matrix:** inspect every overlapping file across all enabled mods and
 //!   promote any participant to winner or hide individual files in one click.
+//! - **Values and keys:** see [`crate::shared_changes`].
 //! - **Virtual Data Tree:** browse the merged virtual filesystem (`assets/`, `character/`,
 //!   `world/`, `patches/`, `scripts/`, etc.) with winning mod attribution and file sizes.
 
 use crate::theme::Weight as _;
 use std::collections::BTreeMap;
 
-use egui::{Color32, CornerRadius, Margin, RichText, Stroke, Ui};
+use egui::{CornerRadius, Margin, RichText, Stroke, Ui};
 
 use crate::app::{ActivePage, ModsApp, Section};
 use crate::conflicts;
 use crate::inspector::InspectorTab;
 use crate::mod_insights::format_bytes;
+use crate::shared_changes::{self, SharedAction, SharedChanges};
+use crate::icons::Icon;
 use crate::theme::{self, Palette};
 
 /// Active sub-tab inside the Data & Conflicts Explorer workspace.
@@ -20,6 +23,7 @@ use crate::theme::{self, Palette};
 pub(crate) enum DataExplorerTab {
     #[default]
     GlobalConflicts,
+    ValuesAndKeys,
     VirtualDataTree,
 }
 
@@ -45,60 +49,32 @@ impl ModsApp {
             ui,
             p,
             "File conflicts",
-            "When two mods change the same file, the one lower in the load order wins.",
+            "When two mods change the same thing, the one lower in the load order wins.",
             Some(Section::Fix.label()),
         );
 
         let total_conflicts = self.conflict_report.all_conflicts.len();
         let game_running = self.is_game_running();
+        let shared = self.shared_changes();
 
         // Apple-style Segmented Tab Switcher + Search row
         ui.horizontal_wrapped(|ui| {
-            egui::Frame::new()
-                .fill(p.bg_input)
-                .stroke(Stroke::NONE)
-                .corner_radius(CornerRadius::same(9))
-                .inner_margin(Margin::same(3))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        let conf_lbl = if total_conflicts > 0 {
-                            format!("Conflicts ({total_conflicts})")
-                        } else {
-                            "Conflicts".to_owned()
-                        };
-                        for (tab, label) in [
-                            (DataExplorerTab::GlobalConflicts, conf_lbl),
-                            (DataExplorerTab::VirtualDataTree, "All mod files".to_owned()),
-                        ] {
-                            let active = self.data_explorer.tab == tab;
-                            let btn = egui::Button::new(
-                                RichText::new(label).size(12.5).semibold().color(if active {
-                                    p.text_primary
-                                } else {
-                                    p.text_secondary
-                                }),
-                            )
-                            .fill(if active {
-                                if p.is_dark {
-                                    p.bg_card_hover
-                                } else {
-                                    p.bg_card
-                                }
-                            } else {
-                                Color32::TRANSPARENT
-                            })
-                            .stroke(if active {
-                                Stroke::new(1.0, p.border_subtle)
-                            } else {
-                                Stroke::NONE
-                            })
-                            .corner_radius(CornerRadius::same(7));
-                            if ui.add(btn).clicked() {
-                                self.data_explorer.tab = tab;
-                            }
-                        }
-                    });
-                });
+            let files = match total_conflicts {
+                0 => "Conflicts".to_owned(),
+                n => format!("Conflicts ({n})"),
+            };
+            let values = match shared.problems() {
+                0 => "Values and keys".to_owned(),
+                n => format!("Values and keys ({n})"),
+            };
+            let tabs = [
+                (DataExplorerTab::GlobalConflicts, files.as_str()),
+                (DataExplorerTab::ValuesAndKeys, values.as_str()),
+                (DataExplorerTab::VirtualDataTree, "All mod files"),
+            ];
+            if let Some(tab) = theme::segmented(ui, p, &tabs, self.data_explorer.tab) {
+                self.data_explorer.tab = tab;
+            }
 
             let lbl = ui.label(RichText::new("Search files").color(p.text_muted));
             ui.add(
@@ -136,25 +112,9 @@ impl ModsApp {
                     .collect();
 
                 if self.conflict_report.all_conflicts.is_empty() {
-                    theme::card_frame(p, false, 12)
-                        .inner_margin(Margin::same(16))
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.colored_label(
-                                p.accent_highlight,
-                                RichText::new(
-                                    "No file conflicts between your active mods.",
-                                )
-                                .semibold(),
-                            );
-                            ui.add_space(4.0);
-                            ui.label(
-                                RichText::new(
-                                    "All mod files lists every file your active mods add or change.",
-                                )
-                                .color(p.text_secondary),
-                            );
-                        });
+                    let title = "No file conflicts between your active mods.";
+                    let text = "All mod files lists every file your active mods add or change.";
+                    theme::empty_state(ui, p, Icon::Check, title, text, |_| {});
                 } else if matching.is_empty() {
                     ui.label(
                         RichText::new("No conflicts match your search.")
@@ -164,7 +124,6 @@ impl ModsApp {
                     theme::page_scroll(ui, "global_conflicts_scroll", 0.0, |ui| {
                             for c in &matching {
                                 theme::card_frame(p, false, 11)
-                                    .stroke(Stroke::new(1.0, p.gold.linear_multiply(0.45)))
                                     .inner_margin(Margin::same(12))
                                     .show(ui, |ui| {
                                         ui.set_width(ui.available_width());
@@ -253,6 +212,27 @@ impl ModsApp {
                                 ui.add_space(6.0);
                             }
                         });
+                }
+            }
+            DataExplorerTab::ValuesAndKeys => {
+                let matching = shared.matching(&needle, &names);
+                if matching == SharedChanges::default() {
+                    if needle.is_empty() {
+                        let title = "No shared values or keys";
+                        let text = "No two active mods change the same value or use the same key.";
+                        theme::empty_state(ui, p, Icon::Check, title, text, |_| {});
+                    } else {
+                        let text = "No values or keys match your search.";
+                        ui.label(RichText::new(text).color(p.text_muted));
+                    }
+                } else {
+                    theme::page_scroll(ui, "shared_changes_scroll", 0.0, |ui| {
+                        match shared_changes::render(ui, p, &matching, &names, None, !game_running) {
+                            Some(SharedAction::Prefer(id, winner)) => promote_winner = Some((id, winner)),
+                            Some(SharedAction::Show(id, tab)) => jump_to_mod = Some((id, tab)),
+                            None => {}
+                        }
+                    });
                 }
             }
             DataExplorerTab::VirtualDataTree => {

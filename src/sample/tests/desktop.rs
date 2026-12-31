@@ -780,6 +780,82 @@ mod gallery {
         Gallery::new(ModsApp::new(Some(game.to_path_buf()), vec![], Box::new(NoShell)), look)
     }
 
+    /// Has game support data v4, which knows [`PROGRAM`].
+    struct NewTable(String);
+
+    impl NewTable {
+        fn hash(bytes: &[u8]) -> String {
+            let mut hash = fablex_mods_app::updater::Sha256::new();
+            hash.update(bytes);
+            hash.finalize_hex()
+        }
+
+        fn new() -> Self {
+            let exe = Self::hash(&PROGRAM);
+            Self(format!(
+                r#"{{"format":1,"game":"fable","table_version":4,"ids":{{}},"builds":{{"{exe}":{{"exe_version":"1.1","offsets":{{}}}}}}}}"#
+            ))
+        }
+    }
+
+    impl FableExtBackend for NewTable {
+        fn releases_json(&self, _: &CancelFlag) -> Result<String, String> {
+            let base = format!("https://github.com/{FABLEEXT_REPO}/releases/download/ids-v4");
+            let size = self.0.len();
+            Ok(format!(
+                r#"[{{"tag_name":"ids-v4","assets":[
+                  {{"name":"fablex-ids.json","size":{size},"browser_download_url":"{base}/fablex-ids.json"}},
+                  {{"name":"SHA256SUMS.txt","size":9,"browser_download_url":"{base}/SHA256SUMS.txt"}}]}}]"#
+            ))
+        }
+
+        fn checksums(&self, _: &str, _: &CancelFlag) -> Result<String, String> {
+            Ok(format!("{}  fablex-ids.json\n", Self::hash(self.0.as_bytes())))
+        }
+
+        fn download(&self, _: &str, _: u64, to: &Path, _: &CancelFlag) -> Result<(), String> {
+            std::fs::write(to, &self.0).map_err(|e| e.to_string())
+        }
+    }
+
+    /// The game was updated, and FableExt has published support for the new version.
+    fn capture_game_update(look: Look) {
+        let _turn = GRAPHICS.lock().unwrap_or_else(PoisonError::into_inner);
+        let base = Scratch::new();
+        let game = ready_game(&base.0, &[("night_sky", "Night Sky"), ("sword_glow", "Sword Glow")]);
+        std::fs::write(game.join("Fable.exe"), b"MZ before the update").unwrap();
+        let mut g = open(&game, look);
+        g.h.state_mut().set_fableext_backend(Arc::new(NewTable::new()));
+        std::fs::write(game.join("Fable.exe"), PROGRAM).unwrap();
+        g.click("Refresh");
+        g.click("Fix a problem");
+        g.shot("game-update-notice");
+        g.click("Get game support…");
+        g.shot("game-support");
+        g.h.get_by_label("Look on GitHub").click();
+        for _ in 0..500 {
+            g.h.step();
+            if g.h.query_by_label("Install game support data v4?").is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        g.shot("game-support-found");
+        g.click("Install");
+        g.shot("game-support-installed");
+
+        // One mod changes a file that the update removed.
+        let mods = game.join("FableExtMods");
+        std::fs::create_dir_all(mods.join("sword_glow/patches")).unwrap();
+        std::fs::write(
+            mods.join("sword_glow/patches/glow.patch.json"),
+            r#"{"schema_version":1,"target":"Media/Data/Swords.bxml","operations":[{"op":"set","path":"Items/Sword/@glow","value":5}]}"#,
+        )
+        .unwrap();
+        g.click("Check mods after a game update");
+        g.shot("game-fit");
+    }
+
     /// What protects the player's files: interrupted restores, unsaved settings, old copies.
     fn capture_safety(look: Look) {
         let _turn = GRAPHICS.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1368,8 +1444,20 @@ name = "More bounties"
 
                 #[test]
                 #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
+                fn capture_game_update_dark() {
+                    capture_game_update(Look { size: $size, zoom: $zoom, mode: ThemeMode::Dark });
+                }
+
+                #[test]
+                #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
                 fn capture_last_session_dark() {
                     capture_last_session(Look { size: $size, zoom: $zoom, mode: ThemeMode::Dark });
+                }
+
+                #[test]
+                #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
+                fn capture_game_update_light() {
+                    capture_game_update(Look { size: $size, zoom: $zoom, mode: ThemeMode::Light });
                 }
 
                 #[test]

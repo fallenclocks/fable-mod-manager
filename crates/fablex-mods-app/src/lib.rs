@@ -9,6 +9,7 @@
 pub mod bootstrap;
 pub mod config_editor;
 pub mod conflicts;
+pub(crate) mod shared_changes;
 pub mod discovery;
 #[cfg(windows)]
 pub mod ipc;
@@ -42,7 +43,12 @@ pub mod fableext_setup;
 mod game_menu;
 #[cfg(windows)]
 mod game_menu_ui;
+#[cfg(windows)]
 mod gamepad_picture;
+#[cfg(windows)]
+mod game_fit;
+#[cfg(windows)]
+pub mod game_support;
 #[cfg(windows)]
 pub mod global_config;
 #[cfg(windows)]
