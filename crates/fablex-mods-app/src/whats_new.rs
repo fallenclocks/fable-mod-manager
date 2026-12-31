@@ -21,7 +21,7 @@ const NOTES: &[Notes] = &[
         changes: &[
             (
                 "Help after a Fable update",
-                "Get game support looks on GitHub for support for the new game version and installs it when you agree.",
+                "The app can get support for the new game version from GitHub, and list mods that no longer fit it.",
             ),
             (
                 "Mods that don't work together",

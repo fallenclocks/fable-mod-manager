@@ -827,7 +827,7 @@ mod gallery {
         g.shot("game-update-notice");
         g.click("Get game support…");
         g.shot("game-support");
-        g.click("Look on GitHub");
+        g.h.get_by_label("Look on GitHub").click();
         for _ in 0..500 {
             g.h.step();
             if g.h.query_by_label("Install game support data v4?").is_some() {
@@ -838,6 +838,17 @@ mod gallery {
         g.shot("game-support-found");
         g.click("Install");
         g.shot("game-support-installed");
+
+        // One mod changes a file that the update removed.
+        let mods = game.join("FableExtMods");
+        std::fs::create_dir_all(mods.join("sword_glow/patches")).unwrap();
+        std::fs::write(
+            mods.join("sword_glow/patches/glow.patch.json"),
+            r#"{"schema_version":1,"target":"Media/Data/Swords.bxml","operations":[{"op":"set","path":"Items/Sword/@glow","value":5}]}"#,
+        )
+        .unwrap();
+        g.click("Check mods after a game update");
+        g.shot("game-fit");
     }
 
     /// What protects the player's files: interrupted restores, unsaved settings, old copies.

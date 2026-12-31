@@ -17,7 +17,7 @@ use crate::{benchmark, support_bundle};
 
 /// What to do on the window's thread with what a worker found.
 pub(crate) type Finish = Box<dyn FnOnce(&mut ModsApp) + Send>;
-type Work = Box<dyn FnOnce() -> Finish + Send>;
+pub(super) type Work = Box<dyn FnOnce() -> Finish + Send>;
 
 /// Shorter work than this ends without showing the progress window.
 const SHOW_PROGRESS_AFTER: Duration = Duration::from_millis(150);
@@ -68,6 +68,8 @@ pub(crate) enum LibraryRead {
     SetupBackup,
     /// The mods in the downloads folder.
     FindDownloads,
+    /// How the mods fit the game's files.
+    GameFit,
 }
 
 impl LibraryRead {
@@ -88,6 +90,7 @@ impl LibraryRead {
             Self::CompareFiles => "Checking your mod files…",
             Self::SetupBackup => "Backing up your whole setup…",
             Self::FindDownloads => "Looking for mods…",
+            Self::GameFit => "Comparing your mods with the game…",
         }
     }
 }
@@ -292,6 +295,7 @@ impl ModsApp {
                     Box::new(move |app| app.tools.scanned_downloads = found)
                 })
             }
+            LibraryRead::GameFit => return self.game_fit_work(mods_dir),
             LibraryRead::SetupBackup => Box::new(move || {
                 let saved = fablex_install::export_setup_backup(&mods_dir);
                 Box::new(move |app| match saved {

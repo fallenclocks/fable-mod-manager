@@ -1456,6 +1456,7 @@ dependencies = [
  "egui_kittest",
  "fablex-addrlib",
  "fablex-bridge-api",
+ "fablex-bxml",
  "fablex-cli",
  "fablex-install",
  "fablex-scene",

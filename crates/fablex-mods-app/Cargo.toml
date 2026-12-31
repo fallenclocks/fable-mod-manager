@@ -17,6 +17,7 @@ path = "src/main.rs"
 fablex-addrlib.workspace = true
 fablex-install.workspace = true
 fablex-bridge-api.workspace = true
+fablex-bxml.workspace = true
 fablex-scene.workspace = true
 fablex-sdk.workspace = true
 fablex-cli.workspace = true

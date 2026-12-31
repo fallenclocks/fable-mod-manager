@@ -40,6 +40,8 @@ pub mod f10_bridge;
 #[cfg(windows)]
 pub mod fableext_setup;
 #[cfg(windows)]
+mod game_fit;
+#[cfg(windows)]
 pub mod game_support;
 #[cfg(windows)]
 pub mod global_config;

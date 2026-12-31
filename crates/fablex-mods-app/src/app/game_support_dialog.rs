@@ -254,7 +254,18 @@ mod tests {
         let button = w.rect(label);
         let window = w.h.ctx.content_rect();
         assert!(window.contains_rect(button), "{label}: {button:?} in {window:?}");
-        w.click(button.center(), egui::PointerButton::Primary);
+        // Not `Window::click`: that waits until nothing moves, and looking shows a spinner.
+        w.h.event(egui::Event::PointerMoved(button.center()));
+        w.h.step();
+        for pressed in [true, false] {
+            w.h.event(egui::Event::PointerButton {
+                pos: button.center(),
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+            w.h.step();
+        }
     }
 
     fn wait_for(w: &mut Window, text: &str) {
@@ -308,6 +319,7 @@ mod tests {
         w.h.get_by_label_contains("not supported yet");
         let label = w.app().fableext_button_label();
         // The page behind has the same button; the window is drawn last.
+        w.h.run();
         let button = w.h.get_all_by_label(label).last().unwrap().rect();
         w.click(button.center(), egui::PointerButton::Primary);
         assert!(w.app().fableext.open && !w.app().game_support.open);

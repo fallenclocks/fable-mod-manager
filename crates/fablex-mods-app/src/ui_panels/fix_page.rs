@@ -8,6 +8,8 @@ use crate::app::{AttentionAction, AttentionItem, FrameFacts};
 enum FixLink {
     Page(ActivePage),
     Tool(ToolsTab),
+    /// How the mods fit the game's files.
+    GameFit,
 }
 
 /// Title, short description and target of one row.
@@ -98,6 +100,11 @@ impl ModsApp {
                                 FixLink::Page(ActivePage::Doctor),
                             ),
                             (
+                                "Check mods after a game update",
+                                "Finds mods with changes that no longer fit the game's files.",
+                                FixLink::GameFit,
+                            ),
+                            (
                                 "Find a crashing mod",
                                 "Switches mods off in turns until the one that crashes is left.",
                                 FixLink::Page(ActivePage::Bisector),
@@ -157,6 +164,7 @@ impl ModsApp {
         match open {
             Some(FixLink::Page(page)) => self.navigate_to_page(page),
             Some(FixLink::Tool(tab)) => self.open_tool(tab),
+            Some(FixLink::GameFit) => self.open_game_fit(),
             None => {}
         }
     }
