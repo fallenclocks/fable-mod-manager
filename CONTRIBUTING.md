@@ -48,8 +48,8 @@ Versions are `0.2.0` for everybody, or `0.2.0-alpha.1`, `0.2.0-beta.1` and `0.2.
 2. Write what changed under `## <version>` in `CHANGELOG.md`. It becomes the text of the release. Say in a test build that it is one, what was not tested, and that Windows may warn because the app is not signed.
 3. Run the tests, `cargo clippy` and `.\scripts\package.ps1`. Unzip the package into a new folder, start it, and look at the version in **Settings**.
 4. Get the commit onto `main`.
-5. On GitHub, open **Actions > Build a release > Run workflow**, tick the draft box and run it on `main`. Without the tick it only builds, and the zip is kept with the run.
-6. Open the draft under **Releases**. Download the zip from there, start it and try what changed.
+5. On GitHub, open **Actions > Build a release > Run workflow**, tick the draft box and run it on `main`. Without the tick it only builds, and the program is kept with the run, to download without a zip.
+6. Open the draft under **Releases**. Download the program and the zip from there, start both and try what changed.
 7. Read the text once more and choose **Publish release**. This makes the tag and shows the release to everybody. **Set as a pre-release** must be ticked for a test build and only for a test build. Then update from the version before in **Settings > Updates**.
 
 Running the workflow again for the same version replaces the files of the draft and keeps its text. To get the text from `CHANGELOG.md` again, delete the draft first. A version that is out is never replaced. Fix it with the next version.

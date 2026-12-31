@@ -108,12 +108,22 @@ jobs:
         shell: pwsh
         run: .\scripts\package.ps1
 
-      - name: Keep the archive with this run
+      # To try a build. A single file that is not archived downloads as it is, without a zip.
+      - name: Keep the program with this run
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: fable-mod-manager/target/dist/fable-mod-manager.exe
+          archive: false
+          if-no-files-found: error
+
+      - name: Keep the files for a release with this run
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: fable-mod-manager-win64
+          name: release-files
           path: |
             fable-mod-manager/target/dist/fable-mod-manager-v*-win64.zip*
+            fable-mod-manager/target/dist/fable-mod-manager.exe*
+            fable-mod-manager/target/dist/THIRD-PARTY-NOTICES.html
             fable-mod-manager/target/dist/notes.md
           if-no-files-found: error
 
@@ -125,15 +135,15 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Get the archive from the build
+      - name: Get the files from the build
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: fable-mod-manager-win64
+          name: release-files
           path: dist
 
-      - name: Check the archive against its SHA-256 manifest
+      - name: Check the files against their SHA-256 manifests
         working-directory: dist
-        run: tr -d '\r' < *.zip.sha256 | sha256sum --check --strict -
+        run: cat *.zip.sha256 *.exe.sha256 | tr -d '\r' | sha256sum --check --strict -
 
       - name: Make or refresh the draft
         working-directory: dist
@@ -150,6 +160,8 @@ jobs:
           fi
           tag="v$VERSION"
           zip="fable-mod-manager-$tag-win64.zip"
+          # The app updates itself from the zip. The program alone is for people.
+          files=(fable-mod-manager.exe fable-mod-manager.exe.sha256 "$zip" "$zip.sha256" THIRD-PARTY-NOTICES.html)
           prerelease=false
           if [[ $VERSION == *-* ]]; then prerelease=true; fi
 
@@ -174,9 +186,9 @@ jobs:
             # The text stays, because somebody may have changed it. The files and the commit do not.
             gh api --silent --method PATCH "repos/$GH_REPO/releases/${found#true }" \
               -f target_commitish="$GITHUB_SHA" -F prerelease=$prerelease -F draft=true
-            gh release upload "$tag" "$zip" "$zip.sha256" --clobber
+            gh release upload "$tag" "${files[@]}" --clobber
           else
-            gh release create "$tag" "$zip" "$zip.sha256" --draft --prerelease=$prerelease \
+            gh release create "$tag" "${files[@]}" --draft --prerelease=$prerelease \
               --target "$GITHUB_SHA" --title "$TITLE" --notes-file notes.md
           fi
           echo "The draft for $tag is under Releases. It is not public until you publish it." >> "$GITHUB_STEP_SUMMARY"

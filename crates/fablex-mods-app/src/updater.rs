@@ -345,7 +345,8 @@ pub fn stage_and_apply_zip_update(
         return Err(format!("Could not install updated executable: {err}"));
     }
 
-    // Best-effort refresh of companion portable files shipped alongside the executable.
+    // Best-effort refresh of the files from the zip next to the executable. Only those that are
+    // there: the executable may be on its own, in a folder with other things such as Downloads.
     if let Some(staged_root) = staged_exe.parent() {
         for companion in [
             "THIRD-PARTY-NOTICES.html",
@@ -356,8 +357,11 @@ pub fn stage_and_apply_zip_update(
             "THIRD-PARTY.md",
         ] {
             let src = staged_root.join(companion);
-            if src.is_file() {
-                let _ = fs::copy(&src, exe_dir.join(companion));
+            let own = exe_dir.join(companion);
+            // Any folder can have a README. Ours came with the notices.
+            let came_with_the_zip = exe_dir.join("THIRD-PARTY-NOTICES.html").is_file();
+            if came_with_the_zip && own.is_file() && src.is_file() {
+                let _ = fs::copy(&src, own);
             }
         }
     }
@@ -880,6 +884,9 @@ mod tests {
         fs::create_dir_all(&install_dir).unwrap();
         let current_exe = install_dir.join("fable-mod-manager.exe");
         fs::write(&current_exe, b"OLD_EXE_V1").unwrap();
+        for file in ["THIRD-PARTY-NOTICES.html", "README.md"] {
+            fs::write(install_dir.join(file), b"old").unwrap();
+        }
 
         let zip_path = scratch.0.join("fable-mod-manager-v0.2.0-win64.zip");
         fablex_install::write_zip_entries(
@@ -919,5 +926,16 @@ mod tests {
         // Startup cleanup removes the .old backup cleanly
         cleanup_old_exe_backup(&current_exe);
         assert!(!backup.exists());
+
+        // On its own among other files, the program is all that changes.
+        fs::remove_file(install_dir.join("THIRD-PARTY-NOTICES.html")).unwrap();
+        fs::write(install_dir.join("README.md"), b"somebody else's").unwrap();
+        let version = Version::parse("0.2.0").unwrap();
+        stage_and_apply_zip_update(&zip_path, &good_sha, &current_exe, version).unwrap();
+        assert_eq!(fs::read(install_dir.join("README.md")).unwrap(), b"somebody else's");
+        let mut left: Vec<_> =
+            fs::read_dir(&install_dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        left.sort();
+        assert_eq!(left, ["README.md", "fable-mod-manager.exe", "fable-mod-manager.exe.old"]);
     }
 }

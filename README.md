@@ -41,8 +41,8 @@ Fable Mod Manager is a Windows app for modding *Fable* (2027) in single player. 
 
 ## Install the app
 
-1. Download the zip from [Releases](https://github.com/fallenclocks/fable-mod-manager/releases) and extract it into a folder of your choice.
-2. Open **fable-mod-manager.exe**. The app isn't signed, so Windows may warn you the first time.
+1. Download **fable-mod-manager.exe** from [Releases](https://github.com/fallenclocks/fable-mod-manager/releases) and move it to a folder of your choice. It needs no other files. The zip there holds the same program with its licenses, and is what the app updates itself from.
+2. Open it. The app isn't signed, so Windows may warn you the first time.
 
 ## Try it without the game
 
@@ -167,7 +167,7 @@ Install Python 3 and `cargo-about` (`cargo install cargo-about --locked --featur
 .\scripts\package.ps1
 ```
 
-The script builds the release executable, verifies x64, static Visual C++ runtime linkage and matching debug symbols, then generates license notices. It writes `target\dist\fable-mod-manager-v<version>-win64.zip` and a matching `.zip.sha256` file. It builds in `target\package`, with the folder names of your PC replaced, and stops if one is left in a file of the package. An ordinary build contains them, and with them your Windows user name, so only share the zip. Use `-SkipBuild` to package the last build of this script again. Keep the matching `target\package\release\fable_mod_manager.pdb` for debugging.
+The script builds the release executable, verifies x64, static Visual C++ runtime linkage and matching debug symbols, then generates license notices. It writes `target\dist\fable-mod-manager-v<version>-win64.zip` and the same program on its own as `target\dist\fable-mod-manager.exe`, each with a matching `.sha256` file, and `THIRD-PARTY-NOTICES.html`. It builds in `target\package`, with the folder names of your PC replaced, and stops if one is left in a file of the package. An ordinary build contains them, and with them your Windows user name, so only share the files in `target\dist`. Use `-SkipBuild` to package the last build of this script again. Keep the matching `target\package\release\fable_mod_manager.pdb` for debugging.
 
 How a release is made is in [CONTRIBUTING.md](CONTRIBUTING.md#make-a-release), and what changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 

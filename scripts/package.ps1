@@ -89,8 +89,12 @@ try {
         Compress-Archive -LiteralPath $files -DestinationPath $zip -CompressionLevel Optimal
         $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
         Set-Content -LiteralPath "$zip.sha256" -Value "$hash  $archive" -Encoding ascii
-        Move-Item -LiteralPath $zip, "$zip.sha256" -Destination $dist -Force
-        Write-Output "Created $dist\$archive and $archive.sha256"
+        # The program works on its own too. Its licenses are offered next to it.
+        $program = Join-Path $stage 'fable-mod-manager.exe'
+        $hash = (Get-FileHash -LiteralPath $program -Algorithm SHA256).Hash.ToLowerInvariant()
+        Set-Content -LiteralPath "$program.sha256" -Value "$hash  fable-mod-manager.exe" -Encoding ascii
+        Move-Item -LiteralPath $zip, "$zip.sha256", $program, "$program.sha256", $notices -Destination $dist -Force
+        Write-Output "Created $dist\$archive, fable-mod-manager.exe and their .sha256 files"
     } finally {
         # Remove only the unique staging directory created under this run's dist folder.
         if ((Split-Path -Parent $work) -eq $dist) {
