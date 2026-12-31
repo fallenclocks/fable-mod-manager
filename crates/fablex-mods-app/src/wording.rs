@@ -54,9 +54,9 @@ pub(crate) fn problem(
     let arg = |i: usize| quoted.get(i).map(|id| name(id));
     let say = |text: String, fix: String| Problem { text, fix };
     match (code, arg(0), arg(1)) {
-        ("FX-E102", Some(a), Some(b)) if what.contains("declares an incompatibility") => say(
+        ("FX-E209", Some(a), Some(b)) if what.contains("cannot be used together") => say(
             format!("{a} and {b} do not work together."),
-            "Switch one of them off.".to_owned(),
+            "The one that loads first stays on. To use the other one, switch the first one off.".to_owned(),
         ),
         ("FX-E102", Some(a), Some(b)) if why.contains("is not installed") => {
             say(format!("{a} needs {b}, which is not installed."), format!("Install {b} too."))
@@ -69,9 +69,10 @@ pub(crate) fn problem(
             format!("{a} does not work with the version of {b} that you have."),
             format!("Update {b}."),
         ),
-        ("FX-E101", Some(a), _) if what.contains("Duplicate") => {
-            say(format!("{a} is there twice."), "Keep only one of the two mod folders.".to_owned())
-        }
+        ("FX-E101", Some(a), _) if what.contains("is installed more than once") => say(
+            format!("{a} is installed more than once. The newest copy is used."),
+            "Delete the older folder of the mod.".to_owned(),
+        ),
         ("FX-E101", Some(a), _) if what.contains("missing manifest") => say(
             format!("{a} is not a complete mod: its manifest.json is missing."),
             "Remove it and install it again from a new download.".to_owned(),
@@ -198,6 +199,14 @@ mod tests {
         assert_eq!(
             text("FX-E111", "Required capability 'ui.draw' is absent for mod 'night_sky'", ""),
             "Night Sky needs a part of the game that FableExt can't use yet."
+        );
+        assert_eq!(
+            text("FX-E209", "Mods 'night_sky' and 'b' cannot be used together", ""),
+            "Night Sky and b do not work together."
+        );
+        assert_eq!(
+            text("FX-E101", "Mod 'night_sky' is installed more than once: 'a' (2.0.0) is used, 'b' (1.0.0) is ignored", ""),
+            "Night Sky is installed more than once. The newest copy is used."
         );
         for code in ["FX-E101", "FX-E102", "FX-E103", "FX-E108", "FX-E109", "FX-E110", "FX-E201"] {
             let said = problem(code, "Mod 'night_sky' and 'x/y' failed", "", &name);

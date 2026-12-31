@@ -8,6 +8,7 @@
 #![deny(missing_docs)]
 
 pub mod archive;
+mod boot_check;
 pub mod error;
 mod kept_copies;
 pub mod load_order;
@@ -34,9 +35,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use fablex_addrlib::{IdTable, ID_TABLE_FILE};
 use fablex_scene::{
-    check_mods_dir, discover_mods_dir_with_options, CheckReport, Diagnostic, LoadOrderFile,
+    discover_mods_dir_with_options, CheckReport, Diagnostic, LoadOrderFile,
     LoadOrderSolver, ManifestParseOptions, ModCandidate, ModManifest, ModTrustLevel,
-    SceneCheckOptions, Severity, SolveOptions,
+    Severity, SolveOptions,
 };
 use fablex_sdk::validate_mod_id;
 use serde::{Deserialize, Serialize};
@@ -47,6 +48,7 @@ pub use archive::{
     ArchiveLimits, DEFAULT_MAX_COMPRESSION_RATIO, DEFAULT_MAX_ENTRIES, DEFAULT_MAX_UNPACKED_BYTES,
     DEFAULT_RATIO_MIN_BYTES,
 };
+pub use boot_check::{check_next_start, LeftOut, NextStart};
 pub use error::{InstallError, UnrestoredMod};
 pub use kept_copies::{forget_copy, interrupted_copies, put_back_kept_copy, InterruptedCopy};
 pub use load_order::{
@@ -755,20 +757,11 @@ pub fn list_mods(mods_dir: &Path) -> Result<ModListReport, InstallError> {
     let parse_opts = ManifestParseOptions::runtime();
     let discovered = discover_mods_dir_with_options(mods_dir, &parse_opts).unwrap_or_default();
 
-    let check_opts = SceneCheckOptions {
-        excluded_mods: mods_state.off.clone(),
-        runtime_manifest_mode: true,
-        ..SceneCheckOptions::default()
-    };
-    let outcome = check_mods_dir(mods_dir, &check_opts);
-    let loaded_ids: BTreeSet<&str> = outcome
-        .resolved_mods
-        .iter()
-        .map(|m| m.mod_id.as_str())
-        .collect();
+    let next = check_next_start(mods_dir, &mods_state.off);
+    let loaded_ids: BTreeSet<&str> = next.loaded.iter().map(|m| m.mod_id.as_str()).collect();
 
     let mut diags_by_mod: BTreeMap<String, Vec<ModDiagnosticSummary>> = BTreeMap::new();
-    for d in &outcome.report.diagnostics {
+    for d in &next.diagnostics {
         let summary = ModDiagnosticSummary {
             code: d.code.as_str().to_owned(),
             severity: match d.severity {
@@ -782,10 +775,20 @@ pub fn list_mods(mods_dir: &Path) -> Result<ModListReport, InstallError> {
             how_to_fix: d.how_to_fix.clone(),
         };
         for m in &d.mods {
-            diags_by_mod
-                .entry(m.clone())
-                .or_default()
-                .push(summary.clone());
+            let mut summary = summary.clone();
+            let own = diags_by_mod.entry(m.clone()).or_default();
+            match next.left_out.get(m) {
+                // The reason a mod is left out comes first.
+                Some(why) if why.diagnostic.code == d.code && why.diagnostic.what == d.what => {
+                    own.insert(0, summary);
+                }
+                // The mod that stays on of two that cannot be used together.
+                None if summary.code == "FX-E209" && loaded_ids.contains(m.as_str()) => {
+                    summary.severity = "warning".to_owned();
+                    own.push(summary);
+                }
+                _ => own.push(summary),
+            }
         }
     }
 
