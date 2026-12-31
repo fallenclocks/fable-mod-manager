@@ -1,6 +1,11 @@
 //! The controller that is connected, and what is pressed on it. Only read while the page that shows
 //! it is open, on a thread of its own, so that a slow driver never holds up the window.
 
+use std::collections::HashMap;
+use std::fs::{File, OpenOptions};
+use std::io::Read;
+use std::os::windows::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -12,7 +17,7 @@ use windows::Gaming::Input::{
 };
 
 use crate::game_menu::PAD_BUTTONS;
-use crate::win_shell;
+use crate::win_shell::{self, InputDevice};
 
 /// How often the buttons are read.
 const EVERY: Duration = Duration::from_millis(12);
@@ -153,6 +158,8 @@ pub struct Connected {
     pub kind: Kind,
     /// What is pressed on it.
     pub held: Held,
+    /// Another program keeps it from this one, so nothing is known to be pressed.
+    pub hidden: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -227,17 +234,25 @@ fn run(seen: &Mutex<Seen>, stop: &AtomicBool, ctx: &egui::Context) {
     );
     let started = Instant::now();
     let mut last_used = None;
-    let mut steam: Option<(Instant, Option<Kind>)> = None;
+    let mut devices = Vec::new();
+    let mut asked: Option<Instant> = None;
+    let mut sony = HashMap::new();
+    let mut hidden = Vec::new();
     while !stop.load(Ordering::Relaxed) {
-        let mut now = one_of(read_all(), &mut last_used).map_or(Seen::Nothing, Seen::One);
+        // Asking for every device is slower, and they don't come and go often.
+        if asked.is_none_or(|asked| asked.elapsed() > Duration::from_secs(1)) {
+            asked = Some(Instant::now());
+            devices = win_shell::input_devices();
+            hidden = follow_sony(&mut sony, &devices);
+        }
+        let direct = sony.iter().filter_map(|(path, pad): (&PathBuf, &SonyPad)| {
+            Some((path.to_string_lossy().into_owned(), pad.now()?))
+        });
+        let all = combine(direct.collect(), &hidden, read_all());
+        let mut now = one_of(all, &mut last_used).map_or(Seen::Nothing, Seen::One);
         if now == Seen::Nothing {
-            // Asking for every device is slower, and they don't come and go often.
-            let (_, kind) = match steam.take() {
-                Some(known) if known.0.elapsed() < Duration::from_secs(1) => steam.insert(known),
-                _ => steam.insert((Instant::now(), from_steam(&win_shell::input_devices()))),
-            };
-            now = match kind {
-                Some(kind) => Seen::One(Connected { kind: kind.clone(), held: Held::default() }),
+            now = match from_steam(&devices) {
+                Some(kind) => Seen::One(Connected { kind, held: Held::default(), hidden: false }),
                 None if started.elapsed() < FIRST_LOOK => Seen::Looking,
                 None => Seen::Nothing,
             };
@@ -258,11 +273,147 @@ fn run(seen: &Mutex<Seen>, stop: &AtomicBool, ctx: &egui::Context) {
 }
 
 /// Without Steam, its own controllers are a mouse and a keyboard to Windows.
-fn from_steam(devices: &[(u16, u16)]) -> Option<Kind> {
+fn from_steam(devices: &[InputDevice]) -> Option<Kind> {
     devices
         .iter()
-        .map(|(vendor, product)| Kind::of(*vendor, *product, false, ""))
+        .map(|device| Kind::of(device.vendor, device.product, false, ""))
         .find(|kind| matches!(kind, Kind::SteamController | Kind::SteamDeck))
+}
+
+/// A PS4 or PS5 controller, read without help from Windows. What Windows can read from it depends on
+/// how Steam and other programs have set it up. This does not.
+#[derive(Debug)]
+struct SonyPad {
+    kind: Kind,
+    /// `None` until it first sends something.
+    held: Arc<Mutex<Option<Held>>>,
+    stop: Arc<AtomicBool>,
+}
+
+impl SonyPad {
+    fn open(kind: Kind, path: &Path) -> std::io::Result<Self> {
+        // Shared for reading and writing, since Steam and games have it open too.
+        let file = OpenOptions::new().read(true).share_mode(1 | 2).open(path)?;
+        let pad = Self { kind, held: Arc::default(), stop: Arc::default() };
+        let (ps5, held, stop) = (pad.kind == Kind::Ps5, pad.held.clone(), pad.stop.clone());
+        // Waiting for a report blocks, so every controller has a thread. They send all the time.
+        let thread = std::thread::Builder::new().name("controller".to_owned());
+        thread.spawn(move || follow_reports(file, ps5, &held, &stop))?;
+        Ok(pad)
+    }
+
+    fn now(&self) -> Option<Connected> {
+        let held = (*self.held.lock().unwrap_or_else(PoisonError::into_inner))?;
+        Some(Connected { kind: self.kind.clone(), held, hidden: false })
+    }
+}
+
+impl Drop for SonyPad {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Opens the PS4 and PS5 controllers that are new, and lets go of those that are gone. Returns those
+/// that are there but can't be opened. HidHide does that, and programs that want one for themselves.
+fn follow_sony(open: &mut HashMap<PathBuf, SonyPad>, devices: &[InputDevice]) -> Vec<Kind> {
+    let mut hidden = Vec::new();
+    // One that stopped sending has let go of its state, and is opened again.
+    open.retain(|path, pad| {
+        Arc::strong_count(&pad.held) > 1 && devices.iter().any(|device| device.path == *path)
+    });
+    for device in devices {
+        let kind = Kind::of(device.vendor, device.product, false, "");
+        if matches!(kind, Kind::Ps4 | Kind::Ps5) && !open.contains_key(&device.path) {
+            match SonyPad::open(kind.clone(), &device.path) {
+                Ok(pad) => {
+                    open.insert(device.path.clone(), pad);
+                }
+                // It was unplugged just now.
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+                Err(_) => hidden.push(kind),
+            }
+        }
+    }
+    hidden
+}
+
+fn follow_reports(mut file: File, ps5: bool, held: &Mutex<Option<Held>>, stop: &AtomicBool) {
+    // Windows refuses to read into less than a whole report. These are the lengths for a cable, and
+    // for PS5 and PS4 controllers over Bluetooth.
+    let mut lengths = [64, 78, 547].into_iter();
+    let mut report = vec![0; lengths.next().unwrap_or(64)];
+    while !stop.load(Ordering::Relaxed) {
+        match file.read(&mut report) {
+            Ok(length) => {
+                if let Some(now) = from_sony(ps5, &report[..length]) {
+                    *held.lock().unwrap_or_else(PoisonError::into_inner) = Some(now.settled());
+                }
+            }
+            Err(_) => match lengths.next() {
+                Some(length) => report = vec![0; length],
+                None => return,
+            },
+        }
+    }
+}
+
+/// What a report from a PS4 or PS5 controller says. `None` when it is about something else.
+fn from_sony(ps5: bool, report: &[u8]) -> Option<Held> {
+    let (id, rest) = report.split_first()?;
+    // Where the sticks begin, and whether the triggers come before the buttons.
+    let (start, triggers_first) = match (ps5, id) {
+        (true, 0x01) => (0, report.len() == 64),
+        (true, 0x31) => (1, true),
+        (false, 0x01) => (0, false),
+        (false, 0x11..=0x19) => (2, false),
+        _ => return None,
+    };
+    let state: &[u8; 10] = rest.get(start..)?.first_chunk()?;
+    let [left_x, left_y, right_x, right_y, ..] = *state;
+    let (triggers, [first, second]) = if triggers_first {
+        ([state[4], state[5]], [state[7], state[8]])
+    } else {
+        ([state[7], state[8]], [state[4], state[5]])
+    };
+    // The D-pad counts clockwise from up in steps of an eighth. 8 is nothing.
+    let way = |ways: [u8; 3]| ways.contains(&(first & 15));
+    let stick = |x: u8, y: u8| vec2(f32::from(x), f32::from(y)) / 127.5 - Vec2::splat(1.0);
+    Some(Held {
+        buttons: bits([
+            second & 0x01 != 0,
+            second & 0x02 != 0,
+            second & 0x10 != 0,
+            second & 0x20 != 0,
+            second & 0x40 != 0,
+            second & 0x80 != 0,
+            way([7, 0, 1]),
+            way([3, 4, 5]),
+            way([5, 6, 7]),
+            way([1, 2, 3]),
+            first & 0x20 != 0,
+            first & 0x40 != 0,
+            first & 0x10 != 0,
+            first & 0x80 != 0,
+        ]),
+        sticks: [stick(left_x, left_y), stick(right_x, right_y)],
+        triggers: triggers.map(|pulled| f32::from(pulled) / 255.0),
+    })
+}
+
+/// The real ones go first: with several and none in use, the first is shown, and an Xbox controller
+/// that a program makes up should not be it.
+fn combine(
+    direct: Vec<(String, Connected)>,
+    hidden: &[Kind],
+    mut listed: Vec<(String, Connected)>,
+) -> Vec<(String, Connected)> {
+    listed.retain(|(_, one)| direct.iter().all(|(_, own)| own.kind != one.kind));
+    let hidden = hidden.iter().filter(|kind| listed.iter().all(|(_, one)| one.kind != **kind));
+    let hidden = hidden.map(|kind| {
+        (String::new(), Connected { kind: kind.clone(), held: Held::default(), hidden: true })
+    });
+    direct.into_iter().chain(hidden.collect::<Vec<_>>()).chain(listed).collect()
 }
 
 /// Of several controllers, the one in use: where something is held, or was last.
@@ -322,7 +473,7 @@ fn read(raw: &RawGameController) -> windows::core::Result<Connected> {
         }
         None => Held::default(),
     };
-    Ok(Connected { kind, held: held.settled() })
+    Ok(Connected { kind, held: held.settled(), hidden: false })
 }
 
 fn from_gamepad(held: GamepadButtons) -> u16 {
@@ -421,9 +572,13 @@ mod tests {
 
     #[test]
     fn a_steam_controller_is_found_among_all_devices() {
-        assert_eq!(from_steam(&[(MICROSOFT, 1), (VALVE, 0x1102)]), Some(Kind::SteamController));
+        let devices = |all: [(u16, u16); 2]| {
+            all.map(|(vendor, product)| InputDevice { vendor, product, path: PathBuf::new() })
+        };
+        let found = from_steam(&devices([(MICROSOFT, 1), (VALVE, 0x1102)]));
+        assert_eq!(found, Some(Kind::SteamController));
         // A headset from the same maker, and a mouse.
-        assert_eq!(from_steam(&[(VALVE, 0x2102), (0x046d, 0xc08b)]), None);
+        assert_eq!(from_steam(&devices([(VALVE, 0x2102), (0x046d, 0xc08b)])), None);
     }
 
     #[test]
@@ -445,6 +600,57 @@ mod tests {
     }
 
     #[test]
+    fn reports_from_sony_controllers_are_read() {
+        // Sticks: left all the way right, right all the way up. Down and left, Cross, L1, Create.
+        let sticks = [255, 128, 128, 0];
+        let (first, second) = (0x20 | 5, 0x01 | 0x10);
+        let report = |id: &[u8], state: &[u8], length: usize| {
+            let mut all = [id, &sticks, state].concat();
+            all.resize(length, 0);
+            all
+        };
+        let [triggers_first, buttons_first] = [[0, 255, 9, first, second], [first, second, 0, 0, 255]];
+        for (name, ps5, bytes) in [
+            ("PS5, cable", true, report(&[0x01], &triggers_first, 64)),
+            ("PS5, Bluetooth", true, report(&[0x01], &buttons_first, 78)),
+            ("PS5, Bluetooth with Steam", true, report(&[0x31, 0x10], &triggers_first, 78)),
+            ("PS4, cable", false, report(&[0x01], &buttons_first, 64)),
+            ("PS4, Bluetooth", false, report(&[0x01], &buttons_first, 547)),
+            ("PS4, Bluetooth with Steam", false, report(&[0x11, 0xc0, 0], &buttons_first, 547)),
+        ] {
+            let held = from_sony(ps5, &bytes).expect(name).settled();
+            assert_eq!(names(held), ["LB", "Back", "Down", "Left", "A"], "{name}");
+            assert_eq!(held.sticks, [vec2(1.0, 0.0), vec2(0.0, -1.0)], "{name}");
+            assert_eq!(held.triggers, [0.0, 1.0], "{name}");
+        }
+        assert_eq!(from_sony(true, &[0x05; 64]), None);
+        assert_eq!(from_sony(true, &[0x31, 0]), None, "cut short");
+        assert_eq!(from_sony(false, &[]), None);
+    }
+
+    #[test]
+    fn the_real_controller_is_shown_and_not_a_made_up_one() {
+        let one = |id: &str, kind, buttons| {
+            let held = Held { buttons, ..Held::default() };
+            (id.to_owned(), Connected { kind, held, hidden: false })
+        };
+        let shown = |direct, listed| one_of(combine(direct, &[], listed), &mut None).unwrap();
+        let made_up = || vec![one("x", Kind::Xbox, 0), one("same", Kind::Ps5, 0)];
+        assert_eq!(shown(vec![one("p", Kind::Ps5, 0)], made_up()).kind, Kind::Ps5);
+        assert_eq!(shown(vec![one("p", Kind::Ps5, 4)], made_up()).held.buttons, 4);
+        // A second, real one from Xbox still gets its turn.
+        assert_eq!(shown(vec![one("p", Kind::Ps5, 0)], vec![one("x", Kind::Xbox, 1)]).kind, Kind::Xbox);
+        assert_eq!(shown(Vec::new(), made_up()).kind, Kind::Xbox);
+        // Hidden by another program, until the made up one is used in its place.
+        let hidden = |xbox| {
+            let all = combine(Vec::new(), &[Kind::Ps5], vec![one("x", Kind::Xbox, xbox)]);
+            one_of(all, &mut None).map(|one| (one.kind, one.hidden))
+        };
+        assert_eq!(hidden(0), Some((Kind::Ps5, true)));
+        assert_eq!(hidden(1), Some((Kind::Xbox, false)));
+    }
+
+    #[test]
     fn a_stick_at_rest_changes_nothing() {
         let nearly = Held { sticks: [vec2(0.06, -0.09); 2], triggers: [0.01, 0.0], buttons: 0 };
         assert!(!nearly.settled().is_used());
@@ -455,7 +661,11 @@ mod tests {
     #[test]
     fn the_controller_in_use_is_shown() {
         let pads = |held: [u16; 2]| {
-            let one = |kind, buttons| Connected { kind, held: Held { buttons, ..Held::default() } };
+            let one = |kind, buttons| Connected {
+                kind,
+                held: Held { buttons, ..Held::default() },
+                hidden: false,
+            };
             vec![
                 ("a".to_owned(), one(Kind::Xbox, held[0])),
                 ("b".to_owned(), one(Kind::Ps5, held[1])),

@@ -323,6 +323,8 @@ const LIGHTS_UP: &str = "Press a button to see it light up here.";
 const STEAM_INPUT: &str = "To open the menu with it, turn on Steam Input for Fable in Steam.";
 const NOT_READABLE: &str =
     "Its buttons can't light up here. To use it, turn on Steam Input for Fable in Steam.";
+const HIDDEN: &str =
+    "Another app keeps it hidden from this one, such as HidHide or DS4Windows.";
 
 /// Which controller is connected. Always as high as the longest text needs, so that nothing below
 /// moves when one is connected.
@@ -331,6 +333,7 @@ fn connected(ui: &mut Ui, p: &Palette, seen: &Seen) {
     let (name, detail) = match seen {
         Seen::Looking => LOOKING,
         Seen::Nothing => NOTHING,
+        Seen::One(Connected { kind, hidden: true, .. }) => (kind.name(), HIDDEN),
         Seen::One(Connected { kind, .. }) if !kind.lights_up() => (kind.name(), NOT_READABLE),
         Seen::One(Connected { kind, .. }) if kind.needs_steam_input() => (kind.name(), STEAM_INPUT),
         Seen::One(Connected { kind, .. }) => (kind.name(), LIGHTS_UP),
@@ -345,7 +348,7 @@ fn connected(ui: &mut Ui, p: &Palette, seen: &Seen) {
     let high = |text: &str| {
         ui.painter().layout(text.to_owned(), small.clone(), p.text_muted, room).size().y
     };
-    let details = [NOTHING.1, LIGHTS_UP, STEAM_INPUT, NOT_READABLE].map(high);
+    let details = [NOTHING.1, LIGHTS_UP, STEAM_INPUT, NOT_READABLE, HIDDEN].map(high);
     let bold = egui::FontId::new(14.0, theme::semibold_family());
     let title = ui.painter().layout_no_wrap("A".to_owned(), bold, p.text_primary);
     let height = title.size().y + 2.0 + details.into_iter().fold(0.0, f32::max);

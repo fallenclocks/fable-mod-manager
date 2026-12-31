@@ -5,9 +5,9 @@
 //! - opening local folders/logs in Explorer/default viewer (`ShellExecuteW`)
 //! - loading Windows system UI fonts (`Segoe UI` / `Consolas`) so no bundled fonts are needed.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::os::windows::ffi::OsStrExt;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -16,6 +16,11 @@ use fablex_install::SourceUrl;
 use crate::online::link_handler::RegistryText;
 use egui::{FontData, FontDefinitions, FontFamily};
 use windows::core::{PCWSTR, PWSTR};
+use windows::Win32::Devices::DeviceAndDriverInstallation::{
+    CM_Get_Device_Interface_ListW, CM_Get_Device_Interface_List_SizeW,
+    CM_GET_DEVICE_INTERFACE_LIST_PRESENT, CR_SUCCESS,
+};
+use windows::Win32::Devices::HumanInterfaceDevice::GUID_DEVINTERFACE_HID;
 use windows::Win32::Foundation::{
     CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, ERROR_NOT_FOUND,
     ERROR_PATH_NOT_FOUND, HANDLE,
@@ -34,10 +39,6 @@ use windows::Win32::System::Registry::{
     REG_VALUE_TYPE, RRF_NOEXPAND, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ,
 };
 use windows::Win32::System::Threading::CreateMutexW;
-use windows::Win32::UI::Input::{
-    GetRawInputDeviceInfoW, GetRawInputDeviceList, RAWINPUTDEVICELIST, RIDI_DEVICEINFO,
-    RID_DEVICE_INFO, RIM_TYPEHID,
-};
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
     FileOpenDialog, IFileOpenDialog, IShellItem, ShellExecuteW, FOS_FILEMUSTEXIST,
@@ -86,41 +87,54 @@ impl Drop for SingleInstanceGuard {
     }
 }
 
-/// Maker and model number of every input device that is neither a mouse nor a keyboard. Empty when
-/// Windows doesn't say.
+/// Anything to press or move that is plugged in or paired.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct InputDevice {
+    pub(crate) vendor: u16,
+    pub(crate) product: u16,
+    /// Its reports can be read from here, like from a file.
+    pub(crate) path: PathBuf,
+}
+
+/// Every input device, also those that another program hides from this one. Empty when Windows
+/// doesn't say.
 #[allow(unsafe_code)]
-pub(crate) fn input_devices() -> Vec<(u16, u16)> {
-    let each = size_of::<RAWINPUTDEVICELIST>() as u32;
-    let mut count = 0;
-    // SAFETY: without a list, only the number of devices is written to `count`.
-    if unsafe { GetRawInputDeviceList(None, &mut count, each) } != 0 {
+pub(crate) fn input_devices() -> Vec<InputDevice> {
+    let present = CM_GET_DEVICE_INTERFACE_LIST_PRESENT;
+    let kind = &GUID_DEVINTERFACE_HID;
+    let mut length = 0;
+    // SAFETY: only the length of the list is written, to `length`.
+    let asked = unsafe {
+        CM_Get_Device_Interface_List_SizeW(&mut length, kind, PCWSTR::null(), present)
+    };
+    if asked != CR_SUCCESS || length == 0 {
         return Vec::new();
     }
-    let mut list = vec![RAWINPUTDEVICELIST::default(); count as usize];
-    // SAFETY: `list` has room for `count` entries of the size given. Fails when there are more now.
-    let filled = unsafe { GetRawInputDeviceList(Some(list.as_mut_ptr()), &mut count, each) };
-    if filled == u32::MAX {
+    let mut list = vec![0u16; length as usize];
+    // SAFETY: `list` is as long as Windows asked for. Fails when it needs more by now.
+    let filled = unsafe { CM_Get_Device_Interface_ListW(kind, PCWSTR::null(), &mut list, present) };
+    if filled != CR_SUCCESS {
         return Vec::new();
     }
-    list.truncate(filled as usize);
-    list.iter()
-        .filter(|device| device.dwType == RIM_TYPEHID)
-        .filter_map(|device| {
-            let mut size = size_of::<RID_DEVICE_INFO>() as u32;
-            let mut info = RID_DEVICE_INFO { cbSize: size, ..Default::default() };
-            let to = std::ptr::from_mut(&mut info).cast();
-            // SAFETY: `info` is as large as `size` says and has its own size filled in.
-            let read = unsafe {
-                GetRawInputDeviceInfoW(Some(device.hDevice), RIDI_DEVICEINFO, Some(to), &mut size)
-            };
-            if read == u32::MAX || read == 0 {
-                return None;
-            }
-            // SAFETY: Windows filled in the part for this type, and all of it is plain numbers.
-            let hid = unsafe { info.Anonymous.hid };
-            Some((u16::try_from(hid.dwVendorId).ok()?, u16::try_from(hid.dwProductId).ok()?))
+    list.split(|c| *c == 0)
+        .filter_map(|path| {
+            let path = OsString::from_wide(path);
+            let (vendor, product) = maker_and_model(path.to_str()?)?;
+            Some(InputDevice { vendor, product, path: path.into() })
         })
         .collect()
+}
+
+/// The numbers in the path of a device: `VID_054C&PID_0CE6` on a cable. Over Bluetooth it is
+/// `VID&0002054C_PID&0CE6`, where the vendor follows the number of the list it is from.
+fn maker_and_model(path: &str) -> Option<(u16, u16)> {
+    let path = path.to_ascii_lowercase();
+    let number = |name: &str| {
+        let after = path.split_once(name)?.1.strip_prefix(['_', '&'])?;
+        let end = after.find(|c: char| !c.is_ascii_hexdigit()).unwrap_or(after.len());
+        u16::from_str_radix(&after[end.checked_sub(4)?..end], 16).ok()
+    };
+    Some((number("vid")?, number("pid")?))
 }
 
 /// Attempts to restore and foreground an already-running manager window.
@@ -590,6 +604,18 @@ pub fn install_windows_fonts(ctx: &egui::Context) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn maker_and_model_are_read_from_a_cable_and_from_bluetooth() {
+        for path in [
+            r"\\?\HID#VID_054C&PID_0CE6&MI_03#8&1&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}",
+            r"\\?\HID#{00001124-0000-1000-8000-00805f9b34fb}_VID&0002054c_PID&0ce6#8&1&0&0000#{4d}",
+        ] {
+            assert_eq!(maker_and_model(path), Some((0x054c, 0x0ce6)), "{path}");
+        }
+        assert_eq!(maker_and_model(r"\\?\HID#ELAN0001&Col01#5&1#{4d}"), None);
+        assert_eq!(maker_and_model("vid_é&pid_1"), None);
+    }
 
     #[test]
     fn registry_text_is_read_and_anything_else_is_none() {

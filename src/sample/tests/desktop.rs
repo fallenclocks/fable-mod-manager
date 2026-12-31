@@ -492,9 +492,10 @@ mod gallery {
                     (ControllerKind::Xbox, "game-menu-controller-xbox"),
                     (ControllerKind::Ps5, "game-menu-controller-ps5"),
                     (ControllerKind::SteamController, "game-menu-controller-steam"),
+                    (ControllerKind::Ps5, "game-menu-controller-hidden"),
                 ] {
                     // LB, the left stick, D-pad right and A.
-                    let held = if name.ends_with("steam") {
+                    let held = if name.ends_with("steam") || name.ends_with("hidden") {
                         Held::default()
                     } else {
                         Held {
@@ -503,7 +504,7 @@ mod gallery {
                             triggers: [0.0, 0.6],
                         }
                     };
-                    pretend_controller(&g.h.ctx, Some(Connected { kind, held }));
+                    pretend_controller(&g.h.ctx, Some(Connected { kind, held, hidden: name.ends_with("hidden") }));
                     g.shot(name);
                 }
                 g.escape();

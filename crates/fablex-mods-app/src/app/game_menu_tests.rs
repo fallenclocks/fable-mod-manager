@@ -106,7 +106,7 @@ fn a_broken_file_is_named_and_left_alone() {
 }
 
 fn connect(w: &mut Window, kind: Kind, held: Held) {
-    pretend(&w.h.ctx, Some(Connected { kind, held }));
+    pretend(&w.h.ctx, Some(Connected { kind, held, hidden: false }));
     w.h.run();
 }
 
@@ -128,6 +128,11 @@ fn the_connected_controller_is_named_and_nothing_moves() {
             assert!(w.h.query_by_label_contains(detail).is_some(), "{name}");
             assert_eq!(places(&w), before, "{name} at {size:?}");
         }
+        let held = Held::default();
+        pretend(&w.h.ctx, Some(Connected { kind: Kind::Ps5, held, hidden: true }));
+        w.h.run();
+        assert!(w.h.query_by_label_contains("Another app keeps it hidden").is_some());
+        assert_eq!(places(&w), before, "hidden at {size:?}");
         pretend(&w.h.ctx, None);
         w.h.run();
         w.h.get_by_label("No controller found");
