@@ -9,6 +9,7 @@
 pub mod bootstrap;
 pub mod config_editor;
 pub mod conflicts;
+pub(crate) mod shared_changes;
 pub mod discovery;
 #[cfg(windows)]
 pub mod ipc;

@@ -18,10 +18,16 @@ struct Notes {
 const NOTES: &[Notes] = &[
     Notes {
         number: 2,
-        changes: &[(
-            "A new logo",
-            "It belongs with FableExt's and stays sharp in the title bar. The green is a little closer to its teal.",
-        )],
+        changes: &[
+            (
+                "Mods that don't work together",
+                "The list shows which of the two FableExt leaves out. File conflicts also finds mods that set the same value or use the same key.",
+            ),
+            (
+                "A new logo",
+                "It belongs with FableExt's and stays sharp in the title bar. The green is a little closer to its teal.",
+            ),
+        ],
     },
     Notes {
         number: 1,

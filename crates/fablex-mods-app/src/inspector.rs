@@ -14,6 +14,7 @@ use crate::diff_view;
 use crate::history::{self, HistoryKind};
 use crate::log_viewer::LogLevel;
 use crate::mod_insights::format_bytes;
+use crate::shared_changes::{self, SharedAction};
 use crate::theme::{self, Icon, Palette};
 use crate::wording::{self, count};
 use fablex_sdk::SettingKind;
@@ -125,7 +126,8 @@ impl ModsApp {
             .conflict_report
             .per_mod
             .get(&selected_id)
-            .map_or(0, |s| s.conflicts.len());
+            .map_or(0, |s| s.conflicts.len())
+            + self.shared_changes().of_mod(&selected_id).problems();
         let is_fav = self.mod_layout.favorites.contains(&selected_id);
         let tags_owned = self
             .mod_formats
@@ -1216,6 +1218,8 @@ impl ModsApp {
         let mut restore_rel: Option<String> = None;
         let mut move_after_winner: Option<String> = None;
         let mut compare_req: Option<(String, String, String)> = None;
+        let shared = self.shared_changes().of_mod(&entry.mod_id);
+        let mut shared_action = None;
 
         theme::page_scroll(ui, ("inspector_conflicts", entry.mod_id.as_str()), 0.0, |ui| {
                 if summary.conflicts.is_empty() {
@@ -1346,6 +1350,16 @@ impl ModsApp {
                     }
                 }
 
+                ui.add_space(6.0);
+                shared_action = shared_changes::render(
+                    ui,
+                    p,
+                    &shared,
+                    &names,
+                    Some(&entry.mod_id),
+                    !game_running,
+                );
+
                 let hidden_files: Vec<_> = summary.files.iter().filter(|f| f.hidden).collect();
                 if !hidden_files.is_empty() {
                     ui.add_space(6.0);
@@ -1402,6 +1416,11 @@ impl ModsApp {
                     self.push_toast(true, format!("Could not restore file: {err}"), None);
                 }
             }
+        }
+        match shared_action {
+            Some(SharedAction::Prefer(id, winner)) => self.move_mod_after(&id, &winner),
+            Some(SharedAction::Show(id, tab)) => self.select_mod(id, Some(tab)),
+            None => {}
         }
         if let Some(winner) = move_after_winner {
             self.move_mod_after(&entry.mod_id, &winner);

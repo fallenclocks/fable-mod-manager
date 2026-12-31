@@ -15,6 +15,7 @@ path = "src/main.rs"
 
 [target.'cfg(windows)'.dependencies]
 fablex-install.workspace = true
+fablex-bridge-api.workspace = true
 fablex-scene.workspace = true
 fablex-sdk.workspace = true
 fablex-cli.workspace = true

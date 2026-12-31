@@ -1454,6 +1454,7 @@ dependencies = [
  "eframe",
  "egui",
  "egui_kittest",
+ "fablex-bridge-api",
  "fablex-cli",
  "fablex-install",
  "fablex-scene",

@@ -52,6 +52,7 @@ use crate::power_tools;
 use crate::scan::{self, GameFiles, Scanner};
 use crate::setting_drafts::SettingDrafts;
 use crate::source_links_ui::SourceLinksState;
+use crate::shared_changes::SharedChanges;
 use crate::theme::{
     self, AccentColor, Icon, Palette, ThemeMode, ToastItem, UiScale, ViewDensity,
 };
@@ -376,6 +377,8 @@ pub struct ModsApp {
     pub(crate) compact_inspector_open: bool,
     pub(crate) selected_mod_config: Option<ModConfigDocument>,
     pub(crate) conflict_report: ConflictReport,
+    /// For every mod in the library. [`ModsApp::shared_changes`] is what counts now.
+    all_shared_changes: SharedChanges,
     mod_disabled_deps: BTreeMap<String, Vec<String>>,
     explicit_load_order: Option<Vec<String>>,
     pub(crate) mod_layout: ModLayout,
@@ -551,6 +554,7 @@ impl ModsApp {
             compact_inspector_open: false,
             selected_mod_config: None,
             conflict_report: ConflictReport::default(),
+            all_shared_changes: SharedChanges::default(),
             mod_disabled_deps: BTreeMap::new(),
             explicit_load_order: None,
             mod_layout: ModLayout::default(),

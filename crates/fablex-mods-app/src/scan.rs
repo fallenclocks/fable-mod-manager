@@ -45,6 +45,7 @@ use crate::log_viewer::{self, LogEntry};
 use crate::mod_formats::{self, ModFormatTag};
 use crate::mod_insights::{self, StorageSummary};
 use crate::power_tools::{self, ModSecurityAudit, SaveSnapshotInfo};
+use crate::shared_changes::SharedChanges;
 use crate::update_shield::{self, GameHashCheck};
 use crate::vanilla_restore;
 
@@ -84,6 +85,8 @@ pub(crate) struct LibraryDetails {
     pub(crate) security_audits: Vec<ModSecurityAudit>,
     pub(crate) game_hash: GameHashCheck,
     pub(crate) id_table_status: String,
+    /// Values and keys that more than one mod changes, for all mods in the library.
+    pub(crate) shared_changes: SharedChanges,
 }
 
 /// What is on disk in the game folder. Read with every scan, so that drawing a frame or showing a
@@ -301,6 +304,7 @@ fn read_library_details(
         }),
         game_hash,
         id_table_status: id_table_status(inputs),
+        shared_changes: SharedChanges::read(mods_dir),
     }
 }
 
