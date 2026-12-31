@@ -95,6 +95,52 @@ pub(crate) fn setting_row(
     ui.add_space(4.0);
 }
 
+/// A row of a [`list_group`] with its controls at the right edge, the first one outermost. Returns
+/// what `controls` returned, and the ID of the name for [`Response::labelled_by`].
+pub(crate) fn control_row<R>(
+    ui: &mut Ui,
+    p: &Palette,
+    name: &str,
+    detail: &str,
+    controls: impl FnOnce(&mut Ui) -> R,
+) -> (R, egui::Id) {
+    let top = ui.cursor().min;
+    let width = ui.available_width();
+    // A line above every row but the first.
+    if top.y > ui.min_rect().top() + 1.0 {
+        let across = (top.x + 10.0)..=(top.x + width - 10.0);
+        ui.painter().hline(across, top.y, Stroke::new(1.0, p.border_subtle));
+    }
+    let least = if detail.is_empty() { 44.0 } else { 52.0 };
+    let place = Rect::from_min_size(top, vec2(width, least)).shrink2(vec2(10.0, 0.0));
+    let layout = egui::Layout::right_to_left(Align::Center);
+    let on_right = egui::UiBuilder::new().id_salt((name, "controls")).max_rect(place).layout(layout);
+    let mut right = ui.new_child(on_right);
+    let result = controls(&mut right);
+
+    let room = (right.min_rect().left() - 12.0 - place.left()).max(60.0);
+    let line = |text: &str, size: f32, color: Color32| {
+        let font = FontId::new(size, FontFamily::Proportional);
+        ui.painter().layout(text.to_owned(), font, color, room)
+    };
+    let title = line(name, 13.5, p.text_primary);
+    let detail = (!detail.is_empty()).then(|| line(detail, MIN_TEXT_SIZE, p.text_muted));
+    let text_height = title.size().y + detail.as_ref().map_or(0.0, |d| d.size().y + 1.0);
+    let height = least.max(text_height + 14.0);
+    let text = Rect::from_min_size(
+        pos2(place.left(), top.y + (height - text_height) * 0.5),
+        vec2(room, text_height),
+    );
+    let mut left = ui.new_child(egui::UiBuilder::new().id_salt((name, "text")).max_rect(text));
+    left.spacing_mut().item_spacing.y = 1.0;
+    let label = left.label(title);
+    if let Some(detail) = detail {
+        left.label(detail);
+    }
+    ui.allocate_rect(Rect::from_min_size(top, vec2(width, height)), Sense::hover());
+    (result, label.id)
+}
+
 /// One line of a form: the name on the left, the field right of it, lined up with the others.
 pub(crate) fn text_row(ui: &mut Ui, p: &Palette, name: &str, hint: &str, text: &mut String) {
     const NAME_WIDTH: f32 = 110.0;

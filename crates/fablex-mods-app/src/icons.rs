@@ -46,6 +46,7 @@ pub(crate) enum Icon {
     Gamepad,
     Document,
     Check,
+    Cross,
     More,
 }
 
@@ -310,6 +311,10 @@ pub(crate) fn draw_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color3
             pen.line(&[(8.5, 17.0), (13.5, 17.0)]);
         }
         Icon::Check => pen.line(&[(4.5, 12.8), (9.7, 18.0), (19.5, 6.8)]),
+        Icon::Cross => {
+            pen.line(&[(6.0, 6.0), (18.0, 18.0)]);
+            pen.line(&[(18.0, 6.0), (6.0, 18.0)]);
+        }
         Icon::More => {
             for x in [5.0, 12.0, 19.0] {
                 pen.dot((x, 12.0), 1.9);

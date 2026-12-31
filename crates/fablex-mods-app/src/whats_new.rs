@@ -36,6 +36,10 @@ const NOTES: &[Notes] = &[
                 "A new logo",
                 "It belongs with FableExt's and stays sharp in the title bar. The green is a little closer to its teal.",
             ),
+            (
+                "Change the in-game menu",
+                "Settings can change the key, controller buttons and size of the FableExt menu.",
+            ),
         ],
     },
     Notes {

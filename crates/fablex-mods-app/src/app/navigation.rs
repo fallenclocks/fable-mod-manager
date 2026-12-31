@@ -207,6 +207,8 @@ impl ModsApp {
             self.cancel_modpack();
         } else if self.tools.save_backups.dialog_open() {
             self.tools.save_backups.close_dialog();
+        } else if self.game_menu.is_open() {
+            self.game_menu.close();
         } else if self.old_copies.dialog_open() {
             self.close_old_copies();
         } else if self.last_session_open {

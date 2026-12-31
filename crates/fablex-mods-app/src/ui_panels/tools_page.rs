@@ -32,6 +32,7 @@ impl ModsApp {
         let mut preview_import_click = false;
         let mut apply_import_click = false;
 
+        let mut open_game_menu = false;
         let mut toggle_overlay: Option<bool> = None;
         let mut toggle_recon: Option<bool> = None;
 
@@ -335,12 +336,12 @@ impl ModsApp {
                             ui.separator();
                             ui.add_space(6.0);
 
-                            let mut overlay = bridge_status.overlay_enabled.unwrap_or(false);
+                            let mut overlay = bridge_status.overlay_enabled.unwrap_or(true);
                             if theme::checkbox(
                                     ui,
                                     p,
                                     &mut overlay,
-                                    "Show the FableExt menu in the game when you press F10",
+                                    "Show FableExt in the game: menu, console and warnings",
                                 )
                                 .changed()
                             {
@@ -356,6 +357,10 @@ impl ModsApp {
                                 .changed()
                             {
                                 toggle_recon = Some(recon);
+                            }
+                            ui.add_space(6.0);
+                            if ui.button("Keys, buttons and size…").clicked() {
+                                open_game_menu = true;
                             }
 
                         });
@@ -535,6 +540,9 @@ impl ModsApp {
             }
         }
 
+        if open_game_menu {
+            self.open_game_menu();
+        }
         if let Some(val) = toggle_overlay {
             if let Err(err) =
                 f10_bridge::set_runtime_flag(&mods_dir, "ui", "overlay_enabled", val)

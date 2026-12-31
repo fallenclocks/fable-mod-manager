@@ -135,6 +135,9 @@ impl ModsApp {
 
         self.focus_in_view.before_drawing(&ctx);
 
+        // Before anything else sees the keys: the next one may be meant for the game.
+        self.game_menu.take_key(&ctx);
+
         // Escape closes the dialog on top, or the mod details that fill a small window.
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !self.close_top_dialog() {
             self.compact_inspector_open = false;
@@ -358,6 +361,7 @@ impl ModsApp {
         self.render_take_links_dialog(&ctx);
         self.render_old_copies_dialog(&ctx, &p);
         self.render_last_session_dialog(&ctx, &p);
+        self.render_game_menu_dialog(&ctx, &p);
         self.render_fableext_dialog(&ctx, &p);
         self.render_share_links_modal(&ctx, &p);
         self.render_open_link_modal(&ctx, &p);

@@ -481,6 +481,11 @@ mod gallery {
             g.click("Fix a problem");
             g.click(title);
             g.shot(name);
+            if name == "game-menu" {
+                g.click("Keys, buttons and size…");
+                g.shot("game-menu-dialog");
+                g.escape();
+            }
         }
         for (title, name) in [
             ("Downloads", "downloads"),
