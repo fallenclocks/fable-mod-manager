@@ -724,7 +724,7 @@ pub struct ModListReport {
     /// Warning emitted if `_config/disabled_mods.toml` was corrupt or unreadable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state_warning: Option<String>,
-    /// Sorted list of all discovered mods.
+    /// All discovered mods in the order they load without an order file. Broken ones come last.
     pub mods: Vec<ModListEntry>,
 }
 
@@ -871,12 +871,18 @@ pub fn list_mods(mods_dir: &Path) -> Result<ModListReport, InstallError> {
         );
     }
 
+    let mut mods: Vec<ModListEntry> = loadouts::automatic_order(&discovered.candidates, &mods_state.off)
+        .iter()
+        .filter_map(|id| entries_by_id.remove(id))
+        .collect();
+    mods.extend(entries_by_id.into_values());
+
     Ok(ModListReport {
         mods_dir: mods_dir.to_path_buf(),
         game_running,
         load_order_present,
         state_warning,
-        mods: entries_by_id.into_values().collect(),
+        mods,
     })
 }
 

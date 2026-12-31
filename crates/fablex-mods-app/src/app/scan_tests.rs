@@ -157,6 +157,49 @@ fn save_link(app: &mut ModsApp, id: &str, url: Option<&str>) {
 }
 
 #[test]
+fn mods_are_numbered_as_they_load_and_marked_only_when_that_is_wrong() {
+    let tmp = TempDir::new().unwrap();
+    make_library(tmp.path(), &["alpha", "bravo", "mid", "zeta"]);
+    let mods_dir = tmp.path().join("FableExtMods");
+    for (id, needs) in [("alpha", "zeta"), ("bravo", "zeta")] {
+        let manifest = serde_json::json!({
+            "schema_version": 1, "mod_id": id, "name": id, "version": "1.0.0",
+            "dependencies": { needs: "*" },
+        });
+        fs::write(mods_dir.join(id).join("manifest.json"), manifest.to_string()).unwrap();
+    }
+    let mut app = open_app(tmp.path());
+    let order = |app: &ModsApp| -> Vec<String> {
+        app.ordered_mod_entries().into_iter().map(|m| m.mod_id).collect()
+    };
+    let marked = |app: &ModsApp| app.out_of_order_mods.keys().cloned().collect::<Vec<_>>();
+    let automatic = ["mid", "zeta", "alpha", "bravo"];
+    assert_eq!(order(&app), automatic, "FableExt loads zeta before the mods that need it");
+    assert!(marked(&app).is_empty());
+
+    // Moving one keeps the others as they loaded, so nothing else goes wrong.
+    app.move_mod_by("mid", 3);
+    assert_eq!(order(&app), ["zeta", "alpha", "bravo", "mid"]);
+    assert!(marked(&app).is_empty());
+    app.move_mod_by("alpha", -1);
+    assert_eq!(marked(&app), ["alpha"], "now it does load too early");
+
+    // A mod that does not load is not in the wrong place.
+    app.commit_single_mod_toggle("alpha".to_owned(), false);
+    assert!(marked(&app).is_empty());
+    app.commit_single_mod_toggle("alpha".to_owned(), true);
+    assert_eq!(marked(&app), ["alpha"]);
+
+    fablex_install::clear_load_order(&mods_dir).unwrap();
+    app.refresh_switches();
+    assert_eq!(order(&app), automatic, "also right after a reset");
+    assert!(marked(&app).is_empty());
+    let reopened = scan::read_library_state(&mods_dir).unwrap();
+    assert_eq!(app.report.as_ref().unwrap().mods, reopened.report.mods);
+    assert!(reopened.out_of_order_mods.is_empty());
+}
+
+#[test]
 fn quick_refresh_after_an_edit_matches_a_full_read() {
     let tmp = TempDir::new().unwrap();
     make_library(tmp.path(), &["mod_a", "mod_b", "mod_c"]);
