@@ -4,6 +4,8 @@ The newest version is first. The text under a version becomes the notes of its r
 
 ## Next version
 
+- See what happened the last time you played. A mod that FableExt kept off says so in the list, and its details say why. **Fix a problem > Last time you played** shows all mods at once.
+- The whole window looks calmer and clearer: real bold titles, one set of icons, settings that line up, and room for more mods at once.
 - A new logo that belongs with FableExt's, and stays sharp in the title bar and on the taskbar. The app's green is a little closer to the logo's teal.
 
 ## 0.1.0-alpha.1

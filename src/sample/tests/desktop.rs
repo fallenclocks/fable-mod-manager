@@ -849,6 +849,48 @@ mod gallery {
         g.shot("history-dates");
     }
 
+    /// What FableExt recorded the last time the game started.
+    fn capture_last_session(look: Look) {
+        let _turn = GRAPHICS.lock().unwrap_or_else(PoisonError::into_inner);
+        let base = Scratch::new();
+        let mods = [
+            ("better_camera", "Better Camera"),
+            ("big_forest", "Big Forest"),
+            ("night_sky", "Night Sky"),
+            ("old_roads", "Old Roads"),
+            ("summer_blades", "Summer Blades"),
+            ("winter_blades", "Winter Blades"),
+            ("winter_blades_glow", "Winter Blades Glow"),
+        ];
+        let game = ready_game(&base.0, &mods);
+        let mods_dir = game.join("FableExtMods");
+        std::fs::write(mods_dir.join("_config/disabled_mods.toml"), "disabled = [\"old_roads\"]\n").unwrap();
+        std::fs::create_dir_all(mods_dir.join("_runtime/logs")).unwrap();
+        // A little ahead of the files above, so nothing counts as changed after it.
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap();
+        let record = format!(
+            r#"{{"schema":"fablex.last-boot/1","ts_unix":{},"safe_mode":"off",
+            "loaded_mods":["better_camera","big_forest","night_sky","summer_blades"],
+            "disabled_mods":{{"winter_blades":["FX-E209"],"winter_blades_glow":["FX-E102"]}},
+            "disabled_reasons":{{"old_roads":"You switched this mod off",
+            "winter_blades":"Mods 'summer_blades' and 'winter_blades' cannot be used together. 'summer_blades' loads first, so it stays on",
+            "winter_blades_glow":"requires 'winter_blades', which was disabled"}}}}"#,
+            now.as_secs() + 60
+        );
+        std::fs::write(mods_dir.join("_runtime/logs/last_boot.json"), record).unwrap();
+
+        let mut g = open(&game, look);
+        g.click("Mods");
+        g.shot("last-session-mods");
+        g.click("Winter Blades");
+        g.shot("last-session-mod");
+        g.escape();
+        g.click("Fix a problem");
+        g.shot("last-session-fix");
+        g.click("See why");
+        g.shot("last-session-dialog");
+    }
+
     /// Screens that need a library made for them.
     fn capture_extras(look: Look) {
         let _turn = GRAPHICS.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1238,6 +1280,18 @@ options = [{ value = "deep", label = "Deep blue" }, { value = "aurora", label = 
                 #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
                 fn capture_safety_light() {
                     capture_safety(Look { size: $size, zoom: $zoom, mode: ThemeMode::Light });
+                }
+
+                #[test]
+                #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
+                fn capture_last_session_dark() {
+                    capture_last_session(Look { size: $size, zoom: $zoom, mode: ThemeMode::Dark });
+                }
+
+                #[test]
+                #[ignore = "explicit offscreen developer preview, requires a graphics adapter"]
+                fn capture_last_session_light() {
+                    capture_last_session(Look { size: $size, zoom: $zoom, mode: ThemeMode::Light });
                 }
 
                 #[test]

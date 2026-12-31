@@ -86,6 +86,7 @@ impl ModsApp {
         self.bisect_session = bisector::load_session(&mods_dir);
         self.vanilla_unmounted = vanilla_restore::is_unmounted(&mods_dir);
         self.history_entries = history::load_history(&mods_dir);
+        self.refresh_last_session();
         self.scanner.request(HashMode::Cached);
     }
 
@@ -341,6 +342,7 @@ impl ModsApp {
         self.conflict_report = state.conflict_report;
         self.mod_formats = state.mod_formats;
         self.log_entries = state.log_entries;
+        self.last_session = state.last_session;
 
         // Do not list a removed mod's DLLs until the next audit arrives.
         if let Some(ref rep) = self.report {
@@ -405,6 +407,7 @@ impl ModsApp {
         self.storage_summary = StorageSummary::default();
         self.explicit_load_order = None;
         self.bisect_session = None;
+        self.last_session = None;
         self.vanilla_unmounted = false;
         if self.mods_dir.is_none() {
             self.mod_layout = ModLayout::default();

@@ -317,17 +317,8 @@ impl ModsApp {
 
         ui.add_space(8.0);
         if self.history_entries.is_empty() {
-            theme::card_frame(p, false, 11)
-                .inner_margin(Margin::same(14))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(
-                        RichText::new(
-                            "Nothing yet. Changes you make appear here.",
-                        )
-                        .color(p.text_muted),
-                    );
-                });
+            let text = "Changes you make appear here.";
+            theme::empty_state(ui, p, Icon::History, "Nothing yet", text, |_| {});
         } else {
             for (idx, item) in self.history_entries.iter().take(60).enumerate() {
                 theme::card_frame(p, false, 10)
@@ -669,51 +660,13 @@ impl ModsApp {
                 );
                 ui.add_space(10.0);
 
-                ui.horizontal_wrapped(|ui| {
-                    let lbl = ui.label("Mod ID");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.tools.creator_mod_id)
-                            .desired_width(180.0)
-                            .hint_text("e.g. hero_tweaks"),
-                    )
-                    .labelled_by(lbl.id);
-
-                    let lbl2 = ui.label("Display name");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.tools.creator_name)
-                            .desired_width(210.0)
-                            .hint_text("e.g. Hero Tweaks"),
-                    )
-                    .labelled_by(lbl2.id);
-                });
-                ui.add_space(5.0);
-                ui.horizontal_wrapped(|ui| {
-                    let lbl = ui.label("Version");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.tools.creator_version)
-                            .desired_width(110.0)
-                            .hint_text("0.1.0"),
-                    )
-                    .labelled_by(lbl.id);
-
-                    let lbl2 = ui.label("Author");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.tools.creator_author)
-                            .desired_width(200.0)
-                            .hint_text("Your name"),
-                    )
-                    .labelled_by(lbl2.id);
-                });
-                ui.add_space(5.0);
-                ui.horizontal_wrapped(|ui| {
-                    let lbl = ui.label("Description");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.tools.creator_description)
-                            .desired_width(390.0)
-                            .hint_text("Short summary shown on mod cards"),
-                    )
-                    .labelled_by(lbl.id);
-                });
+                let t = &mut self.tools;
+                theme::text_row(ui, p, "Mod ID", "e.g. hero_tweaks", &mut t.creator_mod_id);
+                theme::text_row(ui, p, "Display name", "e.g. Hero Tweaks", &mut t.creator_name);
+                theme::text_row(ui, p, "Version", "0.1.0", &mut t.creator_version);
+                theme::text_row(ui, p, "Author", "Your name", &mut t.creator_author);
+                let hint = "Short summary shown on mod cards";
+                theme::text_row(ui, p, "Description", hint, &mut t.creator_description);
                 ui.add_space(8.0);
                 theme::checkbox(
                     ui,

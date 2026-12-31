@@ -95,6 +95,23 @@ pub(crate) fn setting_row(
     ui.add_space(4.0);
 }
 
+/// One line of a form: the name on the left, the field right of it, lined up with the others.
+pub(crate) fn text_row(ui: &mut Ui, p: &Palette, name: &str, hint: &str, text: &mut String) {
+    const NAME_WIDTH: f32 = 110.0;
+    ui.horizontal(|ui| {
+        let place = vec2(NAME_WIDTH, 30.0);
+        let layout = egui::Layout::left_to_right(Align::Center);
+        let label = ui.allocate_ui_with_layout(place, layout, |ui| {
+            ui.set_min_size(place);
+            ui.label(RichText::new(name).color(p.text_primary))
+        });
+        let width = ui.available_width().min(380.0);
+        ui.add(egui::TextEdit::singleline(text).desired_width(width).hint_text(hint))
+            .labelled_by(label.inner.id);
+    });
+    ui.add_space(3.0);
+}
+
 /// One line of facts: the names line up on the left, the values on the right of them.
 pub(crate) fn fact_row(ui: &mut Ui, p: &Palette, name: &str, value: &str) {
     ui.horizontal_top(|ui| {
@@ -114,7 +131,6 @@ pub(crate) fn segmented<T: Copy + PartialEq>(
     choices: &[(T, &str)],
     current: T,
 ) -> Option<T> {
-    const PAD: f32 = 10.0;
     const EDGE: f32 = 2.0;
     let font = FontId::new(12.5, FontFamily::Proportional);
     let galleys: Vec<_> = choices
@@ -124,7 +140,11 @@ pub(crate) fn segmented<T: Copy + PartialEq>(
             ui.painter().layout_no_wrap((*label).to_owned(), font.clone(), color)
         })
         .collect();
-    let width = galleys.iter().map(|g| g.size().x + 2.0 * PAD).sum::<f32>() + 2.0 * EDGE;
+    let text: f32 = galleys.iter().map(|g| g.size().x).sum();
+    // Closer together where there is little room, such as with large text in a small window.
+    let sides = 2.0 * galleys.len() as f32;
+    let pad = ((ui.available_width() - 2.0 * EDGE - text) / sides).clamp(5.0, 10.0);
+    let width = text + sides * pad + 2.0 * EDGE;
     let (area, _) = ui.allocate_exact_size(vec2(width, 30.0), Sense::hover());
     ui.painter().rect(
         area,
@@ -139,7 +159,7 @@ pub(crate) fn segmented<T: Copy + PartialEq>(
         let on = *value == current;
         let place = Rect::from_min_size(
             pos2(x, area.top()),
-            vec2(galley.size().x + 2.0 * PAD, area.height()),
+            vec2(galley.size().x + 2.0 * pad, area.height()),
         );
         x = place.right();
         let id = ui.scope_id().with(("segment", label));

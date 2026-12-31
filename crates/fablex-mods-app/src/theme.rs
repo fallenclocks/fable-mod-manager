@@ -478,7 +478,7 @@ pub(crate) fn apply_albion_theme(ctx: &Context, mode: ThemeMode, accent: AccentC
 
         style.spacing.item_spacing = vec2(8.0, 6.0);
         style.spacing.button_padding = vec2(11.0, 5.5);
-        style.spacing.window_margin = Margin::same(18);
+        style.spacing.window_margin = Margin::symmetric(18, 14);
         style.spacing.menu_margin = Margin::same(10);
         style.spacing.interact_size = vec2(30.0, 28.0);
         style.spacing.scroll.floating = true;
@@ -774,7 +774,7 @@ pub(crate) fn danger_button(ui: &mut Ui, label: &str) -> Response {
 /// The content of a dialog. It scrolls when the window is too low to show all of it.
 /// Buttons belong in [`dialog_footer`], drawn right after this.
 pub(crate) fn dialog_body(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
-    let height = (ui.ctx().content_rect().height() - 120.0).max(120.0);
+    let height = (ui.ctx().content_rect().height() - 108.0).max(120.0);
     // The window may be as tall as this, not only as tall as its default size.
     ui.set_max_height(height);
     keep_input_here(ui);

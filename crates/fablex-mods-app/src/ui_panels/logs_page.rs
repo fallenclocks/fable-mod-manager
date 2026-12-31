@@ -121,22 +121,16 @@ impl ModsApp {
             .inner_margin(Margin::same(10))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("Show").color(p.text_muted));
-                    let levels: [(&str, Option<LogLevel>); 5] = [
-                        ("Everything", None),
-                        ("Debug", Some(LogLevel::Debug)),
-                        ("Info", Some(LogLevel::Info)),
-                        ("Warnings", Some(LogLevel::Warn)),
-                        ("Errors", Some(LogLevel::Error)),
-                    ];
-                    for (label, lvl) in levels {
-                        let selected = self.log_filter.min_level == lvl;
-                        if ui.selectable_label(selected, label).clicked() {
-                            self.log_filter.min_level = lvl;
-                        }
-                    }
-                });
+                let levels = [
+                    (None, "Everything"),
+                    (Some(LogLevel::Debug), "Debug"),
+                    (Some(LogLevel::Info), "Info"),
+                    (Some(LogLevel::Warn), "Warnings"),
+                    (Some(LogLevel::Error), "Errors"),
+                ];
+                if let Some(l) = theme::segmented(ui, p, &levels, self.log_filter.min_level) {
+                    self.log_filter.min_level = l;
+                }
 
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {

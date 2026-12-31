@@ -8,6 +8,7 @@ use crate::app::{AttentionAction, AttentionItem, FrameFacts};
 enum FixLink {
     Page(ActivePage),
     Tool(ToolsTab),
+    LastSession,
 }
 
 /// Icon, title, short description and target of one row.
@@ -101,6 +102,16 @@ impl ModsApp {
                                 FixLink::Page(ActivePage::Bisector),
                             ),
                             (
+                                Icon::Gamepad,
+                                "Last time you played",
+                                if self.last_session.is_some() {
+                                    "Which mods loaded, and why others did not."
+                                } else {
+                                    "Shows which mods loaded, once you have played with mods."
+                                },
+                                FixLink::LastSession,
+                            ),
+                            (
                                 Icon::Logs,
                                 "Game logs",
                                 "Errors and warnings from the last time you played.",
@@ -136,8 +147,11 @@ impl ModsApp {
                     theme::group_title(ui, p, title);
                     theme::list_group(ui, p, |ui| {
                         for (icon, name, detail, link) in links {
-                            let enabled =
-                                ready || matches!(link, FixLink::Page(ActivePage::Doctor));
+                            let enabled = match link {
+                                FixLink::Page(ActivePage::Doctor) => true,
+                                FixLink::LastSession => self.last_session.is_some(),
+                                _ => ready,
+                            };
                             if theme::list_row(ui, p, Some(icon), name, detail, None, enabled)
                                 .clicked()
                             {
@@ -155,6 +169,7 @@ impl ModsApp {
         match open {
             Some(FixLink::Page(page)) => self.navigate_to_page(page),
             Some(FixLink::Tool(tab)) => self.open_tool(tab),
+            Some(FixLink::LastSession) => self.last_session_open = true,
             None => {}
         }
     }
