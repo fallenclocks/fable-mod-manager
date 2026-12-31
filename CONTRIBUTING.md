@@ -17,6 +17,7 @@
 - Work that can take time runs on another thread. The window never waits for a drive or a server.
 - Messages go in the bar along the bottom. Nothing on a page may move when one comes or goes. `app/notice_tests.rs` checks this, so add new messages to its list.
 - Everything fits in a 640x400 window with text at 150%, and works with the keyboard and a screen reader.
+- Pages are put together from the pieces in `parts.rs` and the icons in `icons.rs` (both in `crates/fablex-mods-app/src`). Stress text with `.semibold()`, because `.strong()` does nothing here.
 - Text for players is short and plain. Say what happened and what they can do.
 - Unsafe code is denied. The few Windows calls that need it say why next to the call.
 - Tests use temporary folders. They never touch a real game, the `nxm` links or the saved sign-in of the PC they run on, and never contact a site. `online/mock.rs` stands in for Nexus Mods and GitHub.
