@@ -127,8 +127,8 @@ fn fill(painter: &Painter, outline: &[Pos2], color: Color32) {
             .map(|(a, b)| egui::remap(y, a.y..=b.y, a.x..=b.x))
             .collect();
         crossed.sort_by(f32::total_cmp);
-        for pair in crossed.chunks_exact(2) {
-            let strip = Rect::from_min_max(pos2(pair[0], top), pos2(pair[1], top + STEP));
+        for [left, right] in crossed.as_chunks().0 {
+            let strip = Rect::from_min_max(pos2(*left, top), pos2(*right, top + STEP));
             mesh.add_colored_rect(strip, color);
         }
         top += STEP;
