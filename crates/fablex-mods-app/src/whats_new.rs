@@ -24,6 +24,10 @@ const NOTES: &[Notes] = &[
                 "If a mod did not load the last time you played, the list says so and its details say why.",
             ),
             (
+                "Mods with options",
+                "Some mods let you pick parts while you install them. An update starts with what you picked last time.",
+            ),
+            (
                 "A new logo",
                 "It belongs with FableExt's and stays sharp in the title bar. The green is a little closer to its teal.",
             ),

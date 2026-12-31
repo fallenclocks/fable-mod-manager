@@ -728,8 +728,7 @@ pub(crate) enum DiscoveredPayload {
     IdTable(PathBuf),
 }
 
-/// Inspects `extract_dir` to reject FableExt runtime archives and interactive FOMODs, and
-/// discover either mod root directories or a standalone ID table.
+/// Inspects `extract_dir` to reject FableExt runtime archives and discover either mod root directories or a standalone ID table.
 pub(crate) fn discover_staged_payload(
     source_path: &Path,
     extract_dir: &Path,
@@ -739,13 +738,7 @@ pub(crate) fn discover_staged_payload(
         return Err(InstallError::RuntimeArchive(source_path.to_path_buf()));
     }
 
-    // 2. Check FOMOD installers: ignore layout-only `fomod/` (`fablex pack --fomod`), refuse
-    //    interactive FOMODs that present `<installSteps>` / `<optionalFileGroups>` choices.
-    if has_choice_fomod(extract_dir) {
-        return Err(InstallError::FomodWithChoices(source_path.to_path_buf()));
-    }
-
-    // 3. Look for mod directories containing `manifest.json` in accepted layouts:
+    // 2. Look for mod directories containing `manifest.json` in accepted layouts:
     //    - `manifest.json` at root
     //    - `<mod_id>/manifest.json`
     //    - `FableExtMods/<mod_id>/manifest.json`
@@ -757,7 +750,7 @@ pub(crate) fn discover_staged_payload(
         return Ok(DiscoveredPayload::Mods(mod_dirs));
     }
 
-    // 4. Look for standalone ID table (`fablex-ids.json` at root, `FableExtMods/_bin/fablex-ids.json`,
+    // 3. Look for standalone ID table (`fablex-ids.json` at root, `FableExtMods/_bin/fablex-ids.json`,
     //    or up to 2 wrapper folders above).
     if let Some(id_table_path) = find_id_table(extract_dir, 0) {
         return Ok(DiscoveredPayload::IdTable(id_table_path));
@@ -782,7 +775,7 @@ fn find_inner_archive(dir: &Path, depth: usize) -> Option<String> {
     subdirs.iter().filter(|_| depth < 3).find_map(|sub| find_inner_archive(sub, depth + 1))
 }
 
-fn looks_like_runtime_archive(root: &Path) -> bool {
+pub(crate) fn looks_like_runtime_archive(root: &Path) -> bool {
     fn walk(dir: &Path, depth: usize, has_core: &mut bool, has_proxy_and_mods: &mut bool) {
         if depth > 4 {
             return;
@@ -828,66 +821,7 @@ fn looks_like_runtime_archive(root: &Path) -> bool {
     has_core || has_proxy_and_mods
 }
 
-fn has_choice_fomod(root: &Path) -> bool {
-    fn walk(dir: &Path, depth: usize) -> bool {
-        if depth > 3 {
-            return false;
-        }
-        let Ok(rd) = fs::read_dir(dir) else {
-            return false;
-        };
-        for entry in rd.flatten() {
-            let path = entry.path();
-            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-                continue;
-            };
-            if path.is_dir() {
-                if name.eq_ignore_ascii_case("fomod") {
-                    if fomod_dir_has_choices(&path) {
-                        return true;
-                    }
-                } else if !name.eq_ignore_ascii_case("__MACOSX") && walk(&path, depth + 1) {
-                    return true;
-                }
-            }
-        }
-        false
-    }
-    walk(root, 0)
-}
-
-fn fomod_dir_has_choices(fomod_dir: &Path) -> bool {
-    let Ok(rd) = fs::read_dir(fomod_dir) else {
-        return false;
-    };
-    for entry in rd.flatten() {
-        let path = entry.path();
-        if !path.is_file() {
-            continue;
-        }
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-            continue;
-        };
-        if !name.eq_ignore_ascii_case("moduleconfig.xml") {
-            continue;
-        }
-        // FOMOD XML may be UTF-8 or UTF-16 LE/BE. Decode lossily into ASCII-searchable lowercase.
-        let Ok(bytes) = fs::read(&path) else {
-            continue;
-        };
-        let text = decode_xml_text(&bytes);
-        let lower = text.to_ascii_lowercase();
-        let has_steps = lower.contains("<installsteps") || lower.contains("<optionalfilegroups");
-        let has_plugin = lower.contains("<plugin ");
-        let has_plugin_tag = lower.contains("<plugin>");
-        if has_steps && (has_plugin || has_plugin_tag) {
-            return true;
-        }
-    }
-    false
-}
-
-fn decode_xml_text(bytes: &[u8]) -> String {
+pub(crate) fn decode_xml_text(bytes: &[u8]) -> String {
     if bytes.starts_with(&[0xFF, 0xFE]) && bytes.len() >= 2 {
         let units: Vec<u16> = bytes[2..]
             .as_chunks::<2>()
@@ -909,7 +843,7 @@ fn decode_xml_text(bytes: &[u8]) -> String {
     }
 }
 
-fn is_ignored_metadata_dir(name: &str) -> bool {
+pub(crate) fn is_ignored_metadata_dir(name: &str) -> bool {
     name.eq_ignore_ascii_case("fomod") || name.eq_ignore_ascii_case("__MACOSX")
 }
 
@@ -935,7 +869,7 @@ fn is_accepted_mod_layout(segments: &[String]) -> bool {
     }
 }
 
-fn find_mod_roots(
+pub(crate) fn find_mod_roots(
     cur_dir: &Path,
     segments: &mut Vec<String>,
     out: &mut Vec<PathBuf>,

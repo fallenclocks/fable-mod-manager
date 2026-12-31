@@ -18,7 +18,7 @@ use fablex_cli::ModManager;
 use fablex_install::{
     clear_load_order, commit_install, enable_with_dependencies,
     find_matching_loadout, list_loadouts,
-    load_mods_state, prepare_install_with, prepare_modpack_with, preview_loadout, InstallError, remove_mod,
+    load_mods_state, prepare_install_or_ask, prepare_modpack_with, preview_loadout, InstallError, remove_mod,
     save_layout, save_load_order, set_mod_enabled, ArchiveLimits, CategorySeparator, CommitOptions,
     DependencyGraph, InstallOutcome, InstallPlan, LoadOrderPin, Loadout, LoadoutPreview,
     LoadoutUndoSnapshot, ModLayout, ModListEntry, ModListReport, ModLoadState, PlannedPayload,
@@ -79,6 +79,7 @@ mod game_search;
 mod game_search_tests;
 mod header;
 mod install_modals;
+mod install_options_dialog;
 pub(crate) mod library_jobs;
 mod mod_updates;
 mod modpack_dialog;
@@ -304,6 +305,8 @@ pub struct ModsApp {
     /// A modpack that was read and waits for the player's decision.
     modpack: Option<modpack_dialog::ModpackPrompt>,
     active_install_diffs: Vec<Option<ModUpdateDiff>>,
+    /// The options of the mod that is being installed. Stays open behind the last question.
+    install_options: Option<install_options_dialog::OptionsPrompt>,
     pending_remove: Option<(String, String)>,
     pub(crate) pending_disable_guard: Option<(String, String, Vec<String>)>,
     pub(crate) setup_report: Option<fablex_cli::commands::doctor::DoctorReport>,
@@ -494,6 +497,7 @@ impl ModsApp {
             active_install_plan: None,
             modpack: None,
             active_install_diffs: Vec::new(),
+            install_options: None,
             pending_remove: None,
             pending_disable_guard: None,
             setup_report: None,
@@ -1362,6 +1366,7 @@ impl ModsApp {
         self.in_sample_mode = is_sample;
         self.active_install_plan = None;
         self.modpack = None;
+        self.install_options = None;
         self.active_install_diffs.clear();
         self.pending_remove = None;
         self.pending_disable_guard = None;
@@ -1564,6 +1569,7 @@ impl ModsApp {
             || self.is_opening_folder()
             || self.is_changing_library()
             || self.active_install_plan.is_some()
+            || self.install_options.is_some()
             || self.modpack.is_some()
         {
             return;
@@ -1597,25 +1603,11 @@ impl ModsApp {
             let origin = arrived
                 .filter(|a| updater::sha256_file_hex(&next).is_ok_and(|hash| hash == a.sha256))
                 .map(|a| a.origin);
-            let prepared = prepare_install_with(&mods_dir, &next, &limits, progress).map(|mut plan| {
-                if let Some(origin) = &origin {
-                    downloads::note_origin(&mut plan.payload, origin);
-                }
-                let diffs = match &plan.payload {
-                    PlannedPayload::Mods { mods, .. } => {
-                        mods.iter().map(install_diff::compute_update_diff).collect()
-                    }
-                    PlannedPayload::IdTable(_) => Vec::new(),
-                };
-                (plan, diffs)
-            });
+            let ready = prepare_install_or_ask(&mods_dir, &next, &limits, progress)
+                .map(|prepared| install_options_dialog::Ready::new(prepared, origin, progress));
             Box::new(move |app| {
-                match prepared {
-                    Ok((plan, diffs)) if app.mods_dir.as_ref() == Some(&mods_dir) => {
-                        app.active_install_diffs = diffs;
-                        app.source_links.begin_install(&plan.payload);
-                        app.active_install_plan = Some(plan);
-                    }
+                match ready {
+                    Ok(ready) if app.mods_dir.as_ref() == Some(&mods_dir) => app.show_ready(ready),
                     Ok(_) => {}
                     Err(InstallError::Cancelled) => {}
                     Err(err) => app.push_toast(true, err.to_string(), None),
@@ -1636,6 +1628,7 @@ impl ModsApp {
     fn any_modal_open(&self) -> bool {
         self.is_waiting_for_jobs()
             || self.active_install_plan.is_some()
+            || self.install_options.is_some()
             || self.modpack.is_some()
             || self.pending_remove.is_some()
             || self.pending_disable_guard.is_some()
