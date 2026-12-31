@@ -971,7 +971,8 @@ impl ModsApp {
         // While several mods are being chosen, a row has one stop, and Space ticks it.
         theme::set_tab_stops(ui, tab_stop && !self.bulk_select_mode);
         let is_fav = self.mod_layout.favorites.contains(&entry.mod_id);
-        let compact = self.view_density == ViewDensity::Compact;
+        // The large rows need more room than a small window with large text has.
+        let compact = self.view_density == ViewDensity::Compact || ui.available_width() < 400.0;
         let tags_owned = self
             .mod_formats
             .get(&entry.mod_id)

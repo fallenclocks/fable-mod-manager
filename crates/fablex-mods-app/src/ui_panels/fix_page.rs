@@ -54,35 +54,17 @@ impl ModsApp {
                 );
                 for item in &items {
                     let over = !frame.attention.iter().any(|i| i.text == item.text);
-                    egui::Frame::new()
-                        .fill(p.gold_soft)
-                        .corner_radius(CornerRadius::same(8))
-                        .inner_margin(Margin::symmetric(12, 8))
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            if over {
-                                let text = RichText::new(&item.text).strikethrough();
-                                let label = ui.label(text.color(p.text_secondary));
-                                label.widget_info(|| {
-                                    let text = format!("Solved: {}", item.text);
-                                    egui::WidgetInfo::labeled(egui::Role::Label, true, text)
-                                });
-                                label.on_hover_text("Solved");
-                                ui.disable();
-                            } else {
-                                ui.label(RichText::new(&item.text).color(p.gold));
-                            }
-                            if !item.actions.is_empty() {
-                                ui.horizontal_wrapped(|ui| {
-                                    for (label, action) in &item.actions {
-                                        if ui.button(*label).clicked() {
-                                            run = Some(*action);
-                                        }
+                    theme::attention_card(ui, p, &item.text, over, |ui| {
+                        if !item.actions.is_empty() {
+                            ui.horizontal_wrapped(|ui| {
+                                for (label, action) in &item.actions {
+                                    if ui.button(*label).clicked() {
+                                        run = Some(*action);
                                     }
-                                });
-                            }
-                        });
-                    ui.add_space(4.0);
+                                }
+                            });
+                        }
+                    });
                 }
 
                 let groups: [(&str, Vec<FixEntry<'_>>); 3] = [

@@ -706,6 +706,24 @@ pub(crate) enum ToastAction {
     Undo(u64),
 }
 
+/// Makes the boxes in this `ui` stand out from the page: an empty one by its edge, a ticked one by
+/// the accent colour. The label needs a colour of its own.
+pub(crate) fn box_style(ui: &mut Ui, p: &Palette, on: bool) {
+    let widgets = &mut ui.visuals_mut().widgets;
+    widgets.inactive.bg_stroke = Stroke::new(1.0, p.text_muted);
+    if on {
+        for (look, fill) in [
+            (&mut widgets.inactive, p.accent),
+            (&mut widgets.hovered, p.accent_hover),
+            (&mut widgets.active, p.accent_hover),
+        ] {
+            look.bg_fill = fill;
+            look.bg_stroke = Stroke::new(1.0, fill);
+            look.fg_stroke = Stroke::new(1.8, p.on_accent);
+        }
+    }
+}
+
 /// A checkbox whose box stands out from the page in both themes.
 pub(crate) fn checkbox(
     ui: &mut Ui,
@@ -714,7 +732,8 @@ pub(crate) fn checkbox(
     label: impl Into<egui::WidgetText>,
 ) -> Response {
     ui.scope(|ui| {
-        ui.visuals_mut().widgets.inactive.bg_stroke = Stroke::new(1.0, p.text_muted);
+        box_style(ui, p, *checked);
+        ui.spacing_mut().icon_spacing = 8.0;
         ui.checkbox(checked, label.into())
     })
     .inner
@@ -733,7 +752,8 @@ pub(crate) fn tick_box(ui: &mut Ui, p: &Palette, checked: &mut bool, label: &str
     tick.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, label));
     let square = Rect::from_center_size(rect.center(), Vec2::splat(ui.spacing().icon_width));
     let edge = if tick.hovered() { p.accent_highlight } else { p.text_muted };
-    let fill = ui.visuals().widgets.inactive.bg_fill;
+    let (fill, edge) =
+        if on { (p.accent, p.accent) } else { (ui.visuals().widgets.inactive.bg_fill, edge) };
     ui.painter().rect(
         square.shrink(1.0),
         CornerRadius::same(3),
@@ -744,7 +764,7 @@ pub(crate) fn tick_box(ui: &mut Ui, p: &Palette, checked: &mut bool, label: &str
     if on {
         let at = |x: f32, y: f32| square.min + square.size() * Vec2::new(x, y);
         let line = vec![at(0.27, 0.52), at(0.44, 0.70), at(0.75, 0.32)];
-        ui.painter().add(egui::Shape::line(line, Stroke::new(1.5, p.text_primary)));
+        ui.painter().add(egui::Shape::line(line, Stroke::new(1.8, p.on_accent)));
     }
     tick.on_hover_text(label)
 }

@@ -76,28 +76,21 @@ fn render_setup_lines(ui: &mut Ui, p: &Palette, lines: &[SetupLine]) -> Option<A
         n => heading(ui, &count(n, "thing needs attention", "things need attention")),
     }
     for l in of(SetupState::Attention) {
-        egui::Frame::new()
-            .fill(p.gold_soft)
-            .corner_radius(CornerRadius::same(8))
-            .inner_margin(Margin::symmetric(12, 8))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.label(RichText::new(&l.title).semibold().color(p.gold));
-                for detail in &l.details {
-                    ui.label(RichText::new(detail).size(13.0).color(p.text_primary));
-                }
-                if !l.actions.is_empty() {
-                    ui.add_space(2.0);
-                    ui.horizontal_wrapped(|ui| {
-                        for (label, action) in &l.actions {
-                            if ui.button(*label).clicked() {
-                                run = Some(*action);
-                            }
+        theme::attention_card(ui, p, &l.title, false, |ui| {
+            for detail in &l.details {
+                ui.label(RichText::new(detail).size(13.0).color(p.text_secondary));
+            }
+            if !l.actions.is_empty() {
+                ui.add_space(2.0);
+                ui.horizontal_wrapped(|ui| {
+                    for (label, action) in &l.actions {
+                        if ui.button(*label).clicked() {
+                            run = Some(*action);
                         }
-                    });
-                }
-            });
-        ui.add_space(4.0);
+                    }
+                });
+            }
+        });
     }
 
     for (state, title) in [(SetupState::Good, "Looks good"), (SetupState::Later, "Not needed now")] {

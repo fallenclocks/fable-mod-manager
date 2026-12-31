@@ -7,6 +7,7 @@ use fablex_install::{GroupKind, ModOrigin, OptionKind, OptionsPlan, Prepared, Un
 
 use super::*;
 use crate::option_pictures::{self, Picture};
+use crate::theme::Weight as _;
 use crate::wording::{count, names};
 
 /// Largest size of a picture next to its option, in points.
@@ -130,38 +131,69 @@ fn option_card(
     let locked = plan.is_locked(s, g, o);
     let mut control: Option<Response> = None;
     let mut picture = None;
-    let card = theme::card_frame(p, picked, 8).inner_margin(Margin::same(8)).show(ui, |ui| {
+    let shown = option.image.as_ref().and_then(|path| pictures.get_mut(path));
+    let card = theme::card_frame(p, picked, 10).inner_margin(Margin::same(12)).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.add_enabled_ui(!locked, |ui| {
-            ui.visuals_mut().widgets.inactive.bg_stroke = Stroke::new(1.0, p.text_muted);
-            let label = RichText::new(&option.name).color(p.text_primary);
-            control = Some(if group.kind == GroupKind::One {
-                ui.add(egui::RadioButton::new(picked, label))
-            } else {
-                ui.add(egui::Checkbox::new(&mut picked.clone(), label))
+        ui.spacing_mut().icon_width = 18.0;
+        ui.spacing_mut().icon_spacing = 10.0;
+        // In line with the name, which begins after the box.
+        let left = (ui.spacing().icon_width + ui.spacing().icon_spacing) as i8;
+        // A long remark goes below the name in a small window, not around the box.
+        let below = Margin { left, ..Margin::ZERO };
+        let narrow = ui.available_width() < 400.0;
+        let remark = remark(plan.kind(s, g, o))
+            .map(|(text, warning)| small(text, if warning { p.gold } else { p.text_muted }));
+        let mut words = |ui: &mut Ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.horizontal_wrapped(|ui| {
+                ui.add_enabled_ui(!locked, |ui| {
+                    theme::box_style(ui, p, picked);
+                    let name = RichText::new(&option.name).semibold().color(p.text_primary);
+                    control = Some(if group.kind == GroupKind::One {
+                        ui.add(egui::RadioButton::new(picked, name))
+                    } else {
+                        ui.add(egui::Checkbox::new(&mut picked.clone(), name))
+                    });
+                });
+                if let Some(remark) = remark.clone().filter(|_| !narrow) {
+                    ui.label(remark);
+                }
             });
-        });
-        let shown = option.image.as_ref().and_then(|path| pictures.get_mut(path));
-        let remark = remark(plan.kind(s, g, o));
-        if remark.is_none() && option.description.is_empty() && shown.is_none() {
-            return;
-        }
-        // In line with the label, which begins after the box.
-        let left = ui.spacing().icon_width + ui.spacing().icon_spacing;
-        egui::Frame::new().inner_margin(Margin { left: left as i8, ..Margin::ZERO }).show(ui, |ui| {
-            if let Some((text, warning)) = remark {
-                ui.label(small(text, if warning { p.gold } else { p.text_muted }));
+            if let Some(remark) = remark.clone().filter(|_| narrow) {
+                egui::Frame::new().inner_margin(below).show(ui, |ui| ui.label(remark));
             }
             if !option.description.is_empty() {
-                ui.label(small(&option.description, p.text_secondary));
+                egui::Frame::new().inner_margin(below).show(ui, |ui| {
+                    ui.label(RichText::new(&option.description).size(12.5).color(p.text_secondary));
+                });
             }
-            if let Some(shown) = shown {
-                let texture = shown.texture(ui.ctx());
-                let room = Vec2::new(PICTURE.x.min(ui.available_width()), PICTURE.y);
-                let image = egui::Image::new(&texture).max_size(room).corner_radius(6);
-                picture = Some((ui.add(image).rect, texture));
-            }
-        });
+        };
+        let Some(shown) = shown else {
+            return words(ui);
+        };
+        let texture = shown.texture(ui.ctx());
+        let mut show = |ui: &mut Ui, room: Vec2| {
+            let image = egui::Image::new(&texture).max_size(room).corner_radius(6);
+            picture = Some((ui.add(image).rect, texture.clone()));
+        };
+        if narrow {
+            words(ui);
+            let room = Vec2::new(PICTURE.x.min(ui.available_width()), PICTURE.y);
+            egui::Frame::new()
+                .inner_margin(Margin { left, top: 4, ..Margin::ZERO })
+                .show(ui, |ui| show(ui, room));
+        } else {
+            // The picture on the right lets the options below stay in sight.
+            let beside = PICTURE * 0.7;
+            ui.horizontal_top(|ui| {
+                let width = ui.available_width() - beside.x - 12.0;
+                ui.vertical(|ui| {
+                    ui.set_width(width);
+                    words(ui);
+                });
+                ui.with_layout(egui::Layout::right_to_left(Align::Min), |ui| show(ui, beside));
+            });
+        }
     });
     // On top of the text and the picture, so that all of the card can be clicked. It is no stop for
     // the Tab key, because the control in it is one.
@@ -207,7 +239,7 @@ impl OptionsPrompt {
         let step_index = pages.get(at).copied();
         let mut pick = None;
         let mut go = None;
-        theme::dialog("Pick your options", 480.0).show(ctx, |ui| {
+        theme::dialog("Pick your options", 540.0).show(ctx, |ui| {
             // Each page remembers how far it is scrolled.
             ui.push_id(self.page, |ui| {
                 theme::dialog_body(ui, |ui| {
@@ -216,7 +248,7 @@ impl OptionsPrompt {
                     let top = ui.cursor().top();
                     ui.horizontal_wrapped(|ui| {
                         if !plan.name().is_empty() {
-                            let name = RichText::new(plan.name()).size(16.0).strong();
+                            let name = RichText::new(plan.name()).size(16.0).semibold();
                             ui.label(name.color(p.text_primary));
                         }
                         let step = step_index.map_or("", |s| plan.steps()[s].name.as_str());
@@ -238,9 +270,10 @@ impl OptionsPrompt {
                     };
                     let step = &plan.steps()[s];
                     for (g, group) in step.groups.iter().enumerate() {
-                        ui.add_space(6.0);
+                        ui.add_space(12.0);
                         ui.horizontal_wrapped(|ui| {
-                            ui.strong(&group.name);
+                            let name = RichText::new(&group.name).size(14.0).semibold();
+                            ui.label(name.color(p.text_primary));
                             let color =
                                 if plan.is_unanswered(s, g) { p.gold } else { p.text_muted };
                             ui.label(small(rule(group.kind), color));

@@ -227,6 +227,50 @@ pub(crate) fn empty_state(
     });
 }
 
+/// Something that needs the player: what is wrong as the title, and below it why and what to do.
+/// Only the mark is gold, so several of these can stand below each other. A solved one keeps its
+/// place, crossed out and switched off.
+pub(crate) fn attention_card(
+    ui: &mut Ui,
+    p: &Palette,
+    title: &str,
+    solved: bool,
+    content: impl FnOnce(&mut Ui),
+) {
+    card_frame(p, false, 10).inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal_top(|ui| {
+            let (mark, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+            let (color, soft) = if solved { (p.accent, p.accent_soft) } else { (p.gold, p.gold_soft) };
+            let painter = ui.painter();
+            painter.circle(mark.center(), 9.5, soft, Stroke::new(1.0, color));
+            if solved {
+                draw_icon(painter, mark.shrink(5.0), Icon::Check, color);
+            } else {
+                let font = FontId::new(13.0, semibold_family());
+                painter.text(mark.center(), Align2::CENTER_CENTER, "!", font, color);
+            }
+            ui.add_space(4.0);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                let text = RichText::new(title).semibold();
+                if solved {
+                    let label = ui.label(text.strikethrough().color(p.text_secondary));
+                    label.widget_info(|| {
+                        WidgetInfo::labeled(Role::Label, true, format!("Solved: {title}"))
+                    });
+                    label.on_hover_text("Solved");
+                    ui.disable();
+                } else {
+                    ui.label(text.color(p.text_primary));
+                }
+                content(ui);
+            });
+        });
+    });
+    ui.add_space(4.0);
+}
+
 /// An icon on a soft square.
 pub(crate) fn icon_tile(ui: &Ui, p: &Palette, tile: Rect, icon: Icon, color: Color32) {
     let radius = (tile.width() * 0.25).round() as u8;
