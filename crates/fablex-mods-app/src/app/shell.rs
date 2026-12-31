@@ -5,6 +5,10 @@ use super::*;
 /// How long a message about a finished action stays on screen.
 const TOAST_LIFETIME: Duration = Duration::from_secs(12);
 
+/// Room between the sheet that holds the page and the right edge of the window.
+const SHEET_MARGIN: f32 = 8.0;
+const SHEET_RADIUS: f32 = 10.0;
+
 /// Facts about the game and window worked out once per frame and shared by the panels.
 pub(crate) struct FrameFacts {
     pub(super) game_running: bool,
@@ -255,9 +259,20 @@ impl ModsApp {
                 .max_rect(ui.available_rect_before_wrap()),
         );
         let ui = &mut below;
-        // The lines between the panels let through what is behind them.
+        // The bars and the sidebar are one quiet frame. The page lies on it as a sheet.
         ui.painter().rect_filled(ui.max_rect(), 0.0, p.bg_panel);
         let sidebar = self.sidebar_panel(ui, p, &frame);
+        let mut sheet = ui.available_rect_before_wrap();
+        sheet.max.x -= SHEET_MARGIN;
+        ui.painter().rect_filled(sheet, SHEET_RADIUS, p.bg_deep);
+        let mut on_sheet = ui.new_child(
+            egui::UiBuilder::new()
+                .scope_id(egui::Id::unique("sheet"))
+                .max_rect(sheet),
+        );
+        on_sheet.set_clip_rect(sheet.intersect(ui.clip_rect()));
+        let frame_ui = ui;
+        let ui = &mut on_sheet;
 
         // 4. Master-Detail Right Inspector Panel (shown only on ActivePage::Mods)
         let wide_layout = ui.available_width() >= 760.0;
@@ -272,9 +287,7 @@ impl ModsApp {
         
         if show_inspector {
             let inspector_frame = egui::Frame::new()
-                .fill(p.bg_panel)
-                .inner_margin(Margin::symmetric(14, 10))
-                .stroke(Stroke::new(1.0, p.border_subtle));
+                .inner_margin(Margin::symmetric(16, 12));
             let panel = egui::Panel::right("mod_inspector")
                 .resizable(true)
                 .default_size(320.0)
@@ -296,7 +309,14 @@ impl ModsApp {
                 ctx.request_discard("the tabs of the details need more room");
             }
         }
-        self.render_sidebar(ui, p, &frame, sidebar);
+        // What a page paints up to its edges ends at the round corners of the sheet.
+        // The bottom bar is drawn already, and must keep its upper edge.
+        let painter = frame_ui.painter().with_clip_rect(frame_ui.max_rect());
+        let around = Stroke::new(SHEET_MARGIN, p.bg_panel);
+        painter.rect_stroke(sheet, SHEET_RADIUS, around, egui::StrokeKind::Outside);
+        let edge = Stroke::new(1.0, p.border_subtle);
+        painter.rect_stroke(sheet, SHEET_RADIUS, edge, egui::StrokeKind::Inside);
+        self.render_sidebar(frame_ui, p, &frame, sidebar);
 
         // Live Drag-and-Drop Overlay whenever files hover over the window
         let hovered_count = ctx.input(|i| i.raw.hovered_files.len());

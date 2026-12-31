@@ -1,5 +1,6 @@
 //! Check my setup: what needs attention, what is fine, and what does not matter now.
 
+use crate::theme::Weight as _;
 use super::*;
 use crate::app::AttentionAction;
 use crate::setup_report::{self, SetupLine, SetupState};
@@ -66,7 +67,7 @@ fn render_setup_lines(ui: &mut Ui, p: &Palette, lines: &[SetupLine]) -> Option<A
     let mut run = None;
     let of = |state| lines.iter().filter(move |l| l.state == state);
     let heading = |ui: &mut Ui, text: &str| {
-        ui.label(RichText::new(text).size(15.0).strong().color(p.text_primary));
+        ui.label(RichText::new(text).size(15.0).semibold().color(p.text_primary));
         ui.add_space(2.0);
     };
 
@@ -81,7 +82,7 @@ fn render_setup_lines(ui: &mut Ui, p: &Palette, lines: &[SetupLine]) -> Option<A
             .inner_margin(Margin::symmetric(12, 8))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(RichText::new(&l.title).strong().color(p.gold));
+                ui.label(RichText::new(&l.title).semibold().color(p.gold));
                 for detail in &l.details {
                     ui.label(RichText::new(detail).size(13.0).color(p.text_primary));
                 }
@@ -113,7 +114,7 @@ fn render_setup_lines(ui: &mut Ui, p: &Palette, lines: &[SetupLine]) -> Option<A
                 for l in of(state) {
                     ui.horizontal_wrapped(|ui| {
                         if state == SetupState::Good {
-                            ui.label(RichText::new("OK").size(12.0).strong().color(p.accent_highlight));
+                            ui.label(RichText::new("OK").size(12.0).semibold().color(p.accent_highlight));
                         }
                         ui.label(RichText::new(&l.title).color(p.text_primary));
                     });

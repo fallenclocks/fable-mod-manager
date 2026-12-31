@@ -510,8 +510,8 @@ mod gallery {
         g.click("Mod settings");
         g.shot("mod-settings");
         g.click("Mods");
-        if g.h.query_by_label("‹ Back to Mods").is_some() {
-            g.click("‹ Back to Mods");
+        if g.h.query_by_label("Back to Mods").is_some() {
+            g.click("Back to Mods");
         }
         g.click("Command palette");
         g.shot("palette");

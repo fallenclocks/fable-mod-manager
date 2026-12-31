@@ -1,5 +1,6 @@
 //! The Settings page.
 
+use crate::theme::Weight as _;
 use crate::wording::count;
 use super::*;
 use crate::fableext_setup::InstalledState;
@@ -44,199 +45,38 @@ impl ModsApp {
                         ui.set_width(ui.available_width());
                         ui.label(
                             RichText::new("Appearance")
-                                .size(14.5)
-                                .strong()
+                                .size(14.0)
+                                .semibold()
                                 .color(p.text_primary),
                         );
-                        ui.add_space(7.0);
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new("Theme").size(12.5).color(p.text_secondary));
-                            ui.add_space(4.0);
-                            for (mode, label) in [
-                                (ThemeMode::Dark, "Dark"),
-                                (ThemeMode::Light, "Light"),
-                            ] {
-                                let active = self.theme_mode() == mode;
-                                if ui
-                                    .add(
-                                        egui::Button::new(
-                                            RichText::new(label).strong().color(if active {
-                                                p.accent_highlight
-                                            } else {
-                                                p.text_secondary
-                                            }),
-                                        )
-                                        .fill(if active {
-                                            p.accent_soft
-                                        } else {
-                                            p.bg_input
-                                        })
-                                        .stroke(if active {
-                                            Stroke::new(1.0, p.accent)
-                                        } else {
-                                            Stroke::NONE
-                                        })
-                                        .corner_radius(CornerRadius::same(8)),
-                                    )
-                                    .clicked()
-                                {
-                                    set_theme = Some(mode);
-                                }
-                            }
-                        });
-
                         ui.add_space(6.0);
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing.x = 6.0;
-                            ui.label(
-                                RichText::new("Accent color")
-                                    .size(12.5)
-                                    .color(p.text_secondary),
-                            );
+                        theme::setting_row(ui, p, "Theme", "", |ui| {
+                            let choices = [(ThemeMode::Dark, "Dark"), (ThemeMode::Light, "Light")];
+                            set_theme = theme::segmented(ui, p, &choices, self.theme_mode());
+                        });
+                        theme::setting_row(ui, p, "Accent color", "", |ui| {
+                            ui.spacing_mut().item_spacing.x = 2.0;
                             for accent in AccentColor::ALL {
-                                let active = self.accent_color() == accent;
-                                let sw = accent.swatch();
-                                let font_id = egui::FontId::new(12.0, egui::FontFamily::Proportional);
-                                let text_col = if active {
-                                    p.text_primary
-                                } else {
-                                    p.text_secondary
-                                };
-                                let galley = ui.painter().layout_no_wrap(
-                                    accent.label().to_owned(),
-                                    font_id,
-                                    text_col,
-                                );
-                                let desired = vec2(galley.size().x + 30.0, 28.0);
-                                let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
-                                resp.widget_info(|| {
-                                    egui::WidgetInfo::labeled(
-                                        egui::Role::Button,
-                                        true,
-                                        accent.label(),
-                                    )
-                                });
-                                if ui.is_rect_visible(rect) {
-                                    let fill = if active {
-                                        p.accent_soft
-                                    } else if resp.hovered() {
-                                        p.bg_card_hover
-                                    } else {
-                                        p.bg_input
-                                    };
-                                    let stroke = if active {
-                                        Stroke::new(1.25, sw)
-                                    } else {
-                                        Stroke::NONE
-                                    };
-                                    let painter = ui.painter();
-                                    painter.rect(
-                                        rect,
-                                        CornerRadius::same(14),
-                                        fill,
-                                        stroke,
-                                        egui::StrokeKind::Inside,
-                                    );
-                                    let dot_center = egui::pos2(rect.left() + 12.0, rect.center().y);
-                                    painter.circle_filled(dot_center, 4.5, sw);
-                                    if active {
-                                        painter.circle_stroke(
-                                            dot_center,
-                                            6.0,
-                                            Stroke::new(1.2, p.text_primary),
-                                        );
-                                    }
-                                    painter.galley(
-                                        egui::pos2(
-                                            rect.left() + 22.0,
-                                            rect.center().y - galley.size().y * 0.5,
-                                        ),
-                                        galley,
-                                        text_col,
-                                    );
-                                }
-                                if resp.clicked() {
+                                if accent_swatch(ui, p, accent, self.accent_color() == accent) {
                                     set_accent = Some(accent);
                                 }
                             }
+                            ui.add_space(6.0);
+                            let name = RichText::new(self.accent_color().label()).size(12.5);
+                            // The swatch of this colour has the same name for a screen reader.
+                            let name = ui.label(name.color(p.text_muted));
+                            name.widget_info(|| egui::WidgetInfo::new(egui::Role::Label));
                         });
-
-                        ui.add_space(6.0);
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(
-                                RichText::new("Mod list")
-                                    .size(12.5)
-                                    .color(p.text_secondary),
-                            );
-                            ui.add_space(4.0);
-                            for (dens, label) in [
+                        theme::setting_row(ui, p, "Mod list", "", |ui| {
+                            let choices = [
                                 (ViewDensity::Comfortable, "Comfortable"),
                                 (ViewDensity::Compact, "Compact"),
-                            ] {
-                                let active = self.view_density() == dens;
-                                if ui
-                                    .add(
-                                        egui::Button::new(
-                                            RichText::new(label).strong().color(if active {
-                                                p.accent_highlight
-                                            } else {
-                                                p.text_secondary
-                                            }),
-                                        )
-                                        .fill(if active {
-                                            p.accent_soft
-                                        } else {
-                                            p.bg_input
-                                        })
-                                        .stroke(if active {
-                                            Stroke::new(1.0, p.accent)
-                                        } else {
-                                            Stroke::NONE
-                                        })
-                                        .corner_radius(CornerRadius::same(8)),
-                                    )
-                                    .clicked()
-                                {
-                                    set_density = Some(dens);
-                                }
-                            }
-                            ui.add_space(10.0);
-                            ui.label(
-                                RichText::new("Text size")
-                                    .size(12.5)
-                                    .color(p.text_secondary),
-                            );
-                            for sc in UiScale::ALL {
-                                let active = self.ui_scale() == sc;
-                                if ui
-                                    .add(
-                                        egui::Button::new(
-                                            RichText::new(sc.label())
-                                                .size(12.0)
-                                                .strong()
-                                                .color(if active {
-                                                    p.accent_highlight
-                                                } else {
-                                                    p.text_secondary
-                                                }),
-                                        )
-                                        .fill(if active {
-                                            p.accent_soft
-                                        } else {
-                                            p.bg_input
-                                        })
-                                        .stroke(if active {
-                                            Stroke::new(1.0, p.accent)
-                                        } else {
-                                            Stroke::NONE
-                                        })
-                                        .corner_radius(CornerRadius::same(8)),
-                                    )
-                                    .clicked()
-                                {
-                                    set_scale = Some(sc);
-                                }
-                            }
+                            ];
+                            set_density = theme::segmented(ui, p, &choices, self.view_density());
+                        });
+                        theme::setting_row(ui, p, "Text size", "", |ui| {
+                            let choices = UiScale::ALL.map(|scale| (scale, scale.label()));
+                            set_scale = theme::segmented(ui, p, &choices, self.ui_scale());
                         });
                     });
 
@@ -247,8 +87,8 @@ impl ModsApp {
                         ui.set_width(ui.available_width());
                         ui.label(
                             RichText::new("App and game")
-                                .size(14.5)
-                                .strong()
+                                .size(14.0)
+                                .semibold()
                                 .color(p.text_primary),
                         );
                         ui.add_space(6.0);
@@ -344,11 +184,11 @@ impl ModsApp {
                     }
                 }
                 let segments = [
-                    ("Scripts", lua_b, p.blue),
-                    ("Assets", assets_b, p.gold),
-                    ("Patches", patch_b, p.purple),
-                    ("DLLs", native_b, p.coral),
-                    ("Other", other_b, p.accent),
+                    ("Scripts", lua_b, AccentColor::Sapphire.swatch()),
+                    ("Assets", assets_b, AccentColor::Gold.swatch()),
+                    ("Patches", patch_b, AccentColor::Amethyst.swatch()),
+                    ("DLLs", native_b, AccentColor::Rose.swatch()),
+                    ("Other", other_b, AccentColor::Emerald.swatch()),
                     (
                         "Unfinished installs",
                         self.storage_summary.incoming_bytes,
@@ -383,8 +223,8 @@ impl ModsApp {
                             ui.set_width(ui.available_width());
                             ui.label(
                                 RichText::new("Storage")
-                                    .size(14.5)
-                                    .strong()
+                                    .size(14.0)
+                                    .semibold()
                                     .color(p.text_primary),
                             );
                             ui.add_space(6.0);
@@ -432,7 +272,7 @@ impl ModsApp {
                             ui.add_space(8.0);
                             ui.separator();
                             ui.add_space(4.0);
-                            ui.label(RichText::new("Backups").strong().color(p.text_primary));
+                            ui.label(RichText::new("Backups").semibold().color(p.text_primary));
                             ui.add_space(4.0);
                             ui.horizontal_wrapped(|ui| {
                                 *backup_zip = ui
@@ -475,8 +315,8 @@ impl ModsApp {
                             ui.set_width(ui.available_width());
                             ui.label(
                                 RichText::new("Starting the game")
-                                    .size(14.5)
-                                    .strong()
+                                    .size(14.0)
+                                    .semibold()
                                     .color(p.text_primary),
                             );
                             ui.add_space(6.0);
@@ -548,8 +388,8 @@ impl ModsApp {
                         ui.horizontal(|ui| {
                             ui.label(
                                 RichText::new("Keyboard shortcuts")
-                                    .size(14.5)
-                                    .strong()
+                                    .size(14.0)
+                                    .semibold()
                                     .color(p.text_primary),
                             );
                             if ui.button("Show all").clicked() {
@@ -571,12 +411,7 @@ impl ModsApp {
                                 ui.columns(2, |cols| {
                                     for (ci, (keys, desc)) in pair.iter().enumerate() {
                                         cols[ci].horizontal_wrapped(|ui| {
-                                            theme::badge_pill(
-                                                ui,
-                                                keys,
-                                                p.text_primary,
-                                                p.bg_input,
-                                            );
+                                            theme::keycap(ui, p, keys);
                                             ui.label(
                                                 RichText::new(*desc)
                                                     .size(12.0)
@@ -590,7 +425,7 @@ impl ModsApp {
                         } else {
                             for (keys, desc) in shortcuts {
                                 ui.horizontal_wrapped(|ui| {
-                                    theme::badge_pill(ui, keys, p.text_primary, p.bg_input);
+                                    theme::keycap(ui, p, keys);
                                     ui.label(
                                         RichText::new(desc).size(12.0).color(p.text_secondary),
                                     );
@@ -690,4 +525,20 @@ impl ModsApp {
             }
         }
     }
+}
+
+/// A round button that picks an accent colour.
+fn accent_swatch(ui: &mut Ui, p: &Palette, accent: AccentColor, active: bool) -> bool {
+    let (rect, swatch) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::click());
+    let role = egui::Role::Button;
+    swatch.widget_info(|| egui::WidgetInfo::selected(role, true, active, accent.label()));
+    let color = accent.swatch();
+    let painter = ui.painter();
+    if active {
+        painter.circle_stroke(rect.center(), 11.5, Stroke::new(2.0, color));
+    } else if swatch.hovered() {
+        painter.circle_stroke(rect.center(), 11.5, Stroke::new(1.0, p.border_strong));
+    }
+    painter.circle_filled(rect.center(), 8.0, color);
+    swatch.on_hover_text(accent.label()).clicked()
 }

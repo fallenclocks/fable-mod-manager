@@ -1,6 +1,7 @@
 //! Save backups section of the Save Guard tab: choosing the game saves folder, creating and
 //! listing snapshots, and the restore dialog. Copies run on a worker thread.
 
+use crate::theme::Weight as _;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -245,7 +246,7 @@ impl ModsApp {
                 ui.label(
                     RichText::new("Save backups")
                         .size(14.5)
-                        .strong()
+                        .semibold()
                         .color(p.text_primary),
                 );
                 ui.label(small(
@@ -317,7 +318,7 @@ impl ModsApp {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(
                             RichText::new(backup_title(&snap.file_name))
-                                .strong()
+                                .semibold()
                                 .color(p.text_primary),
                         )
                         .on_hover_text(&snap.file_name);
@@ -573,7 +574,7 @@ impl ModsApp {
                     let snap = &dialog.snapshot;
                     ui.label(
                         RichText::new(backup_name(&snap.file_name))
-                            .strong()
+                            .semibold()
                             .color(p.text_primary),
                     )
                     .on_hover_text(&snap.file_name);

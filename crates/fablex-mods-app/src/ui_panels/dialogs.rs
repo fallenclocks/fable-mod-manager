@@ -1,5 +1,6 @@
 //! Launch options and safety confirmation dialogs.
 
+use crate::theme::Weight as _;
 use crate::wording::count;
 use super::*;
 use crate::app::ROOM_FOR_ALL_BUTTONS;
@@ -115,7 +116,7 @@ impl ModsApp {
                 theme::dialog_body(ui, |ui| {
                     ui.label(
                         RichText::new("You can then play the original game or let a game update install.")
-                            .strong()
+                            .semibold()
                             .color(p.text_primary),
                     );
                     ui.add_space(4.0);
@@ -132,7 +133,7 @@ impl ModsApp {
                             .add(
                                 egui::Button::new(
                                     RichText::new("Turn all mods off")
-                                        .strong()
+                                        .semibold()
                                         .color(theme::ON_DANGER),
                                 )
                                 .fill(theme::DANGER),
@@ -172,7 +173,7 @@ impl ModsApp {
                             "{name} is needed by {}:",
                             count(dependents.len(), "mod that is on", "mods that are on")
                         ))
-                        .strong()
+                        .semibold()
                         .color(p.gold),
                     );
                     ui.add_space(4.0);
@@ -196,7 +197,7 @@ impl ModsApp {
                             .add(
                                 egui::Button::new(
                                     RichText::new("Switch off all of them")
-                                        .strong()
+                                        .semibold()
                                         .color(theme::ON_DANGER),
                                 )
                                 .fill(theme::DANGER),

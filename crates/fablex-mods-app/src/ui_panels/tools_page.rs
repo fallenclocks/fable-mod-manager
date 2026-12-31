@@ -1,5 +1,6 @@
 //! The Tools page and its tabs.
 
+use crate::theme::Weight as _;
 use crate::wording::count;
 use super::*;
 
@@ -167,7 +168,7 @@ impl ModsApp {
                                 ui.label(
                                     RichText::new("Play without any mods")
                                         .size(16.0)
-                                        .strong()
+                                        .semibold()
                                         .color(p.text_primary),
                                 );
                                 if self.vanilla_unmounted {
@@ -213,7 +214,7 @@ impl ModsApp {
                                 }
                             } else {
                                 let can_unmount = !game_running && !self.in_sample_mode;
-                                let mut label = RichText::new("Turn all mods off…").strong();
+                                let mut label = RichText::new("Turn all mods off…").semibold();
                                 if can_unmount {
                                     label = label.color(theme::ON_DANGER);
                                 }
@@ -294,7 +295,7 @@ impl ModsApp {
                                     .add(
                                         egui::Button::new(
                                             RichText::new("Import")
-                                                .strong()
+                                                .semibold()
                                                 .color(p.on_accent),
                                         )
                                         .fill(p.accent),
@@ -317,7 +318,7 @@ impl ModsApp {
                             ui.horizontal_wrapped(|ui| {
                                 let status_lbl = if bridge_status.game_running {
                                     RichText::new("The game is running")
-                                        .strong()
+                                        .semibold()
                                         .color(p.accent_highlight)
                                 } else {
                                     RichText::new("The game is not running").color(p.text_muted)
@@ -377,7 +378,7 @@ impl ModsApp {
                                         !self.is_reading(&LibraryRead::SupportReport),
                                         egui::Button::new(
                                             RichText::new("Create report")
-                                                .strong()
+                                                .semibold()
                                                 .color(p.on_accent),
                                         )
                                         .fill(p.accent),

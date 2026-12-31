@@ -1,5 +1,6 @@
 //! The Updates page.
 
+use crate::theme::Weight as _;
 use super::*;
 
 impl ModsApp {
@@ -125,7 +126,7 @@ impl ModsApp {
                                             "Version {} is installed. Restart to use it.",
                                             inst.version
                                         ))
-                                        .strong()
+                                        .semibold()
                                         .color(p.accent_highlight),
                                     );
                                     ui.add_space(5.0);
@@ -136,7 +137,7 @@ impl ModsApp {
                                                     "Restart now (v{})",
                                                     inst.version
                                                 ))
-                                                .strong()
+                                                .semibold()
                                                 .color(p.on_accent),
                                             )
                                             .fill(p.accent)
@@ -166,7 +167,7 @@ impl ModsApp {
                                         ui.label(
                                             RichText::new(&rel.title)
                                                 .size(13.5)
-                                                .strong()
+                                                .semibold()
                                                 .color(p.text_primary),
                                         );
                                         theme::badge_pill(
@@ -338,7 +339,7 @@ impl ModsApp {
                                     !checking_file,
                                     egui::Button::new(
                                         RichText::new("Check file")
-                                            .strong()
+                                            .semibold()
                                             .color(p.on_accent),
                                     )
                                     .fill(p.accent),
@@ -367,7 +368,7 @@ impl ModsApp {
                                 .inner_margin(Margin::same(8))
                                 .show(ui, |ui| {
                                     ui.set_width(ui.available_width());
-                                    ui.colored_label(col, RichText::new(&res.summary).strong());
+                                    ui.colored_label(col, RichText::new(&res.summary).semibold());
                                     ui.label(
                                         RichText::new(format!("SHA-256: {}", res.actual_hex))
                                             .size(12.0)

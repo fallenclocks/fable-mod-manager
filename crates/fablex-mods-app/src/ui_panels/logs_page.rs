@@ -1,5 +1,6 @@
 //! The Logs page.
 
+use crate::theme::Weight as _;
 use crate::wording::count;
 use super::*;
 
@@ -54,7 +55,7 @@ impl ModsApp {
                                 "{} reported problems",
                                 count(triage.len(), "mod", "mods")
                             ))
-                            .strong(),
+                            .semibold(),
                         );
                         if ui.button("Find a crashing mod").clicked() {
                             open_bisector = true;
@@ -65,7 +66,7 @@ impl ModsApp {
                         ui.horizontal_wrapped(|ui| {
                             ui.label(
                                 RichText::new(names.of(&item.mod_id))
-                                    .strong()
+                                    .semibold()
                                     .color(p.text_primary),
                             );
                             if names.of(&item.mod_id) != item.mod_id {
@@ -197,17 +198,14 @@ impl ModsApp {
         ui.add_space(4.0);
 
         if self.log_entries.is_empty() {
-            egui::Frame::new()
-                .fill(p.bg_card)
-                .stroke(Stroke::new(1.0, p.border_subtle))
-                .corner_radius(CornerRadius::same(8))
-                .inner_margin(Margin::same(14))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(
-                        "Nothing here yet. Play with mods once, and the log appears here.",
-                    );
-                });
+            theme::empty_state(
+                ui,
+                p,
+                Icon::Logs,
+                "Nothing here yet",
+                "Play with mods once, and the log appears here.",
+                |_| {},
+            );
         } else if matching.is_empty() {
             ui.label(RichText::new("No log entries match the current filters.").color(p.text_muted));
         } else {
@@ -225,7 +223,7 @@ impl ModsApp {
                             let (day, time) = when.map_or((None, None), |(d, t)| (d, Some(t)));
                             if day.is_some() && day != last_day {
                                 if let Some(day) = &day {
-                                    ui.label(RichText::new(day).strong().color(p.text_secondary));
+                                    ui.label(RichText::new(day).semibold().color(p.text_secondary));
                                 }
                                 last_day = day;
                             }
@@ -238,7 +236,7 @@ impl ModsApp {
                                 };
                                 ui.colored_label(
                                     badge_color,
-                                    RichText::new(entry.level.label()).strong(),
+                                    RichText::new(entry.level.label()).semibold(),
                                 );
                                 if let Some(time) = time {
                                     ui.label(RichText::new(time).color(p.text_muted));

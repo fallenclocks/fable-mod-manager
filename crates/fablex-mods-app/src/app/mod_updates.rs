@@ -1,5 +1,6 @@
 //! Newer versions of installed mods. Nobody is asked until the player clicks the button.
 
+use crate::theme::Weight as _;
 use std::collections::HashMap;
 
 use fablex_install::ModOrigin;
@@ -176,7 +177,7 @@ impl ModsApp {
         let (mut check, mut stop, mut get) = (false, false, None);
         let busy = self.online.updates.job.is_some();
         ui.add_space(12.0);
-        ui.label(RichText::new("Your mods").size(14.5).strong().color(p.text_primary));
+        ui.label(RichText::new("Your mods").size(14.5).semibold().color(p.text_primary));
         ui.horizontal_wrapped(|ui| {
             if busy {
                 theme::working(ui, p, "Looking for newer versions…");
@@ -203,7 +204,7 @@ impl ModsApp {
                 ui.set_width(ui.available_width());
                 ui.push_id(("mod_update", &entry.mod_id), |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(&entry.name).size(13.5).strong().color(p.text_primary));
+                        ui.label(RichText::new(&entry.name).size(13.5).semibold().color(p.text_primary));
                         let versions = format!("{} → {}", entry.version, new.version);
                         theme::badge_pill(ui, &versions, p.accent_highlight, p.accent_soft);
                     });

@@ -1,5 +1,6 @@
 //! The top bar: play, add a mod, switch loadout and search.
 
+use crate::theme::Weight as _;
 use super::*;
 use egui::containers::menu::MenuButton;
 
@@ -13,6 +14,9 @@ enum AddModChoice {
 
 /// Narrower windows, or larger text, have no room for every button of the top bar.
 pub(crate) const ROOM_FOR_ALL_BUTTONS: f32 = 560.0;
+
+/// Below this the search is only an icon.
+const ROOM_FOR_SEARCH: f32 = 940.0;
 
 impl ModsApp {
     /// Draws the top bar and acts on its buttons.
@@ -33,18 +37,20 @@ impl ModsApp {
             .frame(
                 egui::Frame::new()
                     .fill(p.bg_panel)
-                    .inner_margin(Margin::symmetric(12, 8))
-                    .stroke(Stroke::new(1.0, p.border_subtle)),
+                    .inner_margin(Margin { left: 12, right: 8, top: 9, bottom: 9 }),
             )
+            .show_separator_line(false)
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    let (logo_rect, _) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
+                    // Equally high with and without buttons, so the page below never moves.
+                    ui.set_min_height(30.0);
+                    let (logo_rect, _) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::hover());
                     theme::draw_brand_logo(ui, logo_rect);
                     if viewport_w >= 860.0 || self.game_dir.is_none() {
                         ui.label(
                             RichText::new("Fable Mod Manager")
-                                .size(16.0)
-                                .strong()
+                                .size(14.0)
+                                .semibold()
                                 .color(p.text_primary),
                         );
                     }
@@ -65,17 +71,14 @@ impl ModsApp {
                     // Too little room for everything: this one moves to Launch options.
                     let show_vanilla = viewport_w >= ROOM_FOR_ALL_BUTTONS;
                     theme::push_right(ui, "toolbar_actions", |ui| {
-                        if theme::icon_button(
-                            ui,
-                            &p,
-                            Icon::Search,
-                            28.0,
-                            "Command palette",
-                            "Find a mod, page or action (Ctrl+K)",
-                            self.command_palette_open,
-                            false,
-                            true,
-                        )
+                        const SEARCH: &str = "Command palette";
+                        const TIP: &str = "Find a mod, page or action (Ctrl+K)";
+                        let open = self.command_palette_open;
+                        if if viewport_w >= ROOM_FOR_SEARCH {
+                            theme::search_opener(ui, &p, 210.0, SEARCH).on_hover_text(TIP)
+                        } else {
+                            theme::icon_button(ui, &p, Icon::Search, 28.0, SEARCH, TIP, open, false, true)
+                        }
                         .clicked()
                         {
                             self.command_palette_open = true;
@@ -248,13 +251,15 @@ pub(super) fn menu(
     p: &Palette,
     content: impl FnOnce(&mut Ui),
 ) -> egui::Response {
-    let mut label = RichText::new(text);
-    if primary {
-        label = label.strong().color(p.on_accent);
-    }
+    let more = text == "…";
+    let color = if primary { p.on_accent } else { p.text_primary };
+    // The arrow and the dots are drawn, so they look the same in every font.
+    let words = text.trim_end_matches(['▾', '…']).trim_end();
+    let label = if more { RichText::new("      ") } else { RichText::new(format!("{words}     ")) };
+    let label = if primary { label.semibold().color(color) } else { label };
     let mut button = egui::Button::new(label).sense(theme::click_sense(ui));
     if primary {
-        button = button.fill(p.accent);
+        button = button.fill(p.accent).stroke(Stroke::NONE);
     }
     // A long menu scrolls in a small window instead of running off its edge.
     let window = ui.ctx().content_rect();
@@ -267,12 +272,30 @@ pub(super) fn menu(
     let scope = egui::UiBuilder::new().scope_id(egui::Id::unique(("menu", name)));
     let (response, _) = ui
         .scope_builder(scope, |ui| {
+            if more {
+                // Quiet until the pointer is near: every row of a list has one.
+                let widgets = &mut ui.visuals_mut().widgets;
+                for state in [&mut widgets.inactive, &mut widgets.hovered, &mut widgets.open] {
+                    state.bg_stroke = Stroke::NONE;
+                }
+                widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
+                widgets.hovered.weak_bg_fill = p.hover;
+            }
             MenuButton::from_button(button).ui(ui, |ui| {
                 menu_items(ui, room.max(200.0), content);
             })
         })
         .inner;
     let enabled = ui.is_enabled();
+    let color = if enabled { color } else { p.text_secondary };
+    let (icon, middle, side) = if more {
+        let color = if response.hovered() { p.text_primary } else { p.text_secondary };
+        ((Icon::More, color), response.rect.center(), 16.0)
+    } else {
+        ((Icon::ChevronDown, color), response.rect.right_center() - vec2(15.0, 0.0), 11.0)
+    };
+    let place = Rect::from_center_size(middle, vec2(side, side));
+    theme::draw_icon(ui.painter(), place, icon.0, icon.1);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
     response
 }

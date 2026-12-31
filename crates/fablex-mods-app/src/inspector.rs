@@ -1,7 +1,8 @@
 //! Right-hand Master-Detail Tabbed Inspector (`Overview`, `Settings`, `Conflicts`, `Files & Logs`)
 //! for the currently selected mod in [`crate::app::ModsApp`].
 
-use egui::{vec2, Color32, CornerRadius, Margin, RichText, Sense, Stroke, Ui};
+use crate::theme::Weight as _;
+use egui::{vec2, CornerRadius, Margin, RichText, Sense, Stroke, Ui};
 use fablex_install::{
     enable_with_dependencies, LoadOrderPin, LoadOrderRule,
     ModListEntry,
@@ -175,8 +176,8 @@ impl ModsApp {
                         ui.add(
                             egui::Label::new(
                                 RichText::new(&entry.name)
-                                    .size(17.5)
-                                    .strong()
+                                    .size(17.0)
+                                    .semibold()
                                     .color(p.text_primary),
                             )
                             .wrap(),
@@ -210,10 +211,10 @@ impl ModsApp {
             };
             if ui
                 .add(
-                    egui::Button::new(RichText::new(status_lbl).size(12.0).strong().color(status_fg))
+                    egui::Button::new(RichText::new(status_lbl).size(12.0).semibold().color(status_fg))
                         .fill(status_bg)
                         .stroke(Stroke::NONE)
-                        .corner_radius(CornerRadius::same(11)),
+                        .corner_radius(CornerRadius::same(6)),
                 )
                 .on_hover_text("Click to switch this mod on or off")
                 .clicked()
@@ -231,72 +232,28 @@ impl ModsApp {
         }
         ui.add_space(8.0);
 
-        // macOS-style Segmented Control Tab Bar
-        let tab_bar = egui::Frame::new()
-            .fill(p.bg_input)
-            .stroke(Stroke::NONE)
-            .corner_radius(CornerRadius::same(9))
-            .inner_margin(Margin::same(3))
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.x = 3.0;
-                ui.spacing_mut().button_padding = egui::vec2(7.0, 4.0);
-                ui.horizontal(|ui| {
-                    let tabs: [(InspectorTab, String); 4] = [
-                        (InspectorTab::Overview, "Overview".to_owned()),
-                        (InspectorTab::Settings, "Mod settings".to_owned()),
-                        (
-                            InspectorTab::Conflicts,
-                            if conflict_count > 0 {
-                                format!("Conflicts ({conflict_count})")
-                            } else {
-                                "Conflicts".to_owned()
-                            },
-                        ),
-                        (InspectorTab::FilesLogs, "Files and logs".to_owned()),
-                    ];
-                    for (tab, label) in tabs {
-                        let active = self.inspector_tab == tab;
-                        let fill = if active {
-                            if p.is_dark {
-                                p.bg_card_hover
-                            } else {
-                                p.bg_card
-                            }
-                        } else {
-                            Color32::TRANSPARENT
-                        };
-                        let stroke = if active {
-                            Stroke::new(1.0, p.border_subtle)
-                        } else {
-                            Stroke::NONE
-                        };
-                        let text_col = if active {
-                            p.text_primary
-                        } else {
-                            p.text_secondary
-                        };
-                        let btn = egui::Button::new(
-                            RichText::new(label).size(12.0).strong().color(text_col),
-                        )
-                        .fill(fill)
-                        .stroke(stroke)
-                        .corner_radius(CornerRadius::same(7));
-                        if ui.add(btn).clicked() {
-                            self.inspector_tab = tab;
-                            if tab == InspectorTab::Settings
-                                && self
-                                    .selected_mod_config
-                                    .as_ref()
-                                    .is_none_or(|c| c.mod_id != selected_id)
-                            {
-                                self.reload_selected_mod_config();
-                            } else if tab == InspectorTab::FilesLogs {
-                                self.refresh_logs();
-                            }
-                        }
-                    }
-                });
-            });
+        let conflicts = if conflict_count > 0 {
+            format!("Conflicts ({conflict_count})")
+        } else {
+            "Conflicts".to_owned()
+        };
+        let tabs = [
+            (InspectorTab::Overview, "Overview"),
+            (InspectorTab::Settings, "Mod settings"),
+            (InspectorTab::Conflicts, conflicts.as_str()),
+            (InspectorTab::FilesLogs, "Files and logs"),
+        ];
+        let tab_bar = ui.horizontal(|ui| theme::segmented(ui, p, &tabs, self.inspector_tab));
+        if let Some(tab) = tab_bar.inner {
+            self.inspector_tab = tab;
+            if tab == InspectorTab::Settings
+                && self.selected_mod_config.as_ref().is_none_or(|c| c.mod_id != selected_id)
+            {
+                self.reload_selected_mod_config();
+            } else if tab == InspectorTab::FilesLogs {
+                self.refresh_logs();
+            }
+        }
         self.tabs_width = tab_bar.response.rect.width();
 
         ui.add_space(8.0);
@@ -391,44 +348,17 @@ impl ModsApp {
                             ui.add_space(4.0);
                         }
                         if let Some(ref author) = entry.author {
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new("Author").size(12.0).color(p.text_muted));
-                                ui.label(
-                                    RichText::new(author).size(12.5).color(p.text_secondary),
-                                );
-                            });
+                            theme::fact_row(ui, p, "Author", author);
                         }
-                        if let Some(ref fmt_line) = format_summary {
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new("Format").size(12.0).color(p.text_muted));
-                                ui.label(
-                                    RichText::new(fmt_line)
-                                        .size(12.0)
-                                        .strong()
-                                        .color(p.accent_highlight),
-                                );
-                            });
+                        if let Some(ref formats) = format_summary {
+                            theme::fact_row(ui, p, "Format", formats);
                         }
                         render_program_files(ui, p, &entry.program_files);
                         if let Some(bytes) = disk_bytes {
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new("Size").size(12.0).color(p.text_muted));
-                                ui.label(
-                                    RichText::new(format_bytes(bytes))
-                                        .size(12.0)
-                                        .color(p.text_secondary),
-                                );
-                            });
+                            theme::fact_row(ui, p, "Size", &format_bytes(bytes));
                         }
                         if let Some(ref marker) = entry.install_marker {
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new("Source").size(12.0).color(p.text_muted));
-                                ui.label(
-                                    RichText::new(&marker.archive_name)
-                                        .size(12.5)
-                                        .color(p.text_secondary),
-                                );
-                            });
+                            theme::fact_row(ui, p, "Source", &marker.archive_name);
                         } else {
                             ui.add_space(2.0);
                             egui::Frame::new()
@@ -453,7 +383,7 @@ impl ModsApp {
                     let text = format!("Update available: {}", new.version);
                     ui.add_space(8.0);
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(text).strong().color(p.accent_highlight));
+                        ui.label(RichText::new(text).semibold().color(p.accent_highlight));
                         if ui.button("See update").clicked() {
                             show_updates = true;
                         }
@@ -476,14 +406,14 @@ impl ModsApp {
                                     "Wrong order: this loads before {}, which it needs",
                                     all_names(&late_deps)
                                 ))
-                                .strong(),
+                                .semibold(),
                             );
                             ui.add_space(4.0);
                             if ui
                                 .add(
                                     egui::Button::new(
                                         RichText::new("Fix load order")
-                                            .strong()
+                                            .semibold()
                                             .color(p.on_accent),
                                     )
                                     .fill(p.accent),
@@ -505,7 +435,7 @@ impl ModsApp {
                             ui.label(
                                 RichText::new("Needed mods")
                                     .size(12.0)
-                                    .strong()
+                                    .semibold()
                                     .color(p.text_secondary),
                             );
                             let here: Vec<&String> =
@@ -578,7 +508,7 @@ impl ModsApp {
                         let lbl = ui.label(
                             RichText::new("Mod notes")
                                 .size(12.0)
-                                .strong()
+                                .semibold()
                                 .color(p.text_secondary),
                         );
                         ui.add_space(4.0);
@@ -617,46 +547,19 @@ impl ModsApp {
                         ui.label(
                             RichText::new("Load order rules")
                                 .size(12.0)
-                                .strong()
+                                .semibold()
                                 .color(p.text_secondary),
                         );
                         ui.add_space(5.0);
-                        ui.horizontal_wrapped(|ui| {
-                            for (pin_opt, label) in [
-                                (Some(LoadOrderPin::Top), "Always first"),
-                                (Some(LoadOrderPin::Bottom), "Always last"),
-                                (None, "Automatic"),
-                            ] {
-                                let active = cur_pin == pin_opt;
-                                if ui
-                                    .add(
-                                        egui::Button::new(
-                                            RichText::new(label)
-                                                .size(12.0)
-                                                .strong()
-                                                .color(if active {
-                                                    p.accent_highlight
-                                                } else {
-                                                    p.text_secondary
-                                                }),
-                                        )
-                                        .fill(if active {
-                                            p.accent_soft
-                                        } else {
-                                            p.bg_input
-                                        })
-                                        .stroke(Stroke::NONE)
-                                        .corner_radius(CornerRadius::same(8)),
-                                    )
-                                    .clicked()
-                                {
-                                    pin_change = Some(pin_opt);
-                                }
-                            }
-                        });
+                        let pins = [
+                            (Some(LoadOrderPin::Top), "Always first"),
+                            (Some(LoadOrderPin::Bottom), "Always last"),
+                            (None, "Automatic"),
+                        ];
+                        ui.horizontal(|ui| pin_change = theme::segmented(ui, p, &pins, cur_pin));
                         if !other_mods.is_empty() {
                             ui.add_space(5.0);
-                            ui.menu_button("Load after… ▾", |ui| {
+                            ui.menu_button("Load after…", |ui| {
                                 for target in &other_mods {
                                     if ui.button(format!("Load after {target}")).clicked() {
                                         add_after_rule = Some(target.clone());
@@ -725,7 +628,7 @@ impl ModsApp {
                     ui.label(
                         RichText::new("Problems")
                             .size(12.5)
-                            .strong()
+                            .semibold()
                             .color(p.text_secondary),
                     );
                     ui.add_space(4.0);
@@ -746,7 +649,7 @@ impl ModsApp {
                                 ui.set_width(ui.available_width());
                                 ui.colored_label(
                                     color,
-                                    RichText::new(&said.text).strong(),
+                                    RichText::new(&said.text).semibold(),
                                 );
                                 if !said.fix.is_empty() {
                                     ui.label(&said.fix);
@@ -896,7 +799,7 @@ impl ModsApp {
                     ui.set_width(ui.available_width());
                     ui.label(
                         RichText::new("No settings")
-                            .strong()
+                            .semibold()
                             .color(p.text_secondary),
                     );
                     ui.add_space(4.0);
@@ -986,7 +889,7 @@ impl ModsApp {
                         ui.add_space(2.0);
                         ui.label(
                             RichText::new(config_editor::readable_key(sec))
-                                .strong()
+                                .semibold()
                                 .color(p.text_secondary),
                         );
                         ui.add_space(4.0);
@@ -1028,7 +931,7 @@ impl ModsApp {
                                             }
                                         }
                                         ConfigValue::Int(n) => {
-                                            let lbl = ui.label(RichText::new(&label).strong()).on_hover_text(&raw);
+                                            let lbl = ui.label(RichText::new(&label).semibold()).on_hover_text(&raw);
                                             let (range, step) = match kind {
                                                 Some(SettingKind::Int { min, max, step }) => {
                                                     (min..=max, step.max(1))
@@ -1040,7 +943,7 @@ impl ModsApp {
                                             }
                                         }
                                         ConfigValue::Float(f) => {
-                                            let lbl = ui.label(RichText::new(&label).strong()).on_hover_text(&raw);
+                                            let lbl = ui.label(RichText::new(&label).semibold()).on_hover_text(&raw);
                                             let (range, step) = match kind {
                                                 Some(SettingKind::Float { min, max, step }) => {
                                                     (min..=max, step.filter(|s| *s > 0.0))
@@ -1053,7 +956,7 @@ impl ModsApp {
                                             }
                                         }
                                         ConfigValue::Text(s) => {
-                                            let lbl = ui.label(RichText::new(&label).strong()).on_hover_text(&raw);
+                                            let lbl = ui.label(RichText::new(&label).semibold()).on_hover_text(&raw);
                                             if let Some(SettingKind::Enum { options }) = &kind {
                                                 let shown = options
                                                     .iter()
@@ -1120,7 +1023,7 @@ impl ModsApp {
         ui.horizontal_wrapped(|ui| {
             if ui
                 .add(
-                    egui::Button::new(RichText::new("Save settings").strong().color(p.on_accent))
+                    egui::Button::new(RichText::new("Save settings").semibold().color(p.on_accent))
                         .fill(p.accent)
                         .stroke(Stroke::NONE)
                         .corner_radius(CornerRadius::same(8)),
@@ -1353,7 +1256,7 @@ impl ModsApp {
                     ui.add_space(4.0);
                     ui.label(
                         RichText::new(format!("Ignored files ({})", hidden_files.len()))
-                            .strong()
+                            .semibold()
                             .color(p.text_secondary),
                     );
                     for f in hidden_files {
@@ -1435,7 +1338,7 @@ impl ModsApp {
                         ui.set_width(ui.available_width());
                         ui.label(
                             RichText::new(format!("Mod files ({})", files.len()))
-                                .strong()
+                                .semibold()
                                 .color(p.text_primary),
                         );
                         ui.add_space(4.0);
@@ -1494,7 +1397,7 @@ impl ModsApp {
                         ui.horizontal(|ui| {
                             ui.label(
                                 RichText::new(format!("Recent logs ({})", mod_logs.len()))
-                                    .strong()
+                                    .semibold()
                                     .color(p.text_primary),
                             );
                             if ui.button("Refresh mod logs").clicked() {
@@ -1521,7 +1424,7 @@ impl ModsApp {
                                 ui.horizontal_wrapped(|ui| {
                                     ui.colored_label(
                                         color,
-                                        RichText::new(log.level.label()).size(12.0).strong(),
+                                        RichText::new(log.level.label()).size(12.0).semibold(),
                                     );
                                     ui.label(RichText::new(&log.message).size(12.5));
                                 });

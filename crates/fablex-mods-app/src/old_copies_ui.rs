@@ -1,6 +1,7 @@
 //! Reviewing and clearing old mod copies, backups and modpacks. Only what the player ticked is
 //! cleared, and it goes to the Recycle Bin. What does not fit there is asked about again.
 
+use crate::theme::Weight as _;
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -243,7 +244,7 @@ impl ModsApp {
                     ui.add_space(6.0);
                     ui.label(
                         RichText::new(format!("{} ({})", title(copy), format_bytes(copy.bytes)))
-                            .strong(),
+                            .semibold(),
                     );
                     ui.label(RichText::new(why).size(12.0).color(p.text_secondary));
                 }
@@ -318,7 +319,7 @@ fn render_group(ui: &mut Ui, p: &Palette, group: &[OldCopy], chosen: &mut BTreeS
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             let total = format_bytes(size_of(group.iter()));
-            ui.label(RichText::new(format!("{name}: {total}")).strong().color(p.text_primary));
+            ui.label(RichText::new(format!("{name}: {total}")).semibold().color(p.text_primary));
             ui.label(RichText::new(note).size(12.0).color(p.text_secondary));
             for copy in group {
                 let mut on = chosen.contains(&copy.path);

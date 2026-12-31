@@ -7,6 +7,7 @@
 //! - Read-only Text/Script File Preview modal (`render_file_preview_modal`)
 //! - `?` Keyboard Shortcuts overlay (`render_shortcuts_overlay_modal`)
 
+use crate::theme::Weight as _;
 use crate::wording::count;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -22,7 +23,7 @@ use crate::history;
 use crate::inspector::InspectorTab;
 use crate::mod_insights::format_bytes;
 use crate::power_tools::{self, DownloadStatus, ScaffoldModRequest};
-use crate::theme::{self, Palette};
+use crate::theme::{self, Icon, Palette};
 
 impl ModsApp {
     /// Looks for mods in the downloads folder, in the background.
@@ -76,7 +77,7 @@ impl ModsApp {
                 ui.label(
                     RichText::new("Downloaded mods")
                         .size(15.0)
-                        .strong()
+                        .semibold()
                         .color(p.text_primary),
                 );
                 ui.label(
@@ -102,7 +103,7 @@ impl ModsApp {
                         .add(
                             egui::Button::new(
                                 RichText::new("Find mods")
-                                    .strong()
+                                    .semibold()
                                     .color(p.on_accent),
                             )
                             .fill(p.accent)
@@ -139,7 +140,7 @@ impl ModsApp {
                                     "Install {}",
                                     count(actionable_count, "new or updated mod", "new or updated mods")
                                 ))
-                                .strong()
+                                .semibold()
                                 .color(p.accent_highlight),
                             )
                             .fill(p.accent_soft)
@@ -157,17 +158,14 @@ impl ModsApp {
         if self.is_reading(&LibraryRead::FindDownloads) {
             theme::working(ui, p, LibraryRead::FindDownloads.label());
         } else if self.tools.scanned_downloads.is_empty() {
-            theme::card_frame(p, false, 11)
-                .inner_margin(Margin::same(14))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(
-                        RichText::new(
-                            "No mods found here. Choose another folder and press Find mods.",
-                        )
-                        .color(p.text_muted),
-                    );
-                });
+            theme::empty_state(
+                ui,
+                p,
+                Icon::Folder,
+                "No mods found here",
+                "Choose another folder and press Find mods.",
+                |_| {},
+            );
         } else {
             for item in &self.tools.scanned_downloads {
                 theme::card_frame(p, false, 11)
@@ -178,7 +176,7 @@ impl ModsApp {
                             ui.label(
                                 RichText::new(&item.name)
                                     .size(14.0)
-                                    .strong()
+                                    .semibold()
                                     .color(p.text_primary),
                             );
                             ui.label(
@@ -294,7 +292,7 @@ impl ModsApp {
                     ui.label(
                         RichText::new("What changed")
                             .size(15.0)
-                            .strong()
+                            .semibold()
                             .color(p.text_primary),
                     );
                     theme::badge_pill(
@@ -404,7 +402,7 @@ impl ModsApp {
                 });
                 theme::dialog_footer(ui, |ui| {
                     ui.horizontal(|ui| {
-                        let clear = RichText::new("Delete the history").strong().color(theme::ON_DANGER);
+                        let clear = RichText::new("Delete the history").semibold().color(theme::ON_DANGER);
                         if ui.add(egui::Button::new(clear).fill(theme::DANGER)).clicked() {
                             answer = Some(true);
                         }
@@ -450,7 +448,7 @@ impl ModsApp {
                 ui.label(
                     RichText::new("Check mod files")
                         .size(15.0)
-                        .strong()
+                        .semibold()
                         .color(p.text_primary),
                 );
                 ui.label(
@@ -470,7 +468,7 @@ impl ModsApp {
                             idle,
                             egui::Button::new(
                                 RichText::new("Remember current files")
-                                    .strong()
+                                    .semibold()
                                     .color(p.on_accent),
                             )
                             .fill(p.accent)
@@ -521,7 +519,7 @@ impl ModsApp {
                         .inner_margin(Margin::same(10))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
-                            ui.colored_label(col, RichText::new(title).strong());
+                            ui.colored_label(col, RichText::new(title).semibold());
                             for f in rep.modified.iter().take(6) {
                                 ui.label(
                                     RichText::new(format!("Modified: {f}"))
@@ -574,7 +572,7 @@ impl ModsApp {
                         ui.label(
                             RichText::new(&audit.name)
                                 .size(13.5)
-                                .strong()
+                                .semibold()
                                 .color(p.text_primary),
                         );
                         render_trust_badge(ui, p, audit.trust_level);
@@ -595,7 +593,7 @@ impl ModsApp {
                                 RichText::new(&bin.rel_path)
                                     .size(12.0)
                                     .monospace()
-                                    .strong()
+                                    .semibold()
                                     .color(p.coral),
                             );
                             theme::badge_pill(
@@ -659,7 +657,7 @@ impl ModsApp {
                 ui.label(
                     RichText::new("Your new mod")
                         .size(15.0)
-                        .strong()
+                        .semibold()
                         .color(p.text_primary),
                 );
                 ui.label(
@@ -806,7 +804,7 @@ impl ModsApp {
                     ui.label(
                         RichText::new(&diff.rel_path)
                             .monospace()
-                            .strong()
+                            .semibold()
                             .color(p.text_primary),
                     );
                     theme::badge_pill(
@@ -910,7 +908,7 @@ impl ModsApp {
                     ui.label(
                         RichText::new(format!("{}/{}", preview.mod_id, preview.rel_path))
                             .monospace()
-                            .strong()
+                            .semibold()
                             .color(p.text_primary),
                     );
                     theme::badge_pill(
@@ -1046,7 +1044,7 @@ impl ModsApp {
                 ui.label(
                     RichText::new("Measured on this PC")
                         .size(15.0)
-                        .strong()
+                        .semibold()
                         .color(p.text_primary),
                 );
                 ui.label(
@@ -1075,7 +1073,7 @@ impl ModsApp {
                             ),
                         ] {
                             ui.label(RichText::new(label).color(p.text_secondary));
-                            ui.label(RichText::new(value).strong().color(p.text_primary));
+                            ui.label(RichText::new(value).semibold().color(p.text_primary));
                             ui.end_row();
                         }
                     });
@@ -1095,7 +1093,7 @@ impl ModsApp {
         ui.label(
             RichText::new("What each mod contains")
                 .size(15.0)
-                .strong()
+                .semibold()
                 .color(p.text_primary),
         );
         ui.add_space(4.0);
@@ -1104,7 +1102,7 @@ impl ModsApp {
         }
         for m in &report.per_mod {
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(&m.name).strong().color(p.text_primary));
+                ui.label(RichText::new(&m.name).semibold().color(p.text_primary));
                 ui.label(
                     RichText::new(format!(
                         "{}, {}",

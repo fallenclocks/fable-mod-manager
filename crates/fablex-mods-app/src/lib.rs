@@ -47,6 +47,10 @@ pub mod history;
 #[cfg(windows)]
 mod home_dashboard;
 #[cfg(windows)]
+mod icons;
+#[cfg(windows)]
+mod parts;
+#[cfg(windows)]
 pub mod importer;
 #[cfg(windows)]
 mod inspector;

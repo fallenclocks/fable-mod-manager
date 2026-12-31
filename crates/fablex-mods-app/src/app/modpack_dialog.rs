@@ -1,6 +1,7 @@
 //! The preview of a friend's modpack, or of a backup of the player's own setup. Nothing changes before the player confirms, and the setup in
 //! use stays as it is until they apply the new loadout.
 
+use crate::theme::Weight as _;
 use fablex_install::{commit_modpack, AddedModpack, ModpackPlan, PackMod, PackModState};
 use fablex_scene::Diagnostic;
 
@@ -44,7 +45,7 @@ const fn can_replace(state: &PackModState) -> bool {
 /// A part of the preview that can be folded. Not drawn when there is nothing in it.
 fn section(ui: &mut Ui, title: &str, many: usize, open: bool, content: impl FnOnce(&mut Ui)) {
     if many > 0 {
-        egui::CollapsingHeader::new(RichText::new(format!("{title} ({many})")).strong())
+        egui::CollapsingHeader::new(RichText::new(format!("{title} ({many})")).semibold())
             .id_salt(("modpack", title))
             .default_open(open)
             .show(ui, content);
@@ -196,7 +197,7 @@ impl ModsApp {
         theme::dialog(title, 500.0).show(ctx, |ui| {
             theme::dialog_body(ui, |ui| {
                 let plan = &prompt.plan;
-                ui.label(RichText::new(&plan.name).size(16.0).strong().color(p.text_primary));
+                ui.label(RichText::new(&plan.name).size(16.0).semibold().color(p.text_primary));
                 note(ui, p, &summary(plan));
                 let file = plan.source_path().file_name().unwrap_or_default().to_string_lossy();
                 ui.label(RichText::new(format!("From: {file}")).size(12.0).color(p.text_muted))

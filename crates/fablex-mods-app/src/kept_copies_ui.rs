@@ -1,5 +1,6 @@
 //! Dialog about old mod copies stranded by an install that never finished.
 
+use crate::theme::Weight as _;
 use std::path::{Path, PathBuf};
 
 use egui::RichText;
@@ -95,7 +96,7 @@ impl ModsApp {
                     let it = if copies.len() == 1 { "it" } else { name };
                     ui.label(
                         RichText::new(not_installed_text(copy))
-                            .strong()
+                            .semibold()
                             .color(p.gold),
                     );
                     let version = copy

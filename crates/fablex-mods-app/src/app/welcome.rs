@@ -1,5 +1,6 @@
 //! The first-run welcome screen, shown until a game folder is chosen.
 
+use crate::theme::Weight as _;
 use super::*;
 
 impl ModsApp {
@@ -27,7 +28,7 @@ impl ModsApp {
                                 ui.label(
                                     RichText::new("Welcome to Fable Mod Manager")
                                         .size(20.0)
-                                        .strong()
+                                        .semibold()
                                         .color(p.text_primary),
                                 );
                                 ui.label(

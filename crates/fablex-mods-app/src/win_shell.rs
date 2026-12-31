@@ -518,6 +518,16 @@ pub fn load_windows_fonts() -> FontDefinitions {
         }
     }
 
+    // Titles and names. Without this file they look like all other text.
+    let mut semibold_names = Vec::new();
+    if let Ok(bytes) = fs::read(fonts_dir.join("seguisb.ttf")) {
+        defs.font_data
+            .insert("segoe_semibold".to_owned(), Arc::new(FontData::from_owned(bytes)));
+        semibold_names.push("segoe_semibold".to_owned());
+    }
+    semibold_names.extend(prop_names.iter().cloned());
+    defs.families.insert(crate::parts::semibold_family(), semibold_names);
+
     let mut mono_names = Vec::new();
     if let Ok(bytes) = fs::read(fonts_dir.join("consola.ttf")) {
         defs.font_data

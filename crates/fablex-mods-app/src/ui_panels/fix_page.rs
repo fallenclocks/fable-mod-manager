@@ -10,8 +10,8 @@ enum FixLink {
     Tool(ToolsTab),
 }
 
-/// Title, short description and target of one row.
-type FixEntry<'a> = (&'a str, &'a str, FixLink);
+/// Icon, title, short description and target of one row.
+type FixEntry<'a> = (Icon, &'a str, &'a str, FixLink);
 
 impl ModsApp {
     /// Whether **Fix a problem** is on screen and has `item` in its list.
@@ -89,21 +89,25 @@ impl ModsApp {
                         "Find the cause",
                         vec![
                             (
+                                Icon::Doctor,
                                 "Check my setup",
                                 "Looks at the game, FableExt and every mod, and explains what is wrong.",
                                 FixLink::Page(ActivePage::Doctor),
                             ),
                             (
+                                Icon::Bisector,
                                 "Find a crashing mod",
                                 "Switches mods off in turns until the one that crashes is left.",
                                 FixLink::Page(ActivePage::Bisector),
                             ),
                             (
+                                Icon::Logs,
                                 "Game logs",
                                 "Errors and warnings from the last time you played.",
                                 FixLink::Page(ActivePage::Logs),
                             ),
                             (
+                                Icon::DataTree,
                                 "File conflicts",
                                 &conflicts_text,
                                 FixLink::Page(ActivePage::DataConflicts),
@@ -113,7 +117,7 @@ impl ModsApp {
                     (
                         "Undo and protect",
                         [ToolsTab::CleanVanilla, ToolsTab::SaveGuard, ToolsTab::History]
-                            .map(|t| (t.title(), t.summary(), FixLink::Tool(t)))
+                            .map(|t| (t.icon(), t.title(), t.summary(), FixLink::Tool(t)))
                             .to_vec(),
                     ),
                     (
@@ -124,25 +128,23 @@ impl ModsApp {
                             ToolsTab::Benchmark,
                             ToolsTab::RuntimeF10,
                         ]
-                        .map(|t| (t.title(), t.summary(), FixLink::Tool(t)))
+                        .map(|t| (t.icon(), t.title(), t.summary(), FixLink::Tool(t)))
                         .to_vec(),
                     ),
                 ];
                 for (title, links) in groups {
-                    ui.add_space(8.0);
-                    ui.label(
-                        RichText::new(title)
-                            .size(15.0)
-                            .strong()
-                            .color(p.text_primary),
-                    );
-                    for (name, detail, link) in links {
-                        let enabled =
-                            ready || matches!(link, FixLink::Page(ActivePage::Doctor));
-                        if theme::list_row(ui, p, None, name, detail, None, enabled).clicked() {
-                            open = Some(link);
+                    theme::group_title(ui, p, title);
+                    theme::list_group(ui, p, |ui| {
+                        for (icon, name, detail, link) in links {
+                            let enabled =
+                                ready || matches!(link, FixLink::Page(ActivePage::Doctor));
+                            if theme::list_row(ui, p, Some(icon), name, detail, None, enabled)
+                                .clicked()
+                            {
+                                open = Some(link);
+                            }
                         }
-                    }
+                    });
                 }
             });
 

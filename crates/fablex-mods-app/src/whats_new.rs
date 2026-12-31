@@ -1,6 +1,7 @@
 //! What changed since the last time: shown once after an update, and again from Settings.
 //! The notes are part of the app, so nothing is downloaded for them.
 
+use crate::theme::Weight as _;
 use egui::RichText;
 
 use crate::app::ModsApp;
@@ -120,7 +121,7 @@ impl ModsApp {
             theme::dialog_body(ui, |ui| {
                 for notes in NOTES.iter().filter(|n| n.number > since) {
                     for (title, text) in notes.changes {
-                        ui.label(RichText::new(*title).strong().color(p.text_primary));
+                        ui.label(RichText::new(*title).semibold().color(p.text_primary));
                         ui.label(RichText::new(*text).color(p.text_secondary));
                         ui.add_space(8.0);
                     }

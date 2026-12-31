@@ -511,7 +511,7 @@ fn in_app_log_viewer_parses_filters_and_opens_raw_log() {
     harness.run();
     assert_eq!(opened.lock().unwrap().as_slice(), &[jsonl_path]);
 
-    harness.get_by_label("‹ Back to Fix a problem").click();
+    harness.get_by_label("Back to Fix a problem").click();
     harness.run();
     assert!(harness.query_by_label("Open log file").is_none());
 }

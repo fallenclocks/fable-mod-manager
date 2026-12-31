@@ -1,5 +1,6 @@
 //! The Mods page: filters and the mod list.
 
+use crate::theme::Weight as _;
 use crate::wording::count;
 use super::header::{menu, menu_items};
 use super::*;
@@ -30,26 +31,35 @@ impl ModsApp {
 
         if total_count > 0 {
             ui.horizontal_wrapped(|ui| {
-                for (filter, label) in [
-                    (ModListFilter::All, format!("All ({total_count})")),
-                    (ModListFilter::Enabled, format!("On ({enabled_count})")),
-                    (ModListFilter::Disabled, format!("Off ({disabled_count})")),
-                ] {
-                    if ui.selectable_label(self.mod_filter == filter, label).clicked() {
-                        self.mod_filter = filter;
-                    }
+                let (all, on, off) = (
+                    format!("All ({total_count})"),
+                    format!("On ({enabled_count})"),
+                    format!("Off ({disabled_count})"),
+                );
+                let choices = [
+                    (ModListFilter::All, all.as_str()),
+                    (ModListFilter::Enabled, on.as_str()),
+                    (ModListFilter::Disabled, off.as_str()),
+                ];
+                if let Some(filter) = theme::segmented(ui, p, &choices, self.mod_filter) {
+                    self.mod_filter = filter;
                 }
 
                 let search = ui.add(
                     egui::TextEdit::singleline(&mut self.search_query)
-                        .desired_width(if low && self.bulk_select_mode { 90.0 } else { 150.0 })
+                        .desired_width(if low && self.bulk_select_mode { 70.0 } else { 140.0 })
                         // Room for the button that clears it, so nothing beside it ever moves.
-                        .margin(Margin { left: 8, right: 28, top: 4, bottom: 4 })
+                        .margin(Margin { left: 28, right: 28, top: 6, bottom: 6 })
                         .hint_text("Search mods"),
                 );
                 search.widget_info(|| {
                     egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Search mods")
                 });
+                let glass = Rect::from_center_size(
+                    pos2(search.rect.left() + 15.0, search.rect.center().y),
+                    vec2(13.0, 13.0),
+                );
+                theme::draw_icon(ui.painter(), glass, Icon::Search, p.text_muted);
                 if self.search_focus_pending {
                     search.request_focus();
                     self.search_focus_pending = false;
@@ -235,7 +245,7 @@ impl ModsApp {
                         ui.horizontal_wrapped(|ui| {
                             ui.label(
                                 RichText::new(format!("Selected: {}", self.bulk_selected.len()))
-                                    .strong()
+                                    .semibold()
                                     .color(p.accent_highlight),
                             );
                             bulk_action = self.bulk_buttons(ui, &mods_snapshot);
@@ -276,14 +286,14 @@ impl ModsApp {
         }
 
         if mods_snapshot.is_empty() {
-            theme::page_header(
+            theme::empty_state(
                 ui,
                 p,
+                Icon::Mods,
                 "No mods yet",
                 "Add a .zip, .7z or .rar file, or a folder. You can also drop one anywhere on this window.",
-                None,
+                |ui| self.add_mod_menu(ui, p, "Add your first mod", !game_running),
             );
-            self.add_mod_menu(ui, p, "Add your first mod", !game_running);
             self.last_visible_mod_ids.clear();
             return;
         }
@@ -404,8 +414,14 @@ impl ModsApp {
         let mut copy_mod_id_req: Option<String> = None;
 
         if visible_mods.is_empty() {
-            ui.add_space(12.0);
-            ui.label(RichText::new("No mods match the current filter.").color(p.text_muted));
+            theme::empty_state(
+                ui,
+                p,
+                Icon::Search,
+                "No mods match the current filter.",
+                "Try another word, or show all mods.",
+                |_| {},
+            );
         } else {
             let separators = self.mod_layout.separators.clone();
             let has_categories = !separators.is_empty();
@@ -416,6 +432,7 @@ impl ModsApp {
             let list = list
                 .id_salt("mod_list_scroll")
                 .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
                     if has_categories {
                         let mut rendered_ids = BTreeSet::new();
                         for (sep_idx, sep) in separators.iter().enumerate() {
@@ -439,7 +456,6 @@ impl ModsApp {
                             let header = ui.scope_builder(header, |ui| {
                             egui::Frame::new()
                                 .fill(cat_bg)
-                                .stroke(Stroke::new(1.0, cat_fg.linear_multiply(0.45)))
                                 .corner_radius(CornerRadius::same(7))
                                 .inner_margin(Margin::symmetric(8, 4))
                                 .show(ui, |ui| {
@@ -454,7 +470,7 @@ impl ModsApp {
                                                         group.len()
                                                     ))
                                                     .size(12.5)
-                                                    .strong()
+                                                    .semibold()
                                                     .color(cat_fg),
                                                 )
                                                 .fill(Color32::TRANSPARENT)
@@ -801,7 +817,7 @@ impl ModsApp {
             }
             _ => {
                 if overridden > 0
-                    && chip(ui, format!("Overridden by {overridden}"), p.gold, p.gold_soft)
+                    && chip(ui, format!("Overridden by {overridden}"), p.text_secondary, p.hover)
                 {
                     *select_request = Some((id.clone(), Some(InspectorTab::Conflicts)));
                 }
@@ -969,26 +985,22 @@ impl ModsApp {
         let was_hovered = ui.data(|d| d.get_temp::<bool>(hover_id).unwrap_or(false));
         let emphasize_actions = is_selected || was_hovered;
 
-        let card_radius = if compact { 9 } else { 12 };
-        let mut frame = theme::card_frame(p, is_selected, card_radius).inner_margin(if compact {
-            Margin {
-                left: 12,
-                right: 8,
-                top: 5,
-                bottom: 5,
-            }
+        // Rows lie flat on the page. Only the chosen one and the one below the pointer have a fill.
+        let fill = if is_selected {
+            p.bg_card_selected
+        } else if was_hovered {
+            p.hover
         } else {
-            Margin {
-                left: 14,
-                right: 11,
-                top: 10,
-                bottom: 10,
-            }
-        });
-
-        if was_hovered && !is_selected {
-            frame = frame.fill(p.bg_card_hover);
-        }
+            Color32::TRANSPARENT
+        };
+        let frame = egui::Frame::new()
+            .fill(fill)
+            .corner_radius(CornerRadius::same(8))
+            .inner_margin(if compact {
+                Margin { left: 10, right: 6, top: 4, bottom: 4 }
+            } else {
+                Margin { left: 10, right: 8, top: 10, bottom: 10 }
+            });
 
         let row_facts = RowFacts {
             by_load_order,
@@ -1054,12 +1066,16 @@ impl ModsApp {
                 };
                 let title = egui::Label::new(
                     RichText::new(&entry.name)
-                        .size(14.0)
-                        .strong()
+                        .size(13.5)
+                        .semibold()
                         .color(title_col),
                 )
                 .truncate()
                 .sense(if tab_stop { Sense::click() } else { Sense::CLICK });
+                if compact && ui.available_width() >= 300.0 {
+                    let (emblem, _) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::hover());
+                    theme::draw_mod_emblem(ui.painter(), emblem, p, primary_tag, !entry.player_off);
+                }
                 if compact {
                     // The right side is placed first, so a long name is shortened instead of
                     // pushing the buttons out of view.
@@ -1067,6 +1083,10 @@ impl ModsApp {
                         menu(ui, "…", &format!("More for {}", entry.mod_id), false, p, |ui| {
                             menu_action = row_menu(ui, p, entry, &row_facts).or(menu_action);
                         });
+                        if !entry.version.is_empty() && ui.available_width() >= 260.0 {
+                            let version = RichText::new(format!("v{}", entry.version));
+                            ui.label(version.size(12.0).color(p.text_muted));
+                        }
                         self.render_row_problem(ui, p, entry, select_request, enable_deps_mod);
                         self.render_unsaved_badge(ui, p, entry, select_request);
                         if is_fav {
@@ -1245,11 +1265,11 @@ impl ModsApp {
                             if ui
                                 .add(
                                     egui::Button::new(
-                                        RichText::new(tag.label()).size(12.0).strong().color(fg),
+                                        RichText::new(tag.label()).size(12.0).semibold().color(fg),
                                     )
                                     .fill(bg)
                                     .stroke(Stroke::NONE)
-                                    .corner_radius(CornerRadius::same(11))
+                                    .corner_radius(CornerRadius::same(6))
 .sense(theme::click_sense(ui)),
                                 )
                                 .on_hover_text("Change this mod's settings")
@@ -1282,7 +1302,7 @@ impl ModsApp {
                             )
                             .fill(p.bg_input)
                             .stroke(Stroke::NONE)
-                            .corner_radius(CornerRadius::same(11))
+                            .corner_radius(CornerRadius::same(6))
 .sense(theme::click_sense(ui)),
                         );
                         if badge.on_hover_text(note).clicked() {
@@ -1301,12 +1321,12 @@ impl ModsApp {
                                             conf.overrides_mods.len()
                                         ))
                                         .size(12.0)
-                                        .strong()
+                                        .semibold()
                                         .color(p.accent_highlight),
                                     )
                                     .fill(p.accent_soft)
                                     .stroke(Stroke::NONE)
-                                    .corner_radius(CornerRadius::same(11))
+                                    .corner_radius(CornerRadius::same(6))
 .sense(theme::click_sense(ui)),
                                 )
                                 .clicked()
@@ -1323,12 +1343,12 @@ impl ModsApp {
                                             conf.overridden_by_mods.len()
                                         ))
                                         .size(12.0)
-                                        .strong()
-                                        .color(p.gold),
+                                        .semibold()
+                                        .color(p.text_secondary),
                                     )
-                                    .fill(p.gold_soft)
+                                    .fill(p.hover)
                                     .stroke(Stroke::NONE)
-                                    .corner_radius(CornerRadius::same(11))
+                                    .corner_radius(CornerRadius::same(6))
 .sense(theme::click_sense(ui)),
                                 )
                                 .clicked()
@@ -1351,12 +1371,12 @@ impl ModsApp {
                                                 disabled_deps.len()
                                             ))
                                             .size(12.0)
-                                            .strong()
+                                            .semibold()
                                             .color(p.on_accent),
                                         )
                                         .fill(p.accent)
                                         .stroke(Stroke::NONE)
-                                        .corner_radius(CornerRadius::same(11))
+                                        .corner_radius(CornerRadius::same(6))
 .sense(theme::click_sense(ui)),
                                     )
                                     .clicked()
@@ -1449,38 +1469,31 @@ impl ModsApp {
         }
 
         let dragging = egui::DragAndDrop::payload::<usize>(ui.ctx());
-        // Paint subtle hover lift border + crisp 3px left status stripe on the card
         let hovered = dragging.is_none() && ui.rect_contains_pointer(card_rect);
         if hovered != was_hovered {
             ui.data_mut(|d| d.insert_temp(hover_id, hovered));
             ui.ctx().request_repaint();
         }
-        if hovered && !is_selected {
-            ui.painter().rect_stroke(
-                card_rect,
-                CornerRadius::same(card_radius),
-                Stroke::new(1.0, p.border_strong),
-                egui::StrokeKind::Inside,
-            );
-        }
-        let stripe_col = match &entry.state {
-            ModLoadState::On if is_selected => p.accent_highlight,
-            ModLoadState::On => p.accent,
-            ModLoadState::NotLoaded { .. } => p.coral,
-            ModLoadState::OmittedFromLoadOrder => p.gold,
-            ModLoadState::OffByPlayer | ModLoadState::OffInManager => {
-                p.text_muted.linear_multiply(0.4)
-            }
+        // The switch already says on or off. Only a mod that should load and does not gets a mark.
+        let trouble = match &entry.state {
+            ModLoadState::NotLoaded { .. } => Some(p.coral),
+            ModLoadState::OmittedFromLoadOrder => Some(p.gold),
+            _ => None,
         };
-        let stripe_pad = if compact { 6.0 } else { 10.0 };
-        let stripe = Rect::from_min_max(
-            pos2(card_rect.left() + 2.0, card_rect.top() + stripe_pad),
-            pos2(card_rect.left() + 4.8, card_rect.bottom() - stripe_pad),
-        );
-        ui.painter()
-            .rect_filled(stripe, CornerRadius::same(2), stripe_col);
+        if let Some(color) = trouble {
+            let mark = Rect::from_min_max(
+                pos2(card_rect.left() + 1.0, card_rect.top() + 9.0),
+                pos2(card_rect.left() + 4.0, card_rect.bottom() - 9.0),
+            );
+            ui.painter().rect_filled(mark, CornerRadius::same(2), color);
+        }
+        if !compact {
+            let across = (card_rect.left() + 10.0)..=(card_rect.right() - 10.0);
+            let line = Stroke::new(1.0, p.border_subtle);
+            ui.painter().hline(across, card_rect.bottom() + 1.0, line);
+        }
 
-        let gap = if compact { 4.0 } else { 7.5 };
+        let gap = if compact { 1.0 } else { 2.0 };
         if let Some(from) = dragging {
             // Half of the space between two rows belongs to each of them.
             let reach = card_rect.expand2(vec2(0.0, (gap + ui.spacing().item_spacing.y) / 2.0));
@@ -1509,7 +1522,7 @@ fn order_handle(
     total_count: usize,
     can_reorder: bool,
 ) -> egui::Response {
-    let font = egui::FontId::monospace(12.0);
+    let font = egui::FontId::proportional(12.0);
     let digits = total_count.to_string().len();
     let widest = ui.painter().layout_no_wrap(
         format!("#{}", "0".repeat(digits)),
@@ -1517,7 +1530,7 @@ fn order_handle(
         p.text_muted,
     );
     // Every number takes the same width, so all switches and names line up.
-    let size = vec2(widest.size().x.max(28.0), 28.0);
+    let size = vec2(widest.size().x.max(24.0), 28.0);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let text = format!("#{}", order_idx + 1);
     let mut color = p.text_muted;
@@ -1553,7 +1566,7 @@ fn order_handle(
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
     }
     ui.painter()
-        .text(rect.left_center(), egui::Align2::LEFT_CENTER, text, font, color);
+        .text(rect.center(), egui::Align2::CENTER_CENTER, order_idx + 1, font, color);
     if can_reorder {
         handle.on_hover_text("Drag to change the load order")
     } else {

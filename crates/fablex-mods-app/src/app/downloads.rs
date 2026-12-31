@@ -3,6 +3,7 @@
 //! A finished download is only announced. Installing it takes the same window, warnings and click
 //! as any file from this PC.
 
+use crate::theme::Weight as _;
 use std::fs;
 use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
@@ -782,7 +783,7 @@ impl ModsApp {
 }
 
 fn heading(ui: &mut Ui, p: &Palette, text: &str) {
-    ui.label(RichText::new(text).size(14.5).strong().color(p.text_primary));
+    ui.label(RichText::new(text).size(14.5).semibold().color(p.text_primary));
 }
 
 fn note(ui: &mut Ui, p: &Palette, text: &str) {
@@ -813,7 +814,7 @@ fn site(source: &Source) -> &'static str {
 
 fn download_row(ui: &mut Ui, p: &Palette, d: &Download, folder_ready: bool) -> Option<Click> {
     let progress = d.progress();
-    ui.label(RichText::new(d.title()).strong().color(p.text_primary));
+    ui.label(RichText::new(d.title()).semibold().color(p.text_primary));
     let mut click = None;
     let mut button = |ui: &mut Ui, label: &str, does: Click| {
         if ui.button(label).clicked() {

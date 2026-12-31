@@ -1,5 +1,6 @@
 //! The Ctrl+K command palette.
 
+use crate::theme::Weight as _;
 use super::*;
 
 enum PaletteCommand {
@@ -82,7 +83,7 @@ impl ModsApp {
                     items.push((
                         tab.title().to_owned(),
                         tab.section().label(),
-                        Icon::Tools,
+                        tab.icon(),
                         PaletteCommand::OpenToolsTab(tab),
                     ));
                 }
@@ -181,7 +182,7 @@ impl ModsApp {
                     items.push((
                         "Turn all mods off…".to_owned(),
                         "Action",
-                        Icon::Tools,
+                        Icon::Power,
                         PaletteCommand::CleanVanillaPrompt,
                     ));
                 }
@@ -190,7 +191,7 @@ impl ModsApp {
         items.push((
             "Go to Fix a problem".to_owned(),
             "Page",
-            Icon::Tools,
+            Icon::Help,
             PaletteCommand::Navigate(ActivePage::FixProblem),
         ));
         items.push((
@@ -361,7 +362,7 @@ impl ModsApp {
                     let lbl = ui.label(
                         RichText::new("Command search")
                             .size(12.0)
-                            .strong()
+                            .semibold()
                             .color(p.text_muted),
                     );
                     search_lbl_id = lbl.id;
@@ -369,13 +370,12 @@ impl ModsApp {
                         if ui
                             .add(
                                 egui::Button::new(
-                                    RichText::new("ESC")
+                                    RichText::new("Esc")
                                         .size(12.0)
-                                        .strong()
                                         .color(p.text_muted),
                                 )
-                                .fill(p.bg_card)
-                                .stroke(Stroke::NONE)
+                                .fill(p.bg_input)
+                                .stroke(Stroke::new(1.0, p.border_strong))
                                 .corner_radius(CornerRadius::same(6)),
                             )
                             .on_hover_text("Close")
@@ -440,18 +440,18 @@ impl ModsApp {
                                 let is_sel = row_idx == self.command_palette_selected;
                                 let row_resp = egui::Frame::new()
                                     .fill(if is_sel {
-                                        p.accent_soft
+                                        p.selected_nav()
                                     } else {
                                         Color32::TRANSPARENT
                                     })
                                     .stroke(Stroke::NONE)
                                     .corner_radius(CornerRadius::same(8))
-                                    .inner_margin(Margin::symmetric(10, 6))
+                                    .inner_margin(Margin::symmetric(10, 3))
                                     .show(ui, |ui| {
                                         ui.set_width(ui.available_width());
                                         ui.horizontal(|ui| {
                                             let (ic_r, _) = ui.allocate_exact_size(
-                                                vec2(14.0, 14.0),
+                                                vec2(16.0, 16.0),
                                                 Sense::hover(),
                                             );
                                             theme::draw_icon(
@@ -482,20 +482,8 @@ impl ModsApp {
                                             ui.with_layout(
                                                 egui::Layout::right_to_left(egui::Align::Center),
                                                 |ui| {
-                                                    theme::badge_pill(
-                                                        ui,
-                                                        kind,
-                                                        if is_sel {
-                                                            p.accent_highlight
-                                                        } else {
-                                                            p.text_muted
-                                                        },
-                                                        if is_sel {
-                                                            p.bg_panel
-                                                        } else {
-                                                            p.bg_input
-                                                        },
-                                                    );
+                                                    let kind = RichText::new(*kind).size(12.0);
+                                                    ui.label(kind.color(p.text_muted));
                                                 },
                                             );
                                         });
@@ -516,11 +504,12 @@ impl ModsApp {
 
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new("↑↓ Navigate  ·  ↵ Run  ·  Esc Close")
-                            .size(12.0)
-                            .color(p.text_muted),
-                    );
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    for (key, does) in [("↑↓", "Move"), ("Enter", "Open")] {
+                        theme::keycap(ui, p, key);
+                        ui.label(RichText::new(does).size(12.0).color(p.text_muted));
+                        ui.add_space(6.0);
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
                             .add(

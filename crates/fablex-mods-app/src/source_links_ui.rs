@@ -4,6 +4,7 @@
 //! An address is always shown in full. It is only ever opened by [`ModsApp::render_open_link_modal`],
 //! after the player confirms it there. Nothing here contacts an address.
 
+use crate::theme::Weight as _;
 use std::collections::BTreeMap;
 
 use egui::text::{LayoutJob, TextFormat};
@@ -241,7 +242,7 @@ impl SourceLinksState {
                         || name.to_owned(),
                         |v| format!("{name} (v{v})"),
                     ))
-                    .strong()
+                    .semibold()
                     .color(p.text_primary),
                 );
                 let Some(url) = preview.source_links.get(mod_id) else {
@@ -332,7 +333,7 @@ impl SourceLinksState {
                     }
                     return;
                 }
-                ui.label(small("Where you got this mod", p.text_secondary).strong());
+                ui.label(small("Where you got this mod", p.text_secondary).semibold());
                 if let Some(url) = current {
                     address_label(ui, p, url);
                 }
@@ -474,7 +475,7 @@ impl ModsApp {
                         .max_height(list_height(ui, 240.0))
                         .show(ui, |ui| {
                             for (mod_id, url) in links {
-                                ui.label(RichText::new(mod_id).strong().color(p.text_primary));
+                                ui.label(RichText::new(mod_id).semibold().color(p.text_primary));
                                 address_label(ui, p, url);
                                 ui.add_space(4.0);
                             }
@@ -523,7 +524,7 @@ impl ModsApp {
                     ui.label(
                         RichText::new(format!("Site: {}", prompt.url.host()))
                             .size(16.0)
-                            .strong()
+                            .semibold()
                             .color(p.text_primary),
                     );
                     ui.add_space(4.0);

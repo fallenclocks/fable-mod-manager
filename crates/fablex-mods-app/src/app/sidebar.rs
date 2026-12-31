@@ -20,13 +20,13 @@ impl ModsApp {
     /// Takes the room for the sidebar, which [`Self::render_sidebar`] fills later.
     pub(super) fn sidebar_panel(&self, ui: &mut Ui, p: Palette, frame: &FrameFacts) -> Rect {
         egui::Panel::left("nav_rail")
-            .exact_size(if self.sidebar_expanded(frame) { 164.0 } else { 48.0 })
+            .exact_size(if self.sidebar_expanded(frame) { 176.0 } else { 48.0 })
             .resizable(false)
+            .show_separator_line(false)
             .frame(
                 egui::Frame::new()
                     .fill(p.bg_panel)
-                    .inner_margin(Margin::same(8))
-                    .stroke(Stroke::new(1.0, p.border_subtle)),
+                    .inner_margin(Margin { left: 8, right: 8, top: 2, bottom: 4 }),
             )
             .show(ui, |ui| ui.allocate_space(ui.available_size()).1)
             .inner
@@ -70,7 +70,9 @@ impl ModsApp {
         ];
 
         theme::fill_area(ui, "sidebar_area", area, |ui| {
-                ui.spacing_mut().item_spacing.y = if expanded { 4.0 } else { 3.0 };
+                // Lists fade out into the colour behind them.
+                ui.visuals_mut().panel_fill = p.bg_panel;
+                ui.spacing_mut().item_spacing.y = if expanded { 2.0 } else { 3.0 };
                 let count = Section::ALL.len() + utilities.len();
                 // A small window leaves little room: the icons shrink a bit first.
                 let fitting = (ui.available_height() / count as f32 - 4.0).floor();

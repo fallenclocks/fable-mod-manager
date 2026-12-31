@@ -1,5 +1,6 @@
 //! Install preview and remove confirmation dialogs.
 
+use crate::theme::Weight as _;
 use crate::wording::count;
 use fablex_install::InstallError;
 use fablex_scene::Diagnostic;
@@ -79,7 +80,7 @@ impl ModsApp {
                                         "{} ({})",
                                         item.manifest.name, item.manifest.mod_id
                                     ))
-                                    .strong(),
+                                    .semibold(),
                                 );
                                 ui.label(ver_line);
                                 ui.horizontal(|ui| {
@@ -267,7 +268,7 @@ impl ModsApp {
                             .add(
                                 egui::Button::new(
                                     RichText::new("Move to Recycle Bin")
-                                        .strong()
+                                        .semibold()
                                         .color(theme::ON_DANGER),
                                 )
                                 .fill(theme::DANGER),

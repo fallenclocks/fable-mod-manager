@@ -8,6 +8,8 @@ use egui::{
     WidgetInfo,
 };
 
+pub(crate) use crate::icons::{draw_icon, Icon};
+pub(crate) use crate::parts::*;
 use crate::logo::{logo_rgba, LOGO_RGBA, LOGO_SIZE};
 use crate::mod_formats::ModFormatTag;
 
@@ -254,6 +256,10 @@ pub(crate) struct Palette {
     pub(crate) bg_card_selected: Color32,
     pub(crate) bg_input: Color32,
     pub(crate) bg_modal: Color32,
+    /// The active part of a control that lies on `bg_input`.
+    pub(crate) bg_raised: Color32,
+    /// Laid over whatever is below the pointer. Works on every surface.
+    pub(crate) hover: Color32,
     pub(crate) border_subtle: Color32,
     pub(crate) border_strong: Color32,
     pub(crate) text_primary: Color32,
@@ -275,7 +281,18 @@ pub(crate) struct Palette {
     pub(crate) purple_soft: Color32,
 }
 
-/// Returns the complete Apple HIG / Material 3 [`Palette`] for `mode` and `accent`.
+impl Palette {
+    /// Behind the page that is open in the sidebar.
+    pub(crate) fn selected_nav(&self) -> Color32 {
+        if self.is_dark {
+            Color32::from_rgba_unmultiplied(255, 255, 255, 20)
+        } else {
+            Color32::from_rgba_unmultiplied(20, 22, 24, 18)
+        }
+    }
+}
+
+/// Returns the complete [`Palette`] for `mode` and `accent`.
 #[must_use]
 pub(crate) fn palette(mode: ThemeMode, accent: AccentColor) -> Palette {
     match mode {
@@ -319,18 +336,20 @@ pub(crate) fn palette(mode: ThemeMode, accent: AccentColor) -> Palette {
             };
             Palette {
                 is_dark: true,
-                bg_deep: Color32::from_rgb(13, 16, 21),
-                bg_panel: Color32::from_rgb(18, 22, 29),
-                bg_card: Color32::from_rgb(24, 29, 38),
-                bg_card_hover: Color32::from_rgb(31, 37, 48),
+                bg_deep: Color32::from_rgb(21, 23, 26),
+                bg_panel: Color32::from_rgb(13, 15, 17),
+                bg_card: Color32::from_rgb(27, 30, 33),
+                bg_card_hover: Color32::from_rgb(36, 40, 44),
                 bg_card_selected: card_sel,
-                bg_input: Color32::from_rgb(15, 19, 25),
-                bg_modal: Color32::from_rgb(22, 27, 36),
-                border_subtle: Color32::from_rgba_unmultiplied(255, 255, 255, 18),
-                border_strong: Color32::from_rgba_unmultiplied(255, 255, 255, 38),
-                text_primary: Color32::from_rgb(241, 245, 249),
-                text_secondary: Color32::from_rgb(176, 187, 202),
-                text_muted: Color32::from_rgb(152, 163, 178),
+                bg_input: Color32::from_rgb(15, 17, 19),
+                bg_modal: Color32::from_rgb(27, 30, 33),
+                bg_raised: Color32::from_rgb(44, 48, 53),
+                hover: Color32::from_rgba_unmultiplied(255, 255, 255, 13),
+                border_subtle: Color32::from_rgba_unmultiplied(255, 255, 255, 16),
+                border_strong: Color32::from_rgba_unmultiplied(255, 255, 255, 34),
+                text_primary: Color32::from_rgb(238, 240, 242),
+                text_secondary: Color32::from_rgb(178, 184, 191),
+                text_muted: Color32::from_rgb(154, 161, 169),
                 accent: acc,
                 accent_hover: acc_hov,
                 on_accent: Color32::from_rgb(8, 12, 18),
@@ -386,18 +405,20 @@ pub(crate) fn palette(mode: ThemeMode, accent: AccentColor) -> Palette {
             };
             Palette {
                 is_dark: false,
-                bg_deep: Color32::from_rgb(244, 244, 246),
-                bg_panel: Color32::from_rgb(251, 251, 252),
-                bg_card: Color32::from_rgb(255, 255, 255),
-                bg_card_hover: Color32::from_rgb(248, 249, 251),
+                bg_deep: Color32::from_rgb(255, 255, 255),
+                bg_panel: Color32::from_rgb(242, 242, 240),
+                bg_card: Color32::from_rgb(250, 250, 249),
+                bg_card_hover: Color32::from_rgb(242, 242, 240),
                 bg_card_selected: card_sel,
-                bg_input: Color32::from_rgb(236, 238, 242),
+                bg_input: Color32::from_rgb(240, 240, 238),
                 bg_modal: Color32::from_rgb(255, 255, 255),
-                border_subtle: Color32::from_rgba_unmultiplied(15, 23, 42, 18),
-                border_strong: Color32::from_rgba_unmultiplied(15, 23, 42, 38),
-                text_primary: Color32::from_rgb(21, 26, 35),
-                text_secondary: Color32::from_rgb(62, 73, 88),
-                text_muted: Color32::from_rgb(84, 94, 109),
+                bg_raised: Color32::from_rgb(255, 255, 255),
+                hover: Color32::from_rgba_unmultiplied(20, 22, 24, 12),
+                border_subtle: Color32::from_rgba_unmultiplied(20, 22, 24, 22),
+                border_strong: Color32::from_rgba_unmultiplied(20, 22, 24, 44),
+                text_primary: Color32::from_rgb(24, 26, 29),
+                text_secondary: Color32::from_rgb(68, 73, 80),
+                text_muted: Color32::from_rgb(92, 98, 106),
                 accent: acc,
                 accent_hover: acc_hov,
                 on_accent: Color32::WHITE,
@@ -414,37 +435,6 @@ pub(crate) fn palette(mode: ThemeMode, accent: AccentColor) -> Palette {
             }
         }
     }
-}
-
-/// Crisp vector icons drawn natively with `egui::Painter`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Icon {
-    Home,
-    Mods,
-    Loadouts,
-    Logs,
-    Bisector,
-    Tools,
-    Doctor,
-    Updates,
-    Folder,
-    Refresh,
-    Gear,
-    Play,
-    ChevronRight,
-    Trash,
-    ArrowUp,
-    ArrowDown,
-    Sun,
-    Moon,
-    Star,
-    StarFilled,
-    Search,
-    SidebarToggle,
-    DataTree,
-    Preferences,
-    CompactView,
-    CardView,
 }
 
 /// Smallest text drawn anywhere in the app at 100% scale.
@@ -467,7 +457,7 @@ pub(crate) fn apply_albion_theme(ctx: &Context, mode: ThemeMode, accent: AccentC
     ctx.style_mut_of(egui_theme, |style| {
         style.text_styles.insert(
             TextStyle::Heading,
-            FontId::new(19.0, FontFamily::Proportional),
+            FontId::new(16.0, semibold_family()),
         );
         style.text_styles.insert(
             TextStyle::Body,
@@ -503,7 +493,7 @@ pub(crate) fn apply_albion_theme(ctx: &Context, mode: ThemeMode, accent: AccentC
         v.override_text_color = Some(p.text_primary);
         v.panel_fill = p.bg_deep;
         v.window_fill = p.bg_modal;
-        v.window_corner_radius = CornerRadius::same(14);
+        v.window_corner_radius = CornerRadius::same(12);
         v.window_stroke = Stroke::new(1.0, p.border_strong);
         v.window_shadow = Shadow {
             offset: [0, 14],
@@ -531,37 +521,37 @@ pub(crate) fn apply_albion_theme(ctx: &Context, mode: ThemeMode, accent: AccentC
         v.widgets.noninteractive.weak_bg_fill = p.bg_card;
         v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.border_subtle);
         v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, p.text_secondary);
-        v.widgets.noninteractive.corner_radius = CornerRadius::same(8);
+        v.widgets.noninteractive.corner_radius = CornerRadius::same(7);
 
         v.widgets.inactive.bg_fill = p.bg_card;
         v.widgets.inactive.weak_bg_fill = if p.is_dark {
-            Color32::from_rgba_unmultiplied(255, 255, 255, 10)
+            Color32::from_rgba_unmultiplied(255, 255, 255, 12)
         } else {
-            Color32::from_rgba_unmultiplied(15, 23, 42, 10)
+            Color32::WHITE
         };
         v.widgets.inactive.bg_stroke = Stroke::new(1.0, p.border_subtle);
         v.widgets.inactive.fg_stroke = Stroke::new(1.0, p.text_primary);
-        v.widgets.inactive.corner_radius = CornerRadius::same(8);
+        v.widgets.inactive.corner_radius = CornerRadius::same(7);
 
         v.widgets.hovered.bg_fill = p.bg_card_hover;
         v.widgets.hovered.weak_bg_fill = p.bg_card_hover;
         v.widgets.hovered.bg_stroke = Stroke::new(1.0, p.border_strong);
-        v.widgets.hovered.fg_stroke = Stroke::new(1.2, p.text_primary);
-        v.widgets.hovered.corner_radius = CornerRadius::same(8);
+        v.widgets.hovered.fg_stroke = Stroke::new(1.0, p.text_primary);
+        v.widgets.hovered.corner_radius = CornerRadius::same(7);
         v.widgets.hovered.expansion = 0.0;
 
         v.widgets.active.bg_fill = p.bg_card_hover;
         v.widgets.active.weak_bg_fill = p.bg_card_hover;
         v.widgets.active.bg_stroke = Stroke::new(1.5, p.accent_highlight);
         v.widgets.active.fg_stroke = Stroke::new(1.5, p.text_primary);
-        v.widgets.active.corner_radius = CornerRadius::same(8);
+        v.widgets.active.corner_radius = CornerRadius::same(7);
         v.widgets.active.expansion = 0.0;
 
         v.widgets.open.bg_fill = p.bg_card_selected;
         v.widgets.open.weak_bg_fill = p.bg_card_selected;
         v.widgets.open.bg_stroke = Stroke::new(1.0, p.accent.linear_multiply(0.6));
         v.widgets.open.fg_stroke = Stroke::new(1.0, p.text_primary);
-        v.widgets.open.corner_radius = CornerRadius::same(8);
+        v.widgets.open.corner_radius = CornerRadius::same(7);
 
         style.visuals = v;
     });
@@ -617,30 +607,18 @@ pub(crate) fn paint_focus_ring(ctx: &Context, p: &Palette) {
     );
 }
 
-/// Returns an elevated Apple/Material tonal card [`egui::Frame`] (diffused shadow in Light mode,
-/// crisp hairline elevation in Dark mode).
+/// A surface that groups what belongs together: a quiet fill and a hairline, no shadow. Do not put
+/// one inside another.
 pub(crate) fn card_frame(p: &Palette, selected: bool, radius: u8) -> egui::Frame {
-    let mut f = egui::Frame::new()
-        .fill(if selected {
-            p.bg_card_selected
-        } else {
-            p.bg_card
-        })
-        .stroke(if selected {
-            Stroke::new(1.4, p.accent.linear_multiply(0.8))
-        } else {
-            Stroke::new(1.0, p.border_subtle)
-        })
-        .corner_radius(CornerRadius::same(radius));
-    if !p.is_dark {
-        f = f.shadow(Shadow {
-            offset: [0, 2],
-            blur: 10,
-            spread: 0,
-            color: Color32::from_black_alpha(if selected { 18 } else { 11 }),
-        });
-    }
-    f
+    let (fill, edge) = if selected {
+        (p.bg_card_selected, p.accent.linear_multiply(0.5))
+    } else {
+        (p.bg_card, p.border_subtle)
+    };
+    egui::Frame::new()
+        .fill(fill)
+        .stroke(Stroke::new(1.0, edge))
+        .corner_radius(CornerRadius::same(radius))
 }
 
 /// Renders a macOS System Settings-style colorful segmented horizontal storage bar with legend.
@@ -704,7 +682,7 @@ pub(crate) fn paint_storage_bar(
             ui.label(
                 egui::RichText::new(format!("Total: {total_label}"))
                     .size(12.0)
-                    .strong()
+                    .semibold()
                     .color(p.text_primary),
             );
         }
@@ -789,7 +767,7 @@ pub(crate) fn keep_input_here(ui: &Ui) {
 
 /// A button for something that takes away files.
 pub(crate) fn danger_button(ui: &mut Ui, label: &str) -> Response {
-    let text = egui::RichText::new(label).strong().color(ON_DANGER);
+    let text = egui::RichText::new(label).semibold().color(ON_DANGER);
     ui.add(egui::Button::new(text).fill(DANGER))
 }
 
@@ -1014,10 +992,10 @@ pub(crate) fn badge_pill(ui: &mut Ui, text: &str, fg: Color32, bg: Color32) {
     egui::Frame::new()
         .fill(bg)
         .stroke(Stroke::NONE)
-        .corner_radius(CornerRadius::same(11))
-        .inner_margin(Margin::symmetric(8, 2))
+        .corner_radius(CornerRadius::same(6))
+        .inner_margin(Margin::symmetric(7, 1))
         .show(ui, |ui| {
-            let text = egui::RichText::new(text).size(12.0).strong().color(fg);
+            let text = egui::RichText::new(text).size(12.0).semibold().color(fg);
             ui.add(egui::Label::new(text).extend());
         });
 }
@@ -1053,7 +1031,7 @@ pub(crate) fn pill_toggle(
         let how_on = ui.ctx().animate_bool_responsive(response.id, *on);
         let radius = rect.height() * 0.5;
         let off_track = if p.is_dark {
-            Color32::from_rgb(33, 50, 60)
+            Color32::from_rgb(58, 63, 69)
         } else {
             Color32::from_rgb(120, 129, 142)
         };
@@ -1128,7 +1106,7 @@ pub(crate) fn labeled_pill_toggle(
         );
         let radius = pill_h * 0.5;
         let off_track = if p.is_dark {
-            Color32::from_rgb(33, 50, 60)
+            Color32::from_rgb(58, 63, 69)
         } else {
             Color32::from_rgb(120, 129, 142)
         };
@@ -1207,7 +1185,7 @@ pub(crate) fn quiet_icon_button(
             } else if hovered && danger_hover {
                 (p.coral_soft, p.coral)
             } else if hovered {
-                (p.bg_card_hover, p.text_primary)
+                (p.hover, p.text_primary)
             } else if emphasize {
                 (Color32::TRANSPARENT, p.text_primary)
             } else {
@@ -1257,11 +1235,11 @@ pub(crate) fn icon_button(
                     p.text_muted,
                 )
             } else if active {
-                (p.accent_soft, p.accent, p.accent_highlight)
+                (p.selected_nav(), Color32::TRANSPARENT, p.accent_highlight)
             } else if hovered && danger_hover {
-                (p.coral_soft, p.coral.linear_multiply(0.75), p.coral)
+                (p.coral_soft, Color32::TRANSPARENT, p.coral)
             } else if hovered {
-                (p.bg_card_hover, p.border_strong, p.text_primary)
+                (p.hover, Color32::TRANSPARENT, p.text_primary)
             } else {
                 (Color32::TRANSPARENT, Color32::TRANSPARENT, p.text_secondary)
             };
@@ -1274,14 +1252,6 @@ pub(crate) fn icon_button(
                 Stroke::new(1.0, stroke_col),
                 StrokeKind::Inside,
             );
-
-            if active && size >= 30.0 {
-                let bar = Rect::from_min_max(
-                    pos2(rect.left() - 4.0, rect.top() + 6.0),
-                    pos2(rect.left() - 1.0, rect.bottom() - 6.0),
-                );
-                painter.rect_filled(bar, CornerRadius::same(2), p.accent_highlight);
-            }
 
             let icon_rect = rect.shrink(size * 0.25);
             draw_icon(painter, icon_rect, icon, fg);
@@ -1317,7 +1287,7 @@ pub(crate) fn sidebar_nav_button(
 
     ui.add_enabled_ui(enabled, |ui| {
         let width = ui.available_width().max(120.0);
-        let (rect, response) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click());
+        let (rect, response) = ui.allocate_exact_size(vec2(width, 32.0), Sense::click());
         response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
 
         if ui.is_rect_visible(rect) {
@@ -1325,21 +1295,21 @@ pub(crate) fn sidebar_nav_button(
             let (fill, fg) = if !enabled {
                 (Color32::TRANSPARENT, p.text_secondary)
             } else if active {
-                (p.accent_soft, p.accent_highlight)
+                (p.selected_nav(), p.accent_highlight)
             } else if hovered {
-                (p.bg_card_hover, p.text_primary)
+                (p.hover, p.text_primary)
             } else {
                 (Color32::TRANSPARENT, p.text_secondary)
             };
 
             let painter = ui.painter();
             if fill != Color32::TRANSPARENT {
-                painter.rect_filled(rect, CornerRadius::same(8), fill);
+                painter.rect_filled(rect, CornerRadius::same(7), fill);
             }
 
             let icon_rect = Rect::from_min_size(
-                pos2(rect.left() + 10.0, rect.center().y - 7.5),
-                Vec2::splat(15.0),
+                pos2(rect.left() + 10.0, rect.center().y - 8.0),
+                Vec2::splat(16.0),
             );
             draw_icon(painter, icon_rect, icon, fg);
 
@@ -1347,7 +1317,7 @@ pub(crate) fn sidebar_nav_button(
                 pos2(icon_rect.right() + 9.0, rect.center().y),
                 Align2::LEFT_CENTER,
                 label,
-                FontId::new(13.0, FontFamily::Proportional),
+                FontId::new(13.0, if active { semibold_family() } else { FontFamily::Proportional }),
                 if active { p.text_primary } else { fg },
             );
 
@@ -1355,26 +1325,12 @@ pub(crate) fn sidebar_nav_button(
                 let galley = painter.layout_no_wrap(
                     badge_text.to_owned(),
                     FontId::new(MIN_TEXT_SIZE, FontFamily::Proportional),
-                    if active {
-                        p.accent_highlight
-                    } else {
-                        p.text_muted
-                    },
-                );
-                let bw = (galley.size().x + 10.0).max(20.0);
-                let pill_rect = Rect::from_min_size(
-                    pos2(rect.right() - bw - 6.0, rect.center().y - 8.5),
-                    vec2(bw, 17.0),
-                );
-                painter.rect_filled(
-                    pill_rect,
-                    CornerRadius::same(8),
-                    if active { p.bg_panel } else { p.bg_input },
+                    p.text_muted,
                 );
                 painter.galley(
                     pos2(
-                        pill_rect.center().x - galley.size().x * 0.5,
-                        pill_rect.center().y - galley.size().y * 0.5,
+                        rect.right() - galley.size().x - 10.0,
+                        rect.center().y - galley.size().y * 0.5,
                     ),
                     galley,
                     p.text_secondary,
@@ -1437,7 +1393,7 @@ pub(crate) fn primary_button(
 ) -> Response {
     next_row_unless_room(ui, label);
     ui.add_enabled_ui(enabled, |ui| {
-        let font_id = TextStyle::Button.resolve(ui.style());
+        let font_id = FontId::new(13.0, semibold_family());
         let text_col = if enabled { p.on_accent } else { p.text_secondary };
         let galley = ui
             .painter()
@@ -1459,7 +1415,7 @@ pub(crate) fn primary_button(
                 p.accent
             };
             let stroke_col = if enabled {
-                p.accent_highlight.linear_multiply(if hovered { 0.8 } else { 0.55 })
+                Color32::TRANSPARENT
             } else {
                 p.border_subtle
             };
@@ -1659,8 +1615,15 @@ pub(crate) fn list_row(
     state: Option<&str>,
     enabled: bool,
 ) -> Response {
+    // A line above every row but the first.
+    let top = ui.cursor().top();
+    if top > ui.min_rect().top() + 1.0 {
+        let left = if icon.is_some() { 48.0 } else { 10.0 };
+        let across = (ui.max_rect().left() + left)..=(ui.max_rect().right() - 10.0);
+        ui.painter().hline(across, top, Stroke::new(1.0, p.border_subtle));
+    }
     ui.add_enabled_ui(enabled, |ui| {
-        let height = if detail.is_empty() { 32.0 } else { 44.0 };
+        let height = if detail.is_empty() { 38.0 } else { 52.0 };
         let (rect, response) =
             ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
         response.widget_info(|| {
@@ -1675,20 +1638,21 @@ pub(crate) fn list_row(
         }
         if enabled && response.hovered() {
             ui.painter()
-                .rect_filled(rect, CornerRadius::same(8), p.bg_card_hover);
+                .rect_filled(rect.shrink2(vec2(0.0, 1.0)), CornerRadius::same(7), p.hover);
         }
-        let mut left = rect.left() + 8.0;
+        let mut left = rect.left() + 10.0;
         if let Some(icon) = icon {
-            let icon_rect =
-                Rect::from_min_size(pos2(left, rect.center().y - 8.0), Vec2::splat(16.0));
+            let side = if detail.is_empty() { 16.0 } else { 18.0 };
+            let middle = pos2(left + 10.0, rect.center().y);
+            let icon_rect = Rect::from_center_size(middle, Vec2::splat(side));
             draw_icon(ui.painter(), icon_rect, icon, p.text_secondary);
-            left += 26.0;
+            left += 34.0;
         }
         let chevron = Rect::from_min_size(
             pos2(rect.right() - 20.0, rect.center().y - 6.0),
             Vec2::splat(12.0),
         );
-        draw_icon(ui.painter(), chevron, Icon::ChevronRight, p.text_secondary);
+        draw_icon(ui.painter(), chevron, Icon::ChevronRight, p.text_muted);
         let mut right = chevron.left() - 8.0;
         if let Some(word) = state {
             let galley = ui.painter().layout_no_wrap(
@@ -1704,25 +1668,25 @@ pub(crate) fn list_row(
             );
             right -= 8.0;
         }
-        let line = |text: &str, size: f32, color: Color32| {
+        let line = |text: &str, size: f32, family: FontFamily, color: Color32| {
             let mut job = egui::text::LayoutJob::simple_singleline(
                 text.to_owned(),
-                FontId::new(size, FontFamily::Proportional),
+                FontId::new(size, family),
                 color,
             );
             job.wrap = egui::text::TextWrapping::truncate_at_width((right - left).max(40.0));
             ui.painter().layout_job(job)
         };
-        let title = line(title, 14.0, p.text_primary);
+        let title = line(title, 13.5, semibold_family(), p.text_primary);
         if detail.is_empty() {
             let y = rect.center().y - title.size().y * 0.5;
             ui.painter().galley(pos2(left, y), title, p.text_primary);
         } else {
             ui.painter()
-                .galley(pos2(left, rect.top() + 4.0), title, p.text_primary);
-            let detail = line(detail, 12.5, p.text_secondary);
+                .galley(pos2(left, rect.top() + 8.0), title, p.text_primary);
+            let detail = line(detail, 12.5, FontFamily::Proportional, p.text_secondary);
             ui.painter()
-                .galley(pos2(left, rect.top() + 23.0), detail, p.text_secondary);
+                .galley(pos2(left, rect.top() + 27.0), detail, p.text_secondary);
         }
         response
     })
@@ -1784,24 +1748,12 @@ pub(crate) fn page_header(
 ) -> bool {
     let mut back = false;
     if let Some(parent) = parent {
-        let label = format!("Back to {parent}");
-        back = ui
-            .add(
-                egui::Button::new(
-                    egui::RichText::new(format!("‹ {label}"))
-                        .size(13.0)
-                        .color(p.accent_highlight),
-                )
-                .fill(Color32::TRANSPARENT)
-                .stroke(Stroke::NONE)
-                .min_size(vec2(0.0, 28.0)),
-            )
-            .clicked();
+        back = back_link(ui, p, parent);
     }
     ui.label(
         egui::RichText::new(title)
-            .size(20.0)
-            .strong()
+            .size(22.0)
+            .semibold()
             .color(p.text_primary),
     );
     if !subtitle.is_empty() {
@@ -1811,8 +1763,44 @@ pub(crate) fn page_header(
                 .color(p.text_secondary),
         );
     }
-    ui.add_space(8.0);
+    ui.add_space(10.0);
     back
+}
+
+/// The way back to the page that this one belongs to.
+pub(crate) fn back_link(ui: &mut Ui, p: &Palette, parent: &str) -> bool {
+    let label = format!("Back to {parent}");
+    let font = FontId::new(13.0, FontFamily::Proportional);
+    let galley = ui.painter().layout_no_wrap(label.clone(), font, Color32::PLACEHOLDER);
+    let (rect, link) =
+        ui.allocate_exact_size(vec2(galley.size().x + 20.0, 28.0), Sense::click());
+    link.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
+    let color = if link.hovered() { p.text_primary } else { p.text_secondary };
+    let icon = Rect::from_center_size(pos2(rect.left() + 6.0, rect.center().y), Vec2::splat(13.0));
+    draw_icon(ui.painter(), icon, Icon::ChevronLeft, color);
+    let at = pos2(rect.left() + 17.0, rect.center().y - galley.size().y * 0.5);
+    ui.painter().galley(at, galley, color);
+    link.clicked()
+}
+
+/// The landscape in a card, darker at the left where text lies on it.
+pub(crate) fn paint_banner(ui: &Ui, p: &Palette, rect: Rect, mode: ThemeMode) {
+    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    paint_albion_backdrop(&painter, rect, mode);
+    let base = if p.is_dark { Color32::from_rgb(10, 18, 22) } else { Color32::from_rgb(236, 231, 219) };
+    let mut shade = Mesh::default();
+    let reach = rect.left() + rect.width() * 0.8;
+    for (x, alpha) in [(rect.left(), 0.92), (reach, 0.0)] {
+        shade.colored_vertex(pos2(x, rect.top()), base.gamma_multiply(alpha));
+        shade.colored_vertex(pos2(x, rect.bottom()), base.gamma_multiply(alpha));
+    }
+    shade.add_triangle(0, 1, 2);
+    shade.add_triangle(1, 2, 3);
+    painter.add(Shape::mesh(shade));
+    // Rounds the corners off.
+    let around = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    around.rect_stroke(rect, 12.0, Stroke::new(8.0, p.bg_deep), StrokeKind::Outside);
+    around.rect_stroke(rect, 12.0, Stroke::new(1.0, p.border_subtle), StrokeKind::Inside);
 }
 
 fn paint_hill_ridge(
@@ -1850,427 +1838,6 @@ fn paint_hill_ridge(
         prev_bot = Some(bot);
     }
     painter.add(Shape::mesh(mesh));
-}
-
-pub(crate) fn draw_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
-    let s = Stroke::new(1.55, color);
-    let c = rect.center();
-    let w = rect.width();
-    let h = rect.height();
-
-    match icon {
-        Icon::Home => {
-            // Clean Apple-style rounded home silhouette
-            let roof_peak = pos2(c.x, rect.top() + h * 0.08);
-            let roof_l = pos2(rect.left() + w * 0.06, c.y - h * 0.04);
-            let roof_r = pos2(rect.right() - w * 0.06, c.y - h * 0.04);
-            painter.line_segment([roof_l, roof_peak], s);
-            painter.line_segment([roof_peak, roof_r], s);
-            let wall_l = rect.left() + w * 0.20;
-            let wall_r = rect.right() - w * 0.20;
-            let wall_b = rect.bottom() - h * 0.08;
-            painter.line_segment([pos2(wall_l, c.y - h * 0.08), pos2(wall_l, wall_b)], s);
-            painter.line_segment([pos2(wall_r, c.y - h * 0.08), pos2(wall_r, wall_b)], s);
-            painter.line_segment([pos2(wall_l, wall_b), pos2(wall_r, wall_b)], s);
-        }
-        Icon::Mods => {
-            // 3D mod cube / package icon
-            let pts = vec![
-                pos2(c.x, rect.top() + h * 0.08),
-                pos2(rect.right() - w * 0.08, rect.top() + h * 0.30),
-                pos2(rect.right() - w * 0.08, rect.bottom() - h * 0.24),
-                pos2(c.x, rect.bottom() - h * 0.06),
-                pos2(rect.left() + w * 0.08, rect.bottom() - h * 0.24),
-                pos2(rect.left() + w * 0.08, rect.top() + h * 0.30),
-            ];
-            painter.add(Shape::closed_line(pts, s));
-            painter.line_segment(
-                [pos2(rect.left() + w * 0.08, rect.top() + h * 0.30), c],
-                s,
-            );
-            painter.line_segment(
-                [pos2(rect.right() - w * 0.08, rect.top() + h * 0.30), c],
-                s,
-            );
-            painter.line_segment([c, pos2(c.x, rect.bottom() - h * 0.06)], s);
-        }
-        Icon::Loadouts => {
-            let top = vec![
-                pos2(c.x, rect.top() + h * 0.08),
-                pos2(rect.right(), c.y - h * 0.14),
-                pos2(c.x, c.y + h * 0.08),
-                pos2(rect.left(), c.y - h * 0.14),
-            ];
-            painter.add(Shape::closed_line(top, s));
-            painter.line_segment(
-                [pos2(rect.left(), c.y + h * 0.12), pos2(c.x, c.y + h * 0.34)],
-                s,
-            );
-            painter.line_segment(
-                [pos2(c.x, c.y + h * 0.34), pos2(rect.right(), c.y + h * 0.12)],
-                s,
-            );
-            painter.line_segment(
-                [pos2(rect.left(), c.y + h * 0.34), pos2(c.x, rect.bottom())],
-                s,
-            );
-            painter.line_segment(
-                [pos2(c.x, rect.bottom()), pos2(rect.right(), c.y + h * 0.34)],
-                s,
-            );
-        }
-        Icon::Logs => {
-            painter.rect_stroke(rect, CornerRadius::same(3), s, StrokeKind::Inside);
-            for (row, width_mul) in [(0.30, 0.56), (0.52, 0.42), (0.74, 0.52)] {
-                let y = rect.top() + h * row;
-                painter.line_segment(
-                    [
-                        pos2(rect.left() + w * 0.20, y),
-                        pos2(rect.left() + w * (0.20 + width_mul), y),
-                    ],
-                    s,
-                );
-            }
-        }
-        Icon::Bisector => {
-            let top = pos2(c.x, rect.top() + h * 0.15);
-            let mid = pos2(c.x, c.y);
-            let bl = pos2(rect.left() + w * 0.22, rect.bottom() - h * 0.14);
-            let br = pos2(rect.right() - w * 0.22, rect.bottom() - h * 0.14);
-            painter.line_segment([top, mid], s);
-            painter.line_segment([mid, bl], s);
-            painter.line_segment([mid, br], s);
-            for pt in [top, bl, br] {
-                painter.circle_filled(pt, 2.2, color);
-            }
-        }
-        Icon::Tools => {
-            let gap = w * 0.14;
-            let cell = (w - gap) * 0.5;
-            for gx in 0..2 {
-                for gy in 0..2 {
-                    let min = pos2(
-                        rect.left() + gx as f32 * (cell + gap),
-                        rect.top() + gy as f32 * (cell + gap),
-                    );
-                    painter.rect_stroke(
-                        Rect::from_min_size(min, Vec2::splat(cell)),
-                        CornerRadius::same(2),
-                        s,
-                        StrokeKind::Inside,
-                    );
-                }
-            }
-        }
-        Icon::Doctor => {
-            painter.rect_stroke(
-                rect.shrink(1.0),
-                CornerRadius::same(4),
-                s,
-                StrokeKind::Inside,
-            );
-            painter.line_segment(
-                [
-                    pos2(c.x, rect.top() + h * 0.26),
-                    pos2(c.x, rect.bottom() - h * 0.26),
-                ],
-                s,
-            );
-            painter.line_segment(
-                [
-                    pos2(rect.left() + w * 0.26, c.y),
-                    pos2(rect.right() - w * 0.26, c.y),
-                ],
-                s,
-            );
-        }
-        Icon::Updates => {
-            painter.line_segment(
-                [pos2(c.x, rect.top() + h * 0.10), pos2(c.x, c.y + h * 0.18)],
-                s,
-            );
-            painter.line_segment(
-                [
-                    pos2(c.x - w * 0.24, c.y - h * 0.04),
-                    pos2(c.x, c.y + h * 0.20),
-                ],
-                s,
-            );
-            painter.line_segment(
-                [
-                    pos2(c.x + w * 0.24, c.y - h * 0.04),
-                    pos2(c.x, c.y + h * 0.20),
-                ],
-                s,
-            );
-            painter.line_segment(
-                [
-                    pos2(rect.left() + w * 0.14, rect.bottom() - h * 0.12),
-                    pos2(rect.right() - w * 0.14, rect.bottom() - h * 0.12),
-                ],
-                s,
-            );
-        }
-        Icon::Folder => {
-            let pts = vec![
-                pos2(rect.left(), rect.top() + h * 0.18),
-                pos2(rect.left() + w * 0.40, rect.top() + h * 0.18),
-                pos2(rect.left() + w * 0.52, rect.top() + h * 0.32),
-                pos2(rect.right(), rect.top() + h * 0.32),
-                pos2(rect.right(), rect.bottom() - h * 0.12),
-                pos2(rect.left(), rect.bottom() - h * 0.12),
-            ];
-            painter.add(Shape::closed_line(pts, s));
-        }
-        Icon::Refresh => {
-            let r = w.min(h) * 0.38;
-            let segs = 12;
-            for i in 0..segs {
-                let a0 = -0.6 + (i as f32 / segs as f32) * 4.9;
-                let a1 = -0.6 + ((i + 1) as f32 / segs as f32) * 4.9;
-                painter.line_segment(
-                    [
-                        pos2(c.x + a0.cos() * r, c.y + a0.sin() * r),
-                        pos2(c.x + a1.cos() * r, c.y + a1.sin() * r),
-                    ],
-                    s,
-                );
-            }
-            let tip = pos2(c.x + (-0.6_f32).cos() * r, c.y + (-0.6_f32).sin() * r);
-            painter.line_segment([tip, pos2(tip.x - 4.0, tip.y - 1.5)], s);
-            painter.line_segment([tip, pos2(tip.x + 1.0, tip.y - 4.5)], s);
-        }
-        Icon::Gear => {
-            for (y_mul, knob_mul) in [(0.32, 0.34), (0.68, 0.66)] {
-                let y = rect.top() + h * y_mul;
-                painter.line_segment([pos2(rect.left(), y), pos2(rect.right(), y)], s);
-                painter.circle_filled(pos2(rect.left() + w * knob_mul, y), 2.5, color);
-            }
-        }
-        Icon::Play => {
-            let tri = vec![
-                pos2(rect.left() + w * 0.24, rect.top() + h * 0.14),
-                pos2(rect.right() - w * 0.14, c.y),
-                pos2(rect.left() + w * 0.24, rect.bottom() - h * 0.14),
-            ];
-            painter.add(Shape::convex_polygon(tri, color, Stroke::NONE));
-        }
-        Icon::ChevronRight => {
-            painter.line_segment(
-                [
-                    pos2(c.x - w * 0.16, rect.top() + h * 0.18),
-                    pos2(c.x + w * 0.18, c.y),
-                ],
-                s,
-            );
-            painter.line_segment(
-                [
-                    pos2(c.x + w * 0.18, c.y),
-                    pos2(c.x - w * 0.16, rect.bottom() - h * 0.18),
-                ],
-                s,
-            );
-        }
-        Icon::Trash => {
-            let lid_y = rect.top() + h * 0.24;
-            painter.line_segment(
-                [
-                    pos2(rect.left() + w * 0.10, lid_y),
-                    pos2(rect.right() - w * 0.10, lid_y),
-                ],
-                s,
-            );
-            painter.line_segment(
-                [
-                    pos2(c.x - w * 0.18, rect.top() + h * 0.10),
-                    pos2(c.x + w * 0.18, rect.top() + h * 0.10),
-                ],
-                s,
-            );
-            let body = Rect::from_min_max(
-                pos2(rect.left() + w * 0.20, lid_y),
-                pos2(rect.right() - w * 0.20, rect.bottom() - h * 0.08),
-            );
-            painter.rect_stroke(body, CornerRadius::same(2), s, StrokeKind::Inside);
-        }
-        Icon::ArrowUp => {
-            painter.line_segment(
-                [
-                    pos2(c.x, rect.bottom() - h * 0.14),
-                    pos2(c.x, rect.top() + h * 0.16),
-                ],
-                s,
-            );
-            painter.line_segment(
-                [
-                    pos2(c.x - w * 0.28, c.y - h * 0.02),
-                    pos2(c.x, rect.top() + h * 0.16),
-                ],
-                s,
-            );
-            painter.line_segment(
-                [
-                    pos2(c.x + w * 0.28, c.y - h * 0.02),
-                    pos2(c.x, rect.top() + h * 0.16),
-                ],
-                s,
-            );
-        }
-        Icon::ArrowDown => {
-            painter.line_segment(
-                [
-                    pos2(c.x, rect.top() + h * 0.14),
-                    pos2(c.x, rect.bottom() - h * 0.16),
-                ],
-                s,
-            );
-            painter.line_segment(
-                [
-                    pos2(c.x - w * 0.28, c.y + h * 0.02),
-                    pos2(c.x, rect.bottom() - h * 0.16),
-                ],
-                s,
-            );
-            painter.line_segment(
-                [
-                    pos2(c.x + w * 0.28, c.y + h * 0.02),
-                    pos2(c.x, rect.bottom() - h * 0.16),
-                ],
-                s,
-            );
-        }
-        Icon::Sun => {
-            let r = w.min(h) * 0.24;
-            painter.circle_stroke(c, r, s);
-            for i in 0..8 {
-                let a = i as f32 * std::f32::consts::FRAC_PI_4;
-                painter.line_segment(
-                    [
-                        pos2(c.x + a.cos() * (r + 2.5), c.y + a.sin() * (r + 2.5)),
-                        pos2(c.x + a.cos() * (r + 5.0), c.y + a.sin() * (r + 5.0)),
-                    ],
-                    s,
-                );
-            }
-        }
-        Icon::Moon => {
-            // A crescent: a circle with an equal circle cut from its upper right.
-            let r = w.min(h) * 0.42;
-            let (facing, half) = (-std::f32::consts::FRAC_PI_4, 1.16_f32);
-            let cut = pos2(c.x + facing.cos() * r * 0.8, c.y + facing.sin() * r * 0.8);
-            let arc = |centre: egui::Pos2, from: f32, to: f32| {
-                let points = (0..=16)
-                    .map(|i| {
-                        let a = from + (to - from) * i as f32 / 16.0;
-                        pos2(centre.x + a.cos() * r, centre.y + a.sin() * r)
-                    })
-                    .collect();
-                painter.add(egui::Shape::line(points, s));
-            };
-            arc(c, facing + half, facing - half + std::f32::consts::TAU);
-            let back = facing + std::f32::consts::PI;
-            arc(cut, back - half, back + half);
-        }
-        Icon::Star | Icon::StarFilled => {
-            let r_outer = w.min(h) * 0.46;
-            let r_inner = r_outer * 0.44;
-            let mut pts = Vec::with_capacity(10);
-            for i in 0..10 {
-                let angle = -std::f32::consts::FRAC_PI_2 + i as f32 * (std::f32::consts::PI / 5.0);
-                let r = if i % 2 == 0 { r_outer } else { r_inner };
-                pts.push(pos2(c.x + angle.cos() * r, c.y + angle.sin() * r));
-            }
-            if icon == Icon::StarFilled {
-                // Draw crisp 5 triangles from center so concave star fills cleanly
-                let mut mesh = Mesh::default();
-                let center_idx = mesh.vertices.len() as u32;
-                mesh.colored_vertex(c, color);
-                for pt in &pts {
-                    mesh.colored_vertex(*pt, color);
-                }
-                for i in 0..10u32 {
-                    mesh.add_triangle(center_idx, 1 + i, 1 + ((i + 1) % 10));
-                }
-                painter.add(Shape::mesh(mesh));
-            } else {
-                painter.add(Shape::closed_line(pts, s));
-            }
-        }
-        Icon::Search => {
-            let r = w.min(h) * 0.30;
-            let cc = pos2(c.x - w * 0.10, c.y - h * 0.10);
-            painter.circle_stroke(cc, r, s);
-            painter.line_segment(
-                [
-                    pos2(cc.x + r * 0.72, cc.y + r * 0.72),
-                    pos2(rect.right() - w * 0.08, rect.bottom() - h * 0.08),
-                ],
-                s,
-            );
-        }
-        Icon::SidebarToggle => {
-            painter.rect_stroke(rect, CornerRadius::same(3), s, StrokeKind::Inside);
-            let split_x = rect.left() + w * 0.36;
-            painter.line_segment([pos2(split_x, rect.top()), pos2(split_x, rect.bottom())], s);
-        }
-        Icon::DataTree => {
-            // Virtual file tree branches (MO2 Data tab icon)
-            let x_stem = rect.left() + w * 0.22;
-            painter.line_segment(
-                [pos2(x_stem, rect.top() + h * 0.12), pos2(x_stem, rect.bottom() - h * 0.18)],
-                s,
-            );
-            for y_mul in [0.24, 0.54, 0.82] {
-                let y = rect.top() + h * y_mul;
-                painter.line_segment([pos2(x_stem, y), pos2(rect.left() + w * 0.50, y)], s);
-                painter.rect_stroke(
-                    Rect::from_min_size(pos2(rect.left() + w * 0.54, y - h * 0.08), vec2(w * 0.34, h * 0.16)),
-                    CornerRadius::same(2),
-                    s,
-                    StrokeKind::Inside,
-                );
-            }
-        }
-        Icon::Preferences => {
-            // 3 sleek slider bars
-            // Three bars run together in a very small icon.
-            let bars: &[(f32, f32)] = if h < 13.0 {
-                &[(0.28, 0.32), (0.74, 0.68)]
-            } else {
-                &[(0.24, 0.32), (0.52, 0.68), (0.80, 0.44)]
-            };
-            for &(y_mul, knob_mul) in bars {
-                let y = rect.top() + h * y_mul;
-                painter.line_segment([pos2(rect.left(), y), pos2(rect.right(), y)], s);
-                painter.circle_filled(
-                    pos2(rect.left() + w * knob_mul, y),
-                    (w * 0.17).min(2.3),
-                    color,
-                );
-            }
-        }
-        Icon::CompactView => {
-            for y_mul in [0.22, 0.50, 0.78] {
-                let y = rect.top() + h * y_mul;
-                painter.line_segment(
-                    [pos2(rect.left() + w * 0.08, y), pos2(rect.right() - w * 0.08, y)],
-                    s,
-                );
-            }
-        }
-        Icon::CardView => {
-            let top_card = Rect::from_min_max(
-                pos2(rect.left() + w * 0.08, rect.top() + h * 0.10),
-                pos2(rect.right() - w * 0.08, c.y - h * 0.08),
-            );
-            let bot_card = Rect::from_min_max(
-                pos2(rect.left() + w * 0.08, c.y + h * 0.08),
-                pos2(rect.right() - w * 0.08, rect.bottom() - h * 0.10),
-            );
-            painter.rect_stroke(top_card, CornerRadius::same(2), s, StrokeKind::Inside);
-            painter.rect_stroke(bot_card, CornerRadius::same(2), s, StrokeKind::Inside);
-        }
-    }
 }
 
 fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {

@@ -1,6 +1,7 @@
 //! The bar along the bottom of the window. It is always there and always equally high, so whatever
 //! it says can come and go without moving anything else.
 
+use crate::theme::Weight as _;
 use super::downloads::DownloadNotice;
 use super::*;
 use crate::theme::ToastAction;
@@ -58,7 +59,7 @@ impl ModsApp {
                 text: toast.message.clone(),
                 short: None,
                 color: p.text_primary,
-                fill: p.bg_modal,
+                fill: p.bg_panel,
                 buttons,
             });
         }
@@ -69,7 +70,7 @@ impl ModsApp {
                 text,
                 short: None,
                 color: p.text_primary,
-                fill: p.bg_modal,
+                fill: p.bg_panel,
                 buttons: vec![("Details…".to_owned(), BarAction::ShowSaves)],
             });
         }
@@ -85,7 +86,7 @@ impl ModsApp {
                 text,
                 short: None,
                 color: p.text_primary,
-                fill: p.bg_modal,
+                fill: p.bg_panel,
                 buttons: Vec::new(),
             });
         }
@@ -107,7 +108,7 @@ impl ModsApp {
                 text: format!("{title} is ready to install.{more}"),
                 short: Some(title.clone()),
                 color: p.text_primary,
-                fill: p.bg_modal,
+                fill: p.bg_panel,
                 buttons: vec![
                     ("Install…".to_owned(), BarAction::InstallDownload(*id)),
                     ("Later".to_owned(), BarAction::DismissDownload(*id)),
@@ -121,7 +122,7 @@ impl ModsApp {
                 text: format!("A link asks to download {title}."),
                 short: Some("A link asks for a download".to_owned()),
                 color: p.text_primary,
-                fill: p.bg_modal,
+                fill: p.bg_panel,
                 buttons: vec![("Show".to_owned(), downloads)],
             });
         }
@@ -132,7 +133,7 @@ impl ModsApp {
                 text: "Check for app updates each time you start? This contacts GitHub.".to_owned(),
                 short: Some("Check GitHub for updates?".to_owned()),
                 color: p.text_primary,
-                fill: p.bg_modal,
+                fill: p.bg_panel,
                 buttons: vec![
                     ("Yes, check".to_owned(), BarAction::AllowUpdateChecks(true)),
                     ("No thanks".to_owned(), BarAction::AllowUpdateChecks(false)),
@@ -147,7 +148,7 @@ impl ModsApp {
                 text,
                 short: None,
                 color: p.text_primary,
-                fill: p.bg_modal,
+                fill: p.bg_panel,
                 buttons: vec![("Show".to_owned(), downloads)],
             });
         }
@@ -186,13 +187,17 @@ impl ModsApp {
             .resizable(false)
             .frame(
                 egui::Frame::new()
-                    .fill(notice.as_ref().map_or(p.bg_panel, |n| n.fill))
-                    .stroke(Stroke::new(1.0, p.border_subtle))
-                    .inner_margin(Margin::symmetric(14, 4)),
+                    .fill(p.bg_panel)
+                    .inner_margin(Margin::symmetric(16, 5)),
             )
+            .show_separator_line(false)
             .show(ui, |ui| {
                 let area = ui.available_rect_before_wrap();
                 ui.allocate_rect(area, Sense::hover());
+                if let Some(fill) = notice.as_ref().map(|n| n.fill).filter(|f| *f != p.bg_panel) {
+                    let around = area.expand2(vec2(8.0, 1.0));
+                    ui.painter().rect_filled(around, CornerRadius::same(8), fill);
+                }
                 let id = notice.as_ref().map_or(egui::Id::unique("calm"), |n| n.id);
                 let mut row = ui.new_child(
                     egui::UiBuilder::new()
@@ -207,7 +212,7 @@ impl ModsApp {
                     Some(notice) => clicked = draw_notice(&mut row, &p, notice),
                     None => {
                         if let Some(text) = calm {
-                            row.label(RichText::new(text).size(12.0).color(p.text_secondary));
+                            row.label(RichText::new(text).size(12.0).color(p.text_muted));
                         }
                     }
                 }
@@ -257,7 +262,7 @@ fn draw_notice(ui: &mut Ui, p: &Palette, notice: &BarNotice) -> Option<BarAction
     const READ_ALL: &str = "Read all";
     match notice.mark {
         Mark::Word(word, color) => {
-            ui.label(RichText::new(word).size(13.0).strong().color(color));
+            ui.label(RichText::new(word).size(13.0).semibold().color(color));
         }
         Mark::Working => {
             ui.add(egui::Spinner::new().size(16.0).color(p.accent_highlight));

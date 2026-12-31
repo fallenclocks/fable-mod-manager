@@ -1,5 +1,6 @@
 //! The setup checklist: find the game, install FableExt, add a mod, play.
 
+use crate::theme::Weight as _;
 use super::*;
 use crate::fableext_setup::InstalledState;
 
@@ -76,14 +77,19 @@ impl ModsApp {
         let steps = self.setup_steps();
         let done = steps.iter().filter(|s| s.done).count();
         let next = steps.iter().position(|s| !s.done);
-        theme::card_frame(p, false, 10)
-            .inner_margin(Margin::symmetric(16, 12))
+        // The welcome card is a card already.
+        let frame = if self.game_dir.is_none() {
+            egui::Frame::new()
+        } else {
+            theme::card_frame(p, false, 10).inner_margin(Margin::symmetric(16, 12))
+        };
+        frame
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(
                     RichText::new(format!("Set up mods ({done} of {} done)", steps.len()))
                         .size(15.0)
-                        .strong()
+                        .semibold()
                         .color(p.text_primary),
                 );
                 ui.add_space(4.0);
@@ -98,20 +104,36 @@ impl ModsApp {
                         } else {
                             ("Later", p.text_muted)
                         };
-                        ui.add_sized(
-                            vec2(38.0, 20.0),
-                            egui::Label::new(RichText::new(word).size(12.0).strong().color(color)),
-                        );
-                        let title = RichText::new(format!("{}. {}", idx + 1, step.title)).size(14.0);
+                        let (mark, state) =
+                            ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
+                        state.widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::Role::Label, true, word)
+                        });
+                        let state = state.on_hover_text(word);
+                        let painter = ui.painter();
+                        if step.done {
+                            painter.circle_filled(mark.center(), 10.0, p.accent_soft);
+                            theme::draw_icon(painter, mark.shrink(5.0), Icon::Check, color);
+                        } else {
+                            painter.circle_stroke(state.rect.center(), 9.5, Stroke::new(1.3, color));
+                            painter.text(
+                                mark.center(),
+                                egui::Align2::CENTER_CENTER,
+                                idx + 1,
+                                egui::FontId::new(12.0, theme::semibold_family()),
+                                color,
+                            );
+                        }
+                        let title = RichText::new(step.title).size(14.0);
                         ui.label(if is_next {
-                            title.strong().color(p.text_primary)
+                            title.semibold().color(p.text_primary)
                         } else {
                             title.color(p.text_secondary)
                         });
                     });
                     if is_next {
                         ui.horizontal(|ui| {
-                            ui.add_space(46.0);
+                            ui.add_space(30.0);
                             ui.vertical(|ui| {
                                 // Without a copy to choose, the way forward is said with the buttons.
                                 if idx != 0 || !self.show_not_found_help() {

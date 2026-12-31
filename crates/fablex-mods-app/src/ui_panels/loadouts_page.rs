@@ -1,5 +1,6 @@
 //! The Loadouts page.
 
+use crate::theme::Weight as _;
 use crate::mod_insights::UndoEntry;
 use crate::wording::count;
 use super::*;
@@ -40,7 +41,7 @@ impl ModsApp {
                         ui.horizontal_wrapped(|ui| {
                             let lbl = ui.label(
                                 RichText::new("Loadout name")
-                                    .strong()
+                                    .semibold()
                                     .color(p.text_primary),
                             );
                             let edit = ui
@@ -53,16 +54,7 @@ impl ModsApp {
                             if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                                 do_save = true;
                             }
-                            if ui
-                                .add(
-                                    egui::Button::new(
-                                        RichText::new("Save loadout")
-                                            .strong()
-                                            .color(p.on_accent),
-                                    )
-                                    .fill(p.accent),
-                                )
-                                .clicked()
+                            if theme::primary_button(ui, p, None, "Save loadout", true, "").clicked()
                             {
                                 do_save = true;
                             }
@@ -92,7 +84,7 @@ impl ModsApp {
                     ui.label(
                         RichText::new(format!("Saved loadouts ({})", self.loadouts.len()))
                             .size(13.0)
-                            .strong()
+                            .semibold()
                             .color(p.text_secondary),
                     );
                     if let Some(ref matched) = active_match_name {
@@ -109,20 +101,15 @@ impl ModsApp {
                 ui.add_space(6.0);
 
                 if self.loadouts.is_empty() {
-                    egui::Frame::new()
-                        .fill(p.bg_card)
-                        .stroke(Stroke::new(1.0, p.border_subtle))
-                        .corner_radius(CornerRadius::same(8))
-                        .inner_margin(Margin::same(14))
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.label(
-                                RichText::new(
-                                    "No loadouts yet. Type a name above and press Save loadout.",
-                                )
-                                .color(p.text_muted),
-                            );
-                        });
+                    theme::empty_state(
+                        ui,
+                        p,
+                        Icon::Loadouts,
+                        "No loadouts yet",
+                        "Type a name above and press Save loadout.",
+                        |_| {},
+                    );
+                    ui.add_space(12.0);
                 } else {
                     for lo in &self.loadouts {
                         theme::card_frame(p, false, 11)
@@ -133,7 +120,7 @@ impl ModsApp {
                                     ui.label(
                                         RichText::new(&lo.name)
                                             .size(14.0)
-                                            .strong()
+                                            .semibold()
                                             .color(p.text_primary),
                                     );
                                     let cfg_note = if lo.configs.is_empty() {
@@ -184,21 +171,12 @@ impl ModsApp {
                                             {
                                                 share_target = Some(lo.clone());
                                             }
-                                            if ui
-                                                .add(
-                                                    egui::Button::new(
-                                                        RichText::new(format!(
-                                                            "Preview {}",
-                                                            lo.name
-                                                        ))
-                                                        .size(12.5)
-                                                        .strong()
-                                                        .color(p.accent_highlight),
-                                                    )
-                                                    .fill(p.accent_soft)
-                                                    .stroke(Stroke::new(1.0, p.accent)),
-                                                )
-                                                .clicked()
+                                            let preview = ui.button("Preview");
+                                            preview.widget_info(|| {
+                                                let name = format!("Preview {}", lo.name);
+                                                egui::WidgetInfo::labeled(egui::Role::Button, true, name)
+                                            });
+                                            if preview.clicked()
                                             {
                                                 preview_target = Some(lo.clone());
                                             }
@@ -231,7 +209,7 @@ impl ModsApp {
                             ui.label(
                                 RichText::new(format!("Preview: {}", preview.name))
                                     .size(15.0)
-                                    .strong()
+                                    .semibold()
                                     .color(p.text_primary),
                             );
                             ui.add_space(4.0);
@@ -326,7 +304,7 @@ impl ModsApp {
                             ui.set_width(ui.available_width());
                             ui.label(
                                 RichText::new("Compare two loadouts")
-                                    .strong()
+                                    .semibold()
                                     .color(p.text_primary),
                             );
                             ui.add_space(6.0);
@@ -441,7 +419,7 @@ impl ModsApp {
                         ui.set_width(ui.available_width());
                         ui.label(
                             RichText::new("Share with friends")
-                                .strong()
+                                .semibold()
                                 .color(p.text_primary),
                         );
                         ui.add_space(6.0);

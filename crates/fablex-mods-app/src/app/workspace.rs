@@ -17,12 +17,20 @@ impl ModsApp {
                 self.active_page,
                 ActivePage::Home | ActivePage::Mods | ActivePage::Loadouts
             );
+        // A page keeps to a width that can be read, in the middle of a large window.
+        let mut page = ui.available_rect_before_wrap();
+        if !welcome && self.active_page != ActivePage::Mods {
+            let spare = page.width() - theme::PAGE_WIDTH;
+            page = page.shrink2(vec2((spare * 0.5).max(0.0), 0.0));
+        }
+        let side = if page.width() < 560.0 { 12 } else { 20 };
+        let builder = egui::UiBuilder::new().scope_id(egui::Id::unique("page")).max_rect(page);
+        let ui = &mut ui.new_child(builder);
         let central_frame = egui::Frame::new()
-            .fill(p.bg_deep)
             .inner_margin(if welcome {
                 Margin::ZERO
             } else {
-                Margin::symmetric(16, 12)
+                Margin::symmetric(side, 14)
             });
         egui::CentralPanel::default()
             .frame(central_frame)
@@ -74,7 +82,7 @@ impl ModsApp {
         }
         // Small windows show the details of a mod as a page of its own.
         if !wide_layout && self.compact_inspector_open && self.selected_mod_id.is_some() {
-            if ui.button("‹ Back to Mods").clicked() {
+            if theme::back_link(ui, p, "Mods") {
                 self.compact_inspector_open = false;
             }
             ui.add_space(4.0);

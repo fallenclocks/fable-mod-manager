@@ -1,5 +1,6 @@
 //! The guided crash bisector page.
 
+use crate::theme::Weight as _;
 use crate::wording::count;
 use super::*;
 
@@ -56,7 +57,7 @@ impl ModsApp {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 let title = |ui: &mut Ui, text: String| {
-                    ui.label(RichText::new(text).size(15.0).strong().color(p.text_primary));
+                    ui.label(RichText::new(text).size(15.0).semibold().color(p.text_primary));
                 };
                 match &outcome {
                     BisectOutcome::InProgress {
@@ -178,7 +179,7 @@ impl ModsApp {
                             .take(3)
                             .collect();
                         if !likely.is_empty() {
-                            ui.label(RichText::new("Look at these first").strong());
+                            ui.label(RichText::new("Look at these first").semibold());
                             for suspect in likely {
                                 ui.horizontal_wrapped(|ui| {
                                     ui.label(names.of(&suspect.mod_id));

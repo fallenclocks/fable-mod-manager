@@ -4,6 +4,7 @@
 //! - **Virtual Data Tree:** browse the merged virtual filesystem (`assets/`, `character/`,
 //!   `world/`, `patches/`, `scripts/`, etc.) with winning mod attribution and file sizes.
 
+use crate::theme::Weight as _;
 use std::collections::BTreeMap;
 
 use egui::{Color32, CornerRadius, Margin, RichText, Stroke, Ui};
@@ -71,7 +72,7 @@ impl ModsApp {
                         ] {
                             let active = self.data_explorer.tab == tab;
                             let btn = egui::Button::new(
-                                RichText::new(label).size(12.5).strong().color(if active {
+                                RichText::new(label).size(12.5).semibold().color(if active {
                                     p.text_primary
                                 } else {
                                     p.text_secondary
@@ -144,7 +145,7 @@ impl ModsApp {
                                 RichText::new(
                                     "No file conflicts between your active mods.",
                                 )
-                                .strong(),
+                                .semibold(),
                             );
                             ui.add_space(4.0);
                             ui.label(
@@ -171,7 +172,7 @@ impl ModsApp {
                                             ui.label(
                                                 RichText::new(&c.rel_path)
                                                     .monospace()
-                                                    .strong()
+                                                    .semibold()
                                                     .color(p.text_primary),
                                             );
                                             theme::badge_pill(
@@ -372,7 +373,7 @@ impl ModsApp {
                                                     egui::Button::new(
                                                         RichText::new(names.of(&row.winner_mod_id))
                                                             .size(12.0)
-                                                            .strong()
+                                                            .semibold()
                                                             .color(p.accent_highlight),
                                                     )
                                                     .fill(p.accent_soft)

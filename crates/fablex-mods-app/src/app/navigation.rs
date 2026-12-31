@@ -49,7 +49,7 @@ impl Section {
             Self::Home => Icon::Home,
             Self::Mods => Icon::Mods,
             Self::Loadouts => Icon::Loadouts,
-            Self::Fix => Icon::Tools,
+            Self::Fix => Icon::Help,
             Self::Settings => Icon::Gear,
         }
     }
@@ -66,6 +66,21 @@ impl Section {
 }
 
 impl ToolsTab {
+    /// The picture in front of its name.
+    pub(crate) const fn icon(self) -> Icon {
+        match self {
+            Self::CleanVanilla => Icon::Power,
+            Self::SaveGuard => Icon::Save,
+            Self::History => Icon::History,
+            Self::SupportBundle => Icon::Document,
+            Self::Security => Icon::Shield,
+            Self::Benchmark => Icon::Gauge,
+            Self::RuntimeF10 => Icon::Gamepad,
+            Self::Downloads => Icon::Updates,
+            _ => Icon::Tools,
+        }
+    }
+
     /// Every tool, for lists and the command palette.
     pub(crate) const ALL: [Self; 10] = [
         Self::SaveGuard,
