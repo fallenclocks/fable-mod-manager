@@ -49,6 +49,7 @@ fn a_player_changes_the_key_the_buttons_and_the_size() {
     press(&mut w, Key::K, Modifiers::CTRL | Modifiers::COMMAND);
     assert!(!w.app().command_palette_open);
     w.h.get_by_label("Menu key: Ctrl+K");
+    click(&mut w, "Controller");
     click(&mut w, "View");
     click(&mut w, "Menu");
     w.h.get_by_label("Press together to open the menu: LB + RB + Menu");

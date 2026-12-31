@@ -484,6 +484,8 @@ mod gallery {
             if name == "game-menu" {
                 g.click("Keys, buttons and size…");
                 g.shot("game-menu-dialog");
+                g.click("Controller");
+                g.shot("game-menu-controller");
                 g.escape();
             }
         }

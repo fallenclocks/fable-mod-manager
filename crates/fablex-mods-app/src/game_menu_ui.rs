@@ -21,8 +21,16 @@ enum KeyFor {
     Explorer,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Tab {
+    #[default]
+    KeysAndSize,
+    Controller,
+}
+
 #[derive(Debug)]
 struct Editing {
+    tab: Tab,
     /// What the file held when the dialog opened.
     saved: GameMenuSettings,
     now: GameMenuSettings,
@@ -103,6 +111,7 @@ impl ModsApp {
         match GameMenuSettings::load(&mods_dir) {
             Ok(saved) => {
                 self.game_menu.editing = Some(Editing {
+                    tab: Tab::default(),
                     now: saved.clone(),
                     saved,
                     waiting: None,
@@ -143,6 +152,18 @@ impl ModsApp {
         theme::dialog("In-game menu", if wide { 780.0 } else { 440.0 }).show(ctx, |ui| {
             theme::dialog_body(ui, |ui| {
                 ui.set_width(ui.available_width());
+                let tabs = [(Tab::KeysAndSize, "Keys and size"), (Tab::Controller, "Controller")];
+                if let Some(tab) = theme::segmented(ui, p, &tabs, editing.tab) {
+                    editing.tab = tab;
+                    editing.waiting = None;
+                    editing.refused = false;
+                }
+                ui.add_space(8.0);
+                if editing.tab == Tab::Controller {
+                    let on = editing.now.overlay && editing.now.menu;
+                    ui.add_enabled_ui(on, |ui| controller(ui, p, &mut editing.now));
+                    return;
+                }
                 theme::list_group(ui, p, |ui| {
                     let mut shown = editing.now.overlay && editing.now.menu;
                     let name = "Show the menu in the game";
@@ -160,12 +181,10 @@ impl ModsApp {
                     if wide {
                         ui.columns(2, |columns| {
                             keys(&mut columns[0], p, editing);
-                            size(&mut columns[0], p, &mut editing.now);
-                            controller(&mut columns[1], p, &mut editing.now);
+                            size(&mut columns[1], p, &mut editing.now);
                         });
                     } else {
                         keys(ui, p, editing);
-                        controller(ui, p, &mut editing.now);
                         size(ui, p, &mut editing.now);
                     }
                 });
@@ -292,21 +311,14 @@ fn keys(ui: &mut Ui, p: &Palette, editing: &mut Editing) {
 }
 
 fn controller(ui: &mut Ui, p: &Palette, now: &mut GameMenuSettings) {
-    theme::group_title(ui, p, "Controller");
-    theme::list_group(ui, p, |ui| {
-        ui.add_space(8.0);
-        ui.vertical_centered(|ui| {
-            let text = format!("Press together to open the menu: {}", pad_label(now.pad));
-            ui.label(RichText::new(text).color(p.text_primary));
-        });
-        ui.add_space(12.0);
+    theme::card_frame(p, false, 12).inner_margin(egui::Margin::same(14)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        let text = format!("Press together to open the menu: {}", pad_label(now.pad));
+        ui.label(RichText::new(text).size(14.0).semibold().color(p.text_primary));
+        let text = "Click the buttons you want to use.";
+        ui.label(RichText::new(text).size(12.0).color(p.text_muted));
+        ui.add_space(4.0);
         gamepad_picture::show(ui, p, &mut now.pad);
-        ui.add_space(10.0);
-        ui.vertical_centered(|ui| {
-            let text = "Click the buttons you want to use.";
-            ui.label(RichText::new(text).size(12.0).color(p.text_muted));
-        });
-        ui.add_space(8.0);
     });
 }
 

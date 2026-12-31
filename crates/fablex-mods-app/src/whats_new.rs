@@ -46,7 +46,7 @@ const NOTES: &[Notes] = &[
             ),
             (
                 "Change the in-game menu",
-                "Settings can change the key, controller buttons and size of the FableExt menu.",
+                "Settings can change its keys and size, and you pick the controller buttons on a picture.",
             ),
         ],
     },
