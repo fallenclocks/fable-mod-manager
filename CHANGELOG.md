@@ -5,6 +5,7 @@ The newest version is first. The text under a version becomes the notes of its r
 ## Next version
 
 - A new logo that belongs with FableExt's, and stays sharp in the title bar and on the taskbar. The app's green is a little closer to the logo's teal.
+- Mods that let you pick options during the install work now. The app shows the author's options with their pictures, fills in the suggested ones, and remembers your choices for the next update.
 
 ## 0.1.0-alpha.1
 

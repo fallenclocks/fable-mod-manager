@@ -63,6 +63,8 @@ pub mod mod_insights;
 #[cfg(windows)]
 mod old_copies_ui;
 #[cfg(windows)]
+mod option_pictures;
+#[cfg(windows)]
 pub mod online;
 
 pub mod power_tools;

@@ -8,6 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::error::InstallError;
+use crate::install_options::{lenient_options, ChosenOptions};
 use crate::origin::{lenient_origin, ModOrigin};
 use crate::source_link::{lenient_url, SourceUrl};
 use crate::state::atomic_write;
@@ -51,6 +52,13 @@ pub struct InstallMarker {
         skip_serializing_if = "Option::is_none"
     )]
     pub origin: Option<ModOrigin>,
+    /// What the player picked when the archive offered options. An update starts with these.
+    #[serde(
+        default,
+        deserialize_with = "lenient_options",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub options: Option<ChosenOptions>,
 }
 
 impl InstallMarker {
@@ -73,6 +81,7 @@ impl InstallMarker {
             fablex_version: env!("CARGO_PKG_VERSION").to_owned(),
             source_url: None,
             origin: None,
+            options: None,
         }
     }
 }
