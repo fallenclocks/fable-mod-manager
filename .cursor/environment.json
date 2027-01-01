@@ -1,0 +1,9 @@
+{
+  "platform": "windows",
+  "baseInstall": "Set-Location 'C:\\tmp'\n& 'C:\\agent\\repos\\fable-mod-manager\\.cursor\\base-install.ps1'\nif ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+  "install": "if (-not (Test-Path 'C:\\agent\\repos\\fable-mod-manager')) { exit 1 }\nSet-Location 'C:\\agent\\repos\\fable-mod-manager'\n& '.\\.cursor\\install.ps1'\nif ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+  "repositoryDependencies": [
+    "github.com/fallenclocks/fable-ext",
+    "github.com/fallenclocks/sledgehammer"
+  ]
+}
