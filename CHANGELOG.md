@@ -15,6 +15,7 @@ The newest version is first. The text under a version becomes the notes of its r
 - Two mods that each have a patch or settings file with the same name are no longer shown as a file conflict. FableExt uses both files.
 - Mods that let you pick options during the install work now. The app shows the author's options with their pictures, fills in the suggested ones, and remembers your choices for the next update.
 - **Settings > In-game menu** changes FableExt's menu, console and object explorer keys, the controller buttons that open the menu, and its text and menu size. The rest of `fablex.toml` stays as it is. It also shows which controller is connected and lights up the buttons you press. It tells you when another app, such as HidHide, keeps the controller hidden.
+- When FableExt leaves a mod out because it crashed the game, the app says so. Switch the mod off and on to try it again.
 - The program can be downloaded on its own, without a zip. When it updates itself, it leaves the other files in its folder alone.
 
 ## 0.1.0-alpha.1

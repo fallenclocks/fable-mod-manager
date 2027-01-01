@@ -200,3 +200,33 @@ fn the_row_leads_to_the_reason_and_the_bar_to_the_whole_story() {
         assert_eq!(h.state().selected_mod_id.as_deref(), Some("mod_b"));
     }
 }
+
+#[test]
+fn a_mod_left_out_after_a_crash_is_tried_again_once_it_is_switched_off_and_on() {
+    use fablex_scene::plugin_crashes::{PluginCrash, PluginCrashes};
+
+    let crash = PluginCrash {
+        digest: "1".to_owned(),
+        report: "crash_report_1.zip".to_owned(),
+        site: "on_tick".to_owned(),
+    };
+    let rest = serde_json::json!({
+        "loaded_mods": ["mod_a"],
+        "disabled_mods": {"mod_b": [PLUGIN_CRASHES_CODE]},
+        "disabled_reasons": {"mod_b": crash.reason()},
+    });
+    let rest = rest.to_string();
+    let game = library(&["mod_a", "mod_b"], now() - 100, &rest[1..rest.len() - 1]);
+    let mods_dir = game.path().join("FableExtMods");
+    let mut crashes = PluginCrashes::default();
+    crashes.set_aside.insert("mod_b".to_owned(), crash);
+    crashes.save(&mods_dir).unwrap();
+
+    let mut app = open_app(game.path());
+    assert_eq!(says(&app, "mod_b"), "mod_b crashed the game, so FableExt leaves it out.");
+    let left_out = || PluginCrashes::load(&mods_dir).set_aside.contains_key("mod_b");
+    app.commit_single_mod_toggle("mod_b".to_owned(), false);
+    assert!(left_out());
+    app.commit_single_mod_toggle("mod_b".to_owned(), true);
+    assert!(!left_out());
+}

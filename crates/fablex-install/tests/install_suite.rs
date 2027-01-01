@@ -954,3 +954,36 @@ fn of_two_mods_that_do_not_work_together_only_the_later_is_left_out() {
     set_mod_enabled(&mods_dir, "needs_winter", false).unwrap();
     assert_eq!(states()["summer"], "on");
 }
+
+#[test]
+fn switching_a_mod_on_lets_it_load_again_after_its_plugin_crashed_the_game() {
+    use fablex_scene::plugin_crashes::{PluginCrash, PluginCrashes};
+
+    let game = TempDir::new().unwrap();
+    let mods_dir = game.path().join("FableExtMods");
+    let ids = ["mod_a", "mod_b", "mod_c"].map(str::to_owned);
+    let mut crashes = PluginCrashes::default();
+    for id in &ids {
+        fs::create_dir_all(mods_dir.join(id)).unwrap();
+        let crash = PluginCrash {
+            digest: "1".to_owned(),
+            report: "crash_report_1.zip".to_owned(),
+            site: "on_tick".to_owned(),
+        };
+        crashes.set_aside.insert(id.clone(), crash);
+    }
+    crashes.save(&mods_dir).unwrap();
+    let left_out = || -> Vec<String> {
+        PluginCrashes::load(&mods_dir).set_aside.into_keys().collect()
+    };
+
+    assert!(set_mod_enabled(&mods_dir, "mod_a", false).unwrap());
+    assert_eq!(left_out(), ids);
+    assert!(set_mod_enabled(&mods_dir, "mod_a", true).unwrap());
+    assert_eq!(left_out(), ["mod_b", "mod_c"]);
+
+    // Of several at once, only the one that was off is tried again.
+    assert!(set_mod_enabled(&mods_dir, "mod_b", false).unwrap());
+    assert_eq!(set_mods_enabled(&mods_dir, &ids, true).unwrap(), 3);
+    assert_eq!(left_out(), ["mod_c"]);
+}

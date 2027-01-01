@@ -35,6 +35,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use fablex_addrlib::{signature_path_for, IdTable, ID_TABLE_FILE};
+use fablex_scene::plugin_crashes::PluginCrashes;
 use fablex_scene::{
     discover_mods_dir_with_options, CheckReport, Diagnostic, LoadOrderFile,
     LoadOrderSolver, ManifestParseOptions, ModCandidate, ModManifest, ModTrustLevel,
@@ -970,6 +971,8 @@ fn classify_mod_state(
 /// `FableExtMods/_config/disabled_mods.toml`.
 ///
 /// Works even while the game is running (the switch applies on the next game start).
+/// Switching a mod on also gives it another try when FableExt leaves it out because its plugin
+/// crashed the game, as FableExt's own switches do.
 /// Returns `Ok(true)` if the state changed, or `Ok(false)` if the mod was already in that state.
 pub fn set_mod_enabled(mods_dir: &Path, mod_id: &str, enabled: bool) -> Result<bool, InstallError> {
     if validate_mod_id(mod_id).is_err() {
@@ -986,15 +989,25 @@ pub fn set_mod_enabled(mods_dir: &Path, mod_id: &str, enabled: bool) -> Result<b
     } else {
         state.off.insert(mod_id.to_owned())
     };
+    // First, so that a failure here leaves the switch as it was.
+    let retried = enabled && retry_after_crash(mods_dir, mod_id)?;
     if changed {
         save_mods_state(mods_dir, &state)?;
     }
-    Ok(changed)
+    Ok(changed || retried)
+}
+
+/// Takes a mod off FableExt's list of mods whose plugin crashed the game. `false` when it is not
+/// on it.
+fn retry_after_crash(mods_dir: &Path, mod_id: &str) -> Result<bool, InstallError> {
+    PluginCrashes::forgive(mods_dir, mod_id)
+        .map_err(|e| InstallError::io(PluginCrashes::path(mods_dir), e))
 }
 
 /// Switches several mods on or off with one write, and returns how many of them are installed.
 ///
-/// Mods that [`set_mod_enabled`] would refuse are skipped.
+/// Mods that [`set_mod_enabled`] would refuse are skipped. Only mods that were off get another try
+/// after a crash, because "switch all on" says nothing about the ones that were on already.
 pub fn set_mods_enabled(
     mods_dir: &Path,
     mod_ids: &[String],
@@ -1011,7 +1024,11 @@ pub fn set_mods_enabled(
         }
         count += 1;
         changed |= if enabled {
-            state.off.remove(mod_id)
+            let was_off = state.off.remove(mod_id);
+            if was_off {
+                retry_after_crash(mods_dir, mod_id)?;
+            }
+            was_off
         } else {
             state.off.insert(mod_id.clone())
         };

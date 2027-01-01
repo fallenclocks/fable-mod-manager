@@ -12,6 +12,7 @@ use std::time::UNIX_EPOCH;
 use egui::{Margin, RichText, Ui};
 use fablex_cli::codes;
 use fablex_install::{ModListEntry, ModLoadState};
+use fablex_scene::plugin_crashes::PLUGIN_CRASHES_CODE;
 use fablex_scene::ModTrustLevel;
 use serde::Deserialize;
 
@@ -270,6 +271,11 @@ fn blocked(entry: &ModListEntry, codes: &[String], reason: &str, names: &ModName
         say(
             format!("{name} needs a part of the game that FableExt does not know in your version of the game."),
             "Look for a newer support file or an update of FableExt.",
+        )
+    } else if code == PLUGIN_CRASHES_CODE {
+        say(
+            format!("{name} crashed the game, so FableExt leaves it out."),
+            "Look for an update of the mod. To try it again as it is, switch it off and on.",
         )
     } else if !reason.is_empty() {
         wording::problem(code, reason, "", &|id| names.of(id).to_owned())
