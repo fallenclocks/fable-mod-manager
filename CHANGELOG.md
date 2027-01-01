@@ -2,8 +2,20 @@
 
 The newest version is first. The text under a version becomes the notes of its release on GitHub.
 
-## Next version
+## 0.1.0-alpha.2
 
+**This is a pre-alpha test build, the second one. Expect problems.**
+
+- Fable is not out yet, so the app has never run with the real game, only with stand-in files.
+- The app is not signed, so Windows may warn you when you start it.
+- Back up anything you care about first, such as your saves and your mods.
+- Report problems at https://github.com/fallenclocks/fable-mod-manager/issues. The support report under **Fix a problem** helps. Read it before you post it.
+
+To update from 0.1.0-alpha.1, open **Settings > Updates**.
+
+What is new:
+
+- Made for FableExt 0.1.0-rc.2. If you have an older one, update it in the app with **Update FableExt…**.
 - After a Fable update, **Get game support…** looks on GitHub for support for the new game version, checks it and installs it after you confirm. The notice about the update goes away by itself once your version is supported.
 - **Check mods after a game update**, under **Fix a problem**, lists the mods with changes that no longer fit the game's files.
 - See what happened the last time you played. A mod that FableExt kept off says so in the list, and its details say why. **Fix a problem > Last time you played** shows all mods at once.
@@ -17,6 +29,8 @@ The newest version is first. The text under a version becomes the notes of its r
 - **Settings > In-game menu** changes FableExt's menu, console and object explorer keys, the controller buttons that open the menu, and its text and menu size. The rest of `fablex.toml` stays as it is. It also shows which controller is connected and lights up the buttons you press. It tells you when another app, such as HidHide, keeps the controller hidden.
 - When FableExt leaves a mod out because it crashed the game, the app says so. Switch the mod off and on to try it again.
 - The program can be downloaded on its own, without a zip. When it updates itself, it leaves the other files in its folder alone.
+
+Downloads from Nexus Mods are still switched off in this version.
 
 ## 0.1.0-alpha.1
 
